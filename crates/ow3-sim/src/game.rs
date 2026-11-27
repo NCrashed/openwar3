@@ -5081,7 +5081,10 @@ fn register_ai_natives(
                                 m.given = given;
                             }
                             state.ai_path_priority.insert(worker);
-                            follow::reassign_local(&mut state, worker);
+                            // It is re-ordered as by a gold call: a walker stops
+                            // and searches again (c-SEA-2: peasant 12064 at 0.1,
+                            // advanced by its velocity and searched at 0.12).
+                            movement::ai_reassigned(&mut state, worker, repeat);
                         }
                         wood_workers.borrow_mut().insert(worker);
                         wood_values

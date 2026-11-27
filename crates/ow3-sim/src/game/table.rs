@@ -7966,6 +7966,45 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
     if state.table.ai_other_constructing {
         let mut progress = state.table.take_n(tick, 2, "construction: progress");
         progress.push(state.table.take(tick, "construction: timer"));
+        // A Human building takes one record more in its build step and sets
+        // up one more ability: eleven records, the last six freed with the
+        // start's, and a timer group of three (c-SEA-2: the Altar of
+        // Kings at 1.949998, 13406, 13407 .. 13417, 13418 .. 13420); its
+        // first group is freed then too, after the build order.
+        // PROVISIONAL: read on the Altar alone; the ability is not named.
+        let human = state
+            .unit(Some(building))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
+        if human {
+            let step = state.table.take(tick, "Human construction: build step");
+            let ability = state.table.take_n(tick, 11, "Human construction: ability");
+            let timer = state
+                .table
+                .take_n(tick, 3, "Human construction: ability timer");
+            for &e in progress.iter().rev() {
+                state
+                    .table
+                    .defer(e, "Human construction: first timer group");
+            }
+            for &entry in &order {
+                state.table.defer(entry, "build order");
+            }
+            for &e in ability[5..].iter().rev() {
+                state.table.defer(e, "Human construction: ability");
+            }
+            let start = state.table.ai_construction_start.take();
+            if let Some(e) = entries(state, building) {
+                e.undead_finish = start
+                    .into_iter()
+                    .flatten()
+                    .chain([step])
+                    .chain(ability[..5].iter().copied())
+                    .chain(timer)
+                    .collect();
+            }
+            return;
+        }
         // The last five records of its start stay with the building to its
         // finish (c-SEA-1: the Altar of Storms' 12677 .. 12681 at 61.499996).
         let start = state.table.ai_construction_start.take();

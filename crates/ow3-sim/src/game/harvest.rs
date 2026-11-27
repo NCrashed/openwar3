@@ -130,6 +130,11 @@ pub struct Harvest {
     /// pass has given it one since: the AI does not count it as a gold
     /// worker (c-SEA-1: peon 11299, released at 61.5, reassigned at 62.1).
     released: bool,
+    /// Re-ordered by its AI's gold call as a new worker while carrying a
+    /// load it was not given gold for: it walks to its drop-off and stands
+    /// there, its load kept (order 852660; c-SEA-2: Orc peon 11051 from 2.1,
+    /// standing at 2.849977).
+    no_deliver: bool,
     /// Walking to its mine again after its standby (`standby`), until it
     /// arrives: its searches close the cells of the ground kind and of the
     /// gathering kind, the mine's gathering layer closing before its
@@ -1592,6 +1597,24 @@ fn deliver(state: &mut State, h: u32) {
     let Some(mut g) = get(state, h) else {
         return;
     };
+    if g.no_deliver {
+        g.no_deliver = false;
+        set(state, h, Some(g));
+        // The kept records of the order that brought it go 0.0001 s later,
+        // the newest first, and its walk at its movement's visit an update
+        // later (c-SEA-2: 13435 .. 13428 at 2.850077, the walk 13443, 13442
+        // at 2.879976).
+        let mut kept = state.no_deliver_kept.remove(&h).unwrap_or_default();
+        kept.sort_unstable_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+        for e in kept {
+            state.table.defer(e, "harvest: order ended at its drop-off");
+        }
+        super::table::walk_rests_at_wait(state, h);
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.movement = None;
+        }
+        return;
+    }
     let Some(owner) = state.unit(Some(h)).map(|u| u.owner) else {
         return;
     };
@@ -3010,4 +3033,14 @@ fn replace(state: &mut State, h: u32) {
 /// The mine or tree worker `h` works.
 pub(super) fn target_of(state: &State, h: u32) -> Option<u32> {
     get(state, h).and_then(|g| g.target)
+}
+
+/// Worker `h`, carrying, is taken anew by its AI's gold call: it walks to
+/// its drop-off without delivering (`Harvest::no_deliver`).
+pub(super) fn no_delivery(state: &mut State, h: u32, kept: Vec<u32>) {
+    if let Some(mut g) = get(state, h).filter(|g| g.carry.is_some()) {
+        g.no_deliver = true;
+        state.no_deliver_kept.insert(h, kept);
+        set(state, h, Some(g));
+    }
 }

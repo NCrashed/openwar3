@@ -1354,6 +1354,9 @@ pub struct State {
     /// until the AI's re-order (c-SEA-1: the Blademaster from 124.265144
     /// to 125.004509 at (9168, 8496); the Priestess from 124.599960).
     pub(super) ai_heroes_held: BTreeSet<u32>,
+    /// The kept records of a carrying worker's order that ends at its
+    /// drop-off without a delivery (`harvest::no_delivery`).
+    pub(super) no_deliver_kept: BTreeMap<u32, Vec<u32>>,
     /// Workers pushed aside, with the tick (`harvest::push_aside`).
     pub(super) pushed: BTreeMap<u32, u64>,
     /// Where each computer player's melee AI keeps its captain: its mine
@@ -1572,6 +1575,7 @@ impl State {
             ai_hero_asked: (0, 0),
             ai_first_skills: BTreeMap::new(),
             ai_heroes_held: BTreeSet::new(),
+            no_deliver_kept: BTreeMap::new(),
             pushed: BTreeMap::new(),
             ai_captains: BTreeMap::new(),
             ai_mine_waiting: BTreeSet::new(),
@@ -4908,7 +4912,18 @@ fn register_ai_natives(
                     usize::from(!paid && harvest::carried(&state, worker).is_none())
                         * (3 + usize::from(renewed.contains(&worker)));
                 table::ai_harvest_reassigning(&mut state, worker);
+                let first = state.table.next_creation();
+                let from_wood =
+                    gold_memory.borrow().get(&worker) == Some(&harvest::Resource::Lumber);
                 if harvest::order_harvest(&mut state, worker, mine) {
+                    // A former wood worker carrying a load stands at its
+                    // drop-off without delivering (c-SEA-2: Orc peon 11051).
+                    if from_wood {
+                        // PROVISIONAL: its kept records are its order's fourth
+                        // to eleventh, read on this one (13428 .. 13435).
+                        let kept = state.table.entries_created(first + 3, first + 11);
+                        harvest::no_delivery(&mut state, worker, kept);
+                    }
                     if repeat && !paid {
                         table::retain_repeated_harvest_arrival(&mut state, worker);
                         table::retain_repeated_harvest_walk(&mut state, worker);

@@ -385,6 +385,15 @@ impl ObjectTable {
     }
 
     /// The next creation number (`D` of SPEC-0024).
+    /// The live entries made with creation numbers in `from .. to`.
+    pub fn entries_created(&self, from: u32, to: u32) -> Vec<u32> {
+        self.live
+            .iter()
+            .filter(|&(_, &c)| (from..to).contains(&c))
+            .map(|(&e, _)| e)
+            .collect()
+    }
+
     pub fn next_creation(&self) -> u32 {
         self.next
     }

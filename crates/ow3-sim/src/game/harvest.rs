@@ -702,11 +702,10 @@ pub(super) fn deliveries(state: &mut State) {
 }
 
 /// What the workers that reached their mines, trees and drop-offs at the
-/// updates of this tick do, then the mines and the trees of this tick.
+/// updates of this tick do, then the trees of this tick.
 pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     starting_mine_arrivals(&mut state.borrow_mut());
     ai_mine_waits(&mut state.borrow_mut());
-    pay_mines(&mut state.borrow_mut());
     wisp_lumber(&mut state.borrow_mut());
     paid_placements_due(&mut state.borrow_mut());
     let mut reached = std::mem::take(&mut state.borrow_mut().harvest_reached);
@@ -1499,12 +1498,7 @@ pub(super) fn trees_hit_before(
             continue;
         };
         // The walk back after the last hit: a timer of the queue as the hits.
-        if hits_only
-            && g.back_at.is_some_and(|e| {
-                due(&state.borrow(), e)
-                    && before.is_none_or(|b| f32::from_bits(e) < f32::from_bits(b))
-            })
-        {
+        if hits_only && g.back_at.is_some_and(|e| due(&state.borrow(), e)) {
             let mut s = state.borrow_mut();
             let mut g = g;
             g.back_at = None;
@@ -2188,11 +2182,6 @@ pub(super) fn pays_for(state: &State, h: u32, mine: u32) -> bool {
     m.alive && !m.hidden && (haunted || entangled_for(state, h, mine))
 }
 
-/// Workers currently contributing to a paying mine's periodic ability.
-pub(super) fn paying_workers(state: &State, mine: u32) -> usize {
-    state.paying.get(&mine).map_or(0, |p| p.working.len())
-}
-
 /// Whether `h` is a wisp (`Awha`) and `mine` an entangled mine (`Aegm`):
 /// the wisps go in (SPEC-0029, "Night Elf: wisps on an entangled mine").
 fn entangled_for(state: &State, h: u32, mine: u32) -> bool {
@@ -2479,7 +2468,7 @@ fn wisp_arrival_records(state: &mut State, h: u32, occupants: usize, at: u32) {
             state.table.take_at_q(at, "wisp: entangled-mine record"),
             state.table.take_at_q(at, "wisp: entangled-mine record"),
         ];
-        // The mine's payments replace the pair (`table::entangled_mine_paid`).
+        // The mine's payments replace the pair (`table::mine_paid`).
         state.table.late_entangled_mine = state
             .paying
             .iter()
@@ -2643,36 +2632,31 @@ impl PayingMine {
 /// (`join` comes, `leave` goes): the countdown is carried to `now` and goes
 /// on at the new rate (SPEC-0029, item 9).
 fn count_change(state: &mut State, mine: u32, now: u32, join: Option<u32>, leave: Option<u32>) {
-    let (old_count, new_count) = {
-        let Some(p) = state.paying.get_mut(&mine) else {
-            return;
-        };
-        let old_count = p.working.len();
-        if !p.started {
-            p.started = true;
-            p.value = 1.0f32.to_bits();
-        }
-        p.carry(now);
-        if let Some(w) = join {
-            p.working.push(w);
-        }
-        if let Some(w) = leave {
-            p.working.retain(|&x| x != w);
-        }
-        let new_count = p.working.len();
-        let old_rate = p.rate;
-        p.rate = add(old_rate, sub(payment_rate(new_count), old_rate));
-        p.schedule();
-        (old_count, new_count)
+    let Some(p) = state.paying.get_mut(&mine) else {
+        return;
     };
-    state
-        .table
-        .ai_paid_records_rate_changed(mine, now, old_count, new_count);
+    if !p.started {
+        p.started = true;
+        p.value = 1.0f32.to_bits();
+    }
+    p.carry(now);
+    if let Some(w) = join {
+        p.working.push(w);
+    }
+    if let Some(w) = leave {
+        p.working.retain(|&x| x != w);
+    }
+    let old_rate = p.rate;
+    p.rate = add(old_rate, sub(payment_rate(p.working.len()), old_rate));
+    p.schedule();
 }
 
 /// The paying mines of this tick: workers that start to count, and the
-/// payments due in it, in the order of their times.
-fn pay_mines(state: &mut State) {
+/// payments due in it, in the order of their times. A payment runs at the
+/// tick's end on the queue, after the other events of the tick and their
+/// deferred frees (c-SEA-1: the haunted mine at world 17.203686, queue
+/// 17.208113, after a critter's wander at queue 17.206257).
+pub(super) fn pay_mines(state: &mut State) {
     let end = add(state.move_clock, crate::timers::TICK);
     let mines: Vec<u32> = state.paying.keys().copied().collect();
     for mine in mines {
@@ -2706,7 +2690,7 @@ fn pay_mines(state: &mut State) {
                     let crossing = state.paying.get(&mine).is_some_and(|p| p.crossing);
                     if crossing {
                         paid(state, mine);
-                        super::table::entangled_mine_paid(state, mine, e);
+                        super::table::mine_paid(state, mine, e);
                     }
                     if let Some(p) = state.paying.get_mut(&mine) {
                         if crossing {

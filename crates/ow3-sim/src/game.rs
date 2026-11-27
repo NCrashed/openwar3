@@ -2745,6 +2745,7 @@ impl<'a> Game<'a> {
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         widgets::blight_checks_before(&mut self.state.borrow_mut(), None);
         widgets::critters_before(&mut self.state.borrow_mut(), None);
+        harvest::pay_mines(&mut self.state.borrow_mut());
         self.state.borrow_mut().timers.end_tick(tick);
         // The attack-moves going on at backswing ends of this tick, in the
         // order of those ends (c-SAK-1: footmen 2 and 3 at 3285).

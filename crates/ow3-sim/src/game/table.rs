@@ -132,20 +132,12 @@ pub struct ObjectTable {
     pub starting_harvest_cleanup: Vec<(usize, Vec<u32>)>,
     /// The rooting computer town hall's production-plan object, by hall.
     pub ai_production: std::collections::BTreeMap<u32, u32>,
-    /// The continuous-value modifier and threshold listener of a paying
-    /// mine's periodic ability refresh.
+    /// The two records of the haunted mine, replaced at each of its
+    /// payments (`mine_paid`), and that mine.
     pub ai_paid_records: Vec<u32>,
-    /// The paying mine whose periodic ability retains those records, and
-    /// the number of workers determining its refresh cadence.
     pub ai_paid_records_mine: Option<u32>,
-    pub ai_paid_record_workers: usize,
-    /// Its countdown (SPEC-0029, item 9): the value at `ai_paid_base`,
-    /// known from its first payment on.
-    ai_paid_value: u32,
-    ai_paid_base: Option<u32>,
-    /// Whether that pair has already made its one assignment-boundary
-    /// replacement. Later paid-worker assignments retain the pair while its
-    /// periodic update continues (c-SEA-1, turns 33, 83 and 92-93, hub #15).
+    /// Whether a repeated gold call has already given up the walk of the
+    /// acolyte placed at that mine (c-SEA-1 at 3.1).
     pub ai_paid_replaced: bool,
     /// Starting ghouls whose guard positions were recycled: the tick of
     /// the delayed return, the unit, the old order objects and its walk.
@@ -314,9 +306,6 @@ impl ObjectTable {
             ai_production: Default::default(),
             ai_paid_records: Vec::new(),
             ai_paid_records_mine: None,
-            ai_paid_record_workers: 0,
-            ai_paid_value: 0,
-            ai_paid_base: None,
             ai_paid_replaced: false,
             recycled_guards: Vec::new(),
             destructable_paths: std::collections::BTreeMap::new(),
@@ -494,84 +483,6 @@ impl ObjectTable {
         self.timed_w.push((clock, AI_PRODUCE_AT, "SetProduce"));
     }
 
-    /// The rate of a paying mine's countdown with `n` workers: `-recip(P)`,
-    /// `P = recip(div(n, 5.0))` (SPEC-0029, item 9).
-    fn paying_rate(n: usize) -> u32 {
-        let period = ow3_math::recip(ow3_math::div(
-            ow3_math::i2r(n.max(1) as i32),
-            5.0f32.to_bits(),
-        ));
-        ow3_math::sub(0, ow3_math::recip(period))
-    }
-
-    /// Replaces a paying mine's periodic ability pair at its payment and
-    /// schedules the next payment (SPEC-0029, items 8 and 9).
-    fn ai_paid_records_update(&mut self, tick: u64, clock: u32) {
-        let new = self.take_n(tick, 2, "paying mine: periodic ability refresh");
-        for entry in std::mem::take(&mut self.ai_paid_records) {
-            // The 0.0001 s release is still inside this simulation tick and
-            // precedes later movement updates in it.
-            let entry = self.made.remove(&entry).unwrap_or(entry);
-            self.free(tick, entry, "paying mine: old periodic ability pair");
-        }
-        self.ai_paid_records = new;
-        // A new countdown from 1.0, counted from the payment's deferred step
-        // 0.0001 s later; the next payment is at its crossing (SPEC-0029,
-        // item 9).
-        let base = ow3_math::add(clock, 0.0001f32.to_bits());
-        let rate = Self::paying_rate(self.ai_paid_record_workers);
-        let left = ow3_math::div(ow3_math::sub(0, 1.0f32.to_bits()), rate);
-        let next = ow3_math::add(base, left);
-        self.ai_paid_value = 1.0f32.to_bits();
-        self.ai_paid_base = Some(base);
-        self.free_at_clock(
-            next,
-            AI_PAID_UPDATE_AT,
-            "paying mine: periodic ability refresh",
-        );
-    }
-
-    /// Preserves the completed fraction of a paying mine ability's current
-    /// refresh period when its contributing worker count changes.
-    pub(super) fn ai_paid_records_rate_changed(
-        &mut self,
-        mine: u32,
-        now: u32,
-        old: usize,
-        new: usize,
-    ) {
-        if self.ai_paid_records_mine != Some(mine) {
-            return;
-        }
-        self.ai_paid_record_workers = new;
-        if old == 0 || new == 0 {
-            return;
-        }
-        let Some((clock, _, _)) = self
-            .timed_w
-            .iter_mut()
-            .find(|(_, entry, _)| *entry == AI_PAID_UPDATE_AT)
-        else {
-            return;
-        };
-        // The countdown is carried to `now` and runs on at the new rate
-        // (SPEC-0029, item 9).
-        let Some(base) = self.ai_paid_base else {
-            let remaining = (f32::from_bits(*clock) - f32::from_bits(now)).max(0.0);
-            let adjusted = remaining * old as f32 / new as f32;
-            *clock = ow3_math::add(now, adjusted.to_bits());
-            return;
-        };
-        let value = ow3_math::add(
-            self.ai_paid_value,
-            ow3_math::mul(Self::paying_rate(old), ow3_math::sub(now, base)),
-        );
-        let rate = Self::paying_rate(new);
-        *clock = ow3_math::add(now, ow3_math::div(ow3_math::sub(0, value), rate));
-        self.ai_paid_value = value;
-        self.ai_paid_base = Some(now);
-    }
-
     fn ai_produce(&mut self, tick: u64) {
         let made = self.take_n(tick, 17, "SetProduce");
         self.free(tick, made[14], "SetProduce");
@@ -701,9 +612,6 @@ impl ObjectTable {
         for d in &mut due {
             if d.1 == AI_PRODUCE_AT {
                 self.ai_produce(tick);
-                continue;
-            } else if d.1 == AI_PAID_UPDATE_AT {
-                self.ai_paid_records_update(tick, d.0);
                 continue;
             } else if d.1 == TAKE_AT {
                 d.1 = self.take(tick, d.2);
@@ -3692,25 +3600,38 @@ pub(super) fn ai_wood_without_target(state: &mut super::State, h: u32) {
     }
 }
 
-/// A payment of entangled mine `mine` at world clock `e` replaces its two
+/// A payment of paying mine `mine` at world clock `e` replaces its two
 /// records: the new pair is taken at the payment, the old one freed
 /// 0.0001 s later (SPEC-0024, "Objects by mechanic"; SPEC-0029, items 8
-/// and 9; c-SEA-1: 2.294999, 3.545099, 4.795198).
-pub(super) fn entangled_mine_paid(state: &mut super::State, mine: u32, e: u32) {
-    if state.table.late_entangled_mine != Some(mine)
-        || state.table.late_entangled_records.is_empty()
-    {
+/// and 9). The entangled mine's pair is made when its first wisp enters
+/// it (c-SEA-1: 2.294999, 3.545099, 4.795198), the haunted mine's when
+/// its first acolyte is put on its place (c-SEA-1 and c-SEA-2: 3.185).
+pub(super) fn mine_paid(state: &mut super::State, mine: u32, e: u32) {
+    let entangled = state.table.late_entangled_mine == Some(mine);
+    if !entangled && state.table.ai_paid_records_mine != Some(mine) {
+        return;
+    }
+    let old = if entangled {
+        std::mem::take(&mut state.table.late_entangled_records)
+    } else {
+        std::mem::take(&mut state.table.ai_paid_records)
+    };
+    if old.is_empty() {
         return;
     }
     let tick = state.table.now;
-    let new = state.table.take_n(tick, 2, "entangled mine: payment");
+    let new = state.table.take_n(tick, 2, "paying mine: payment");
     let release = ow3_math::add(e, 0.0001f32.to_bits());
-    for entry in std::mem::take(&mut state.table.late_entangled_records) {
+    for entry in old {
         state
             .table
-            .free_at_clock(release, entry, "entangled mine: old payment pair");
+            .free_at_clock(release, entry, "paying mine: old payment pair");
     }
-    state.table.late_entangled_records = new;
+    if entangled {
+        state.table.late_entangled_records = new;
+    } else {
+        state.table.ai_paid_records = new;
+    }
 }
 
 /// Schedules the placement-record transition of the nearest acolyte in a
@@ -3725,8 +3646,6 @@ pub(super) fn ai_paid_placement(state: &mut super::State, h: u32, mine: u32, rep
             return;
         }
         state.table.ai_paid_replaced = true;
-        let placed = ow3_math::add(now, 0.085028f32.to_bits());
-        let released = ow3_math::add(placed, 0.0001f32.to_bits());
         let walk_release = ow3_math::add(now, 0.34999f32.to_bits());
         let walk = entries(state, h)
             .map(|e| std::mem::take(&mut e.walk))
@@ -3736,25 +3655,6 @@ pub(super) fn ai_paid_placement(state: &mut super::State, h: u32, mine: u32, rep
                 .table
                 .free_at_clock(walk_release, entry, "paid worker: retained walk");
         }
-        let new = vec![
-            state.table.take_at_clock(placed, "paid worker: placement"),
-            state.table.take_at_clock(placed, "paid worker: placement"),
-        ];
-        for old in std::mem::take(&mut state.table.ai_paid_records) {
-            state
-                .table
-                .free_at_clock(released, old, "paid worker: old placement");
-        }
-        state.table.ai_paid_records = new;
-        state.table.ai_paid_records_mine = Some(mine);
-        state.table.ai_paid_record_workers = super::harvest::paying_workers(state, mine);
-        let workers = state.table.ai_paid_record_workers.max(1) as f32;
-        let refresh = ow3_math::add(placed, (5.0 / workers + 0.0001).to_bits());
-        state.table.free_at_clock(
-            refresh,
-            AI_PAID_UPDATE_AT,
-            "paying mine: periodic ability refresh",
-        );
         return;
     }
     let delay = 0.18f32;
@@ -7130,7 +7030,6 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
 const TAKE_AT: u32 = u32::MAX;
 /// A repeated single-worker AI production plan due on the world clock.
 const AI_PRODUCE_AT: u32 = u32::MAX - 1;
-const AI_PAID_UPDATE_AT: u32 = u32::MAX - 3;
 /// The keys of `ObjectTable::take_at_q`, and its mark for the making.
 const MADE_KEY: u32 = 0x2000_0000;
 const MADE_NOW: u32 = 0x4000_0000;

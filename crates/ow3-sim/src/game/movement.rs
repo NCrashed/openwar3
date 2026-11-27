@@ -2872,6 +2872,12 @@ pub(super) fn ai_supply_orders_due(state: &mut State, limit: u32) {
         }) else {
             continue;
         };
+        // A builder standing idle, with no movement, walks from where it
+        // stands (c-SEA-2: acolyte 11648 at (8752, 4176) since its Crypt
+        // of 1.35).
+        let moving = state
+            .unit(Some(worker))
+            .is_some_and(|u| u.movement.is_some());
         if !order(state, worker, Order::Build { type_id }, type_id, site) {
             continue;
         }
@@ -2899,6 +2905,9 @@ pub(super) fn ai_supply_orders_due(state: &mut State, limit: u32) {
         let facing = 5.510_496_6_f32.to_bits();
         let min = [state.world_bounds[0], state.world_bounds[1]];
         if let Some(Object::Unit(u)) = state.objects.get_mut(&worker) {
+            u.entries.walk_ready = true;
+        }
+        if moving && let Some(Object::Unit(u)) = state.objects.get_mut(&worker) {
             (u.x, u.y, u.facing) = (pose[0], pose[1], facing);
             u.entries.walk_ready = true;
             if let Some(m) = u.movement.as_mut() {

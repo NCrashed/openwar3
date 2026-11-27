@@ -260,6 +260,13 @@ pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
     if pays_for(state, h, target) {
         return order_paid(state, h, target);
     }
+    // A worker waiting at a mine leaves its queue with its new order; it
+    // starts to wait again when it arrives (c-SEA-2: peasant 12064
+    // re-ordered at 2.1, waiting again from 2.159994).
+    for m in state.mines.values_mut() {
+        m.waiting.retain(|&w| w != h);
+        m.starting.retain(|&(w, _)| w != h);
+    }
     // A wisp walks to its tree (SPEC-0029, "Night Elf: wisps on trees").
     // PROVISIONAL: the order's objects are not read.
     if wisp_tree(state, h, target) {

@@ -4795,10 +4795,24 @@ fn register_ai_natives(
                             && (!repeat
                                 || !u.hidden
                                     && !state.released.iter().any(|&(w, _)| w == h)
-                                    && !harvest::ai_gold_ordered(&state, h, mine)
-                                    && (u.movement.is_none()
-                                        || harvest::carried(&state, h).is_some()
-                                        || harvest::builder_released(&state, h)))
+                                    && !builds(&state, h)
+                                    // A worker the previous pass had on wood is a new
+                                    // one, though on its way to or at this mine
+                                    // (c-SEA-2: Orc peon 11051 and Human peasant 12064
+                                    // at 2.1, taken by HarvestWood at 0.1), but for one
+                                    // walking to the mine or to a site (c-SEA-1: 11051 at
+                                    // 3.1, the burrow builder at 32.1).
+                                    && (gold_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber)
+                                        && !u.movement.is_some_and(|m| {
+                                            matches!(
+                                                m.order,
+                                                movement::Order::Gather { .. } | movement::Order::Build { .. }
+                                            )
+                                        })
+                                        || !harvest::ai_gold_ordered(&state, h, mine)
+                                            && (u.movement.is_none()
+                                                || harvest::carried(&state, h).is_some()
+                                                || harvest::builder_released(&state, h))))
                     }) && harvest::can_harvest(&state, h, mine)
                 })
                 .take(remaining)
@@ -4888,8 +4902,11 @@ fn register_ai_natives(
                 // PROVISIONAL: a renewed trained worker's order has one record
                 // more (c-SEA-1 at 31.095781: 20 before its walk); which one
                 // was not read.
+                // A worker carrying a load has none of the three (c-SEA-2:
+                // Orc peon 11051 at 2.1, its return order replaced, 19).
                 state.table.ai_harvest_extra =
-                    usize::from(!paid) * (3 + usize::from(renewed.contains(&worker)));
+                    usize::from(!paid && harvest::carried(&state, worker).is_none())
+                        * (3 + usize::from(renewed.contains(&worker)));
                 table::ai_harvest_reassigning(&mut state, worker);
                 if harvest::order_harvest(&mut state, worker, mine) {
                     if repeat && !paid {
@@ -6495,4 +6512,15 @@ mod tests {
         }
         assert_eq!(mana.value(), 0x4320_0000);
     }
+}
+
+/// Whether worker `h` builds a construction with its own work (a Human
+/// builder, not one hidden inside it or an Undead one that leaves it).
+fn builds(state: &State, h: u32) -> bool {
+    state.units.iter().any(|&b| {
+        state
+            .unit(Some(b))
+            .and_then(|u| u.construction.as_ref())
+            .is_some_and(|c| c.builder == h && !c.alone && c.inside.is_none())
+    })
 }

@@ -7990,6 +7990,19 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
             for &entry in &order {
                 state.table.defer(entry, "build order");
             }
+            // Its builder's records of the accepted plan but the last go then
+            // (c-SEA-2: 13014 .. 13010, 13008).
+            let release = entries(state, h)
+                .map(|e| {
+                    let last = e.ai_build_release.pop();
+                    let rest = std::mem::take(&mut e.ai_build_release);
+                    e.ai_build_release.extend(last);
+                    rest
+                })
+                .unwrap_or_default();
+            for e in release {
+                state.table.defer(e, "Human construction: build plan");
+            }
             for &e in ability[5..].iter().rev() {
                 state.table.defer(e, "Human construction: ability");
             }

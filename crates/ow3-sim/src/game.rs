@@ -4434,6 +4434,17 @@ fn register_ai_natives(
                 production_updated_worker_plans.borrow_mut().insert(type_id);
                 let at = ow3_math::add(state.timers.time(), 0.165f32.to_bits());
                 state.table.ai_produce_at_clock(at);
+                // That transition is the Undead's build order to its newest
+                // acolyte; it frees that acolyte's previous order records
+                // (c-SEA-1 at 3.43: its harvest order of 3.1).
+                // PROVISIONAL: the builder is taken as the newest acolyte.
+                let builder = state.units.iter().rev().copied().find(|&h| {
+                    state
+                        .unit(Some(h))
+                        .is_some_and(|u| u.alive && u.type_id.to_be_bytes() == *b"uaco")
+                });
+                state.table.ai_produce_keeps_cleanup =
+                    builder.is_none() || state.table.ai_harvest_cleanup_worker != builder;
                 state
                     .ai_produce_followups
                     .push((ow3_math::add(at, 0.5599f32.to_bits()), player));

@@ -101,6 +101,12 @@ pub struct ObjectTable {
     /// building plan (c-SEA-1, hub #15).
     pub ai_harvest_cleanup_armed: bool,
     pub ai_harvest_cleanup: Vec<u32>,
+    /// The worker whose order left those records.
+    pub ai_harvest_cleanup_worker: Option<u32>,
+    /// The next `ai_produce` transition is the Undead build order of a
+    /// builder other than that worker, and keeps them (c-SEA-2: acolyte
+    /// 11648 at 3.43, building the Crypt, with a Human peasant's records).
+    pub ai_produce_keeps_cleanup: bool,
     /// The worker whose repeated assignment left those records.
     pub ai_harvest_cleanup_owner: Option<u32>,
     /// Non-transient completion records of AI-produced workers, by player,
@@ -291,6 +297,8 @@ impl ObjectTable {
             ai_harvest_no_place: false,
             ai_harvest_cleanup_armed: false,
             ai_harvest_cleanup: Vec::new(),
+            ai_harvest_cleanup_worker: None,
+            ai_produce_keeps_cleanup: false,
             ai_harvest_cleanup_owner: None,
             ai_worker_completion_retained: std::collections::BTreeMap::new(),
             retained_harvest_cleanup: None,
@@ -488,10 +496,13 @@ impl ObjectTable {
         self.free(tick, made[14], "SetProduce");
         let final_record = self.take(tick, "SetProduce");
         self.defer(made[1], "SetProduce");
-        for entry in std::mem::take(&mut self.ai_harvest_cleanup) {
-            self.defer(entry, "AI harvest: plan cleanup");
+        // The order frees its builder's previous order records only.
+        if !std::mem::take(&mut self.ai_produce_keeps_cleanup) {
+            for entry in std::mem::take(&mut self.ai_harvest_cleanup) {
+                self.defer(entry, "AI harvest: plan cleanup");
+            }
+            self.ai_harvest_cleanup_armed = false;
         }
-        self.ai_harvest_cleanup_armed = false;
         for &entry in made[8..14].iter().rev() {
             self.defer(entry, "SetProduce");
         }
@@ -3398,6 +3409,7 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
                     .copied()
                     .collect(),
             ));
+            state.table.ai_harvest_cleanup_worker = Some(h);
         }
         if capture_cleanup {
             state.table.ai_harvest_cleanup = cleanup;

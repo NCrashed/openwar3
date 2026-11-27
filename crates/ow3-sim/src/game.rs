@@ -4437,23 +4437,26 @@ fn register_ai_natives(
                 // (the Undead Ziggurat of 3.43): with none retained, none
                 // (c-SEA-2: the Human plan of 3.766666 makes nothing at 3.93).
                 // PROVISIONAL: the timing is still tied to this call.
+                // Its followup at 0.5599 s more is the Orc peon's mine exit
+                // of 3.99 (c-SEA-1 and c-SEA-2), and comes with them alone
+                // (c-SEA-2: nothing at 4.49).
                 if !state.ai_pending_supply.is_empty() {
                     state.table.ai_produce_at_clock(at);
-                }
-                // That transition is the Undead's build order to its newest
-                // acolyte; it frees that acolyte's previous order records
-                // (c-SEA-1 at 3.43: its harvest order of 3.1).
-                // PROVISIONAL: the builder is taken as the newest acolyte.
-                let builder = state.units.iter().rev().copied().find(|&h| {
+                    // That transition is the Undead's build order to its
+                    // newest acolyte; it frees that acolyte's previous order
+                    // records (c-SEA-1 at 3.43: its harvest order of 3.1).
+                    // PROVISIONAL: the builder is taken as the newest acolyte.
+                    let builder = state.units.iter().rev().copied().find(|&h| {
+                        state
+                            .unit(Some(h))
+                            .is_some_and(|u| u.alive && u.type_id.to_be_bytes() == *b"uaco")
+                    });
+                    state.table.ai_produce_keeps_cleanup =
+                        builder.is_none() || state.table.ai_harvest_cleanup_worker != builder;
                     state
-                        .unit(Some(h))
-                        .is_some_and(|u| u.alive && u.type_id.to_be_bytes() == *b"uaco")
-                });
-                state.table.ai_produce_keeps_cleanup =
-                    builder.is_none() || state.table.ai_harvest_cleanup_worker != builder;
-                state
-                    .ai_produce_followups
-                    .push((ow3_math::add(at, 0.5599f32.to_bits()), player));
+                        .ai_produce_followups
+                        .push((ow3_math::add(at, 0.5599f32.to_bits()), player));
+                }
                 let pending: Vec<_> = state
                     .ai_pending_supply
                     .iter()
@@ -4924,11 +4927,15 @@ fn register_ai_natives(
                 // PROVISIONAL: a renewed trained worker's order has one record
                 // more (c-SEA-1 at 31.095781: 20 before its walk); which one
                 // was not read.
-                // A worker carrying a load has none of the three (c-SEA-2:
-                // Orc peon 11051 at 2.1, its return order replaced, 19).
-                state.table.ai_harvest_extra =
-                    usize::from(!paid && harvest::carried(&state, worker).is_none())
-                        * (3 + usize::from(renewed.contains(&worker)));
+                // A worker walking with a load has none of the three (c-SEA-2:
+                // Orc peon 11051 at 2.1, its return order replaced, 19); one
+                // standing with it has them (11051 at 4.1, idle since 2.85, 22).
+                let walking_load = harvest::carried(&state, worker).is_some()
+                    && state
+                        .unit(Some(worker))
+                        .is_some_and(|u| u.movement.is_some());
+                state.table.ai_harvest_extra = usize::from(!paid && !walking_load)
+                    * (3 + usize::from(renewed.contains(&worker)));
                 table::ai_harvest_reassigning(&mut state, worker);
                 let first = state.table.next_creation();
                 let from_wood =

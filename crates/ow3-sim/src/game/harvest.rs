@@ -135,6 +135,10 @@ pub struct Harvest {
     /// there, its load kept (order 852660; c-SEA-2: Orc peon 11051 from 2.1,
     /// standing at 2.849977).
     no_deliver: bool,
+    /// After that stop its load sends it to no drop-off: a gold order walks
+    /// it to the mine with it (c-SEA-2: 11051 at 4.1).
+    /// PROVISIONAL: what becomes of the load at the mine is not read.
+    load_kept: bool,
     /// Walking to its mine again after its standby (`standby`), until it
     /// arrives: its searches close the cells of the ground kind and of the
     /// gathering kind, the mine's gathering layer closing before its
@@ -522,7 +526,7 @@ fn walk_to_work(state: &mut State, h: u32) -> bool {
         Some((Resource::Lumber, _)) => mine,
         None => false,
     };
-    if wrong_load {
+    if wrong_load && !g.load_kept {
         return walk_back(state, h);
     }
     let Some(at) = position(state, target) else {
@@ -1593,6 +1597,7 @@ fn deliver(state: &mut State, h: u32) {
     };
     if g.no_deliver {
         g.no_deliver = false;
+        g.load_kept = true;
         set(state, h, Some(g));
         // The kept records of the order that brought it go 0.0001 s later,
         // the newest first, and its walk at its movement's visit an update
@@ -1600,8 +1605,14 @@ fn deliver(state: &mut State, h: u32) {
         // at 2.879976).
         let mut kept = state.no_deliver_kept.remove(&h).unwrap_or_default();
         kept.sort_unstable_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
-        for e in kept {
+        for &e in &kept {
             state.table.defer(e, "harvest: order ended at its drop-off");
+        }
+        // They are its no more (c-SEA-2: 13435, 13434 not freed again at
+        // its order of 4.1).
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.entries.harvest_arrive.retain(|e| !kept.contains(e));
+            u.entries.order.retain(|e| !kept.contains(e));
         }
         super::table::walk_rests_at_wait(state, h);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {

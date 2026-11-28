@@ -177,8 +177,8 @@ pub struct ObjectTable {
     /// ground (`movement::start_construction`).
     pub human_moved_off: bool,
     /// The Human buildings whose builders walked off: the tick of the work
-    /// step, the building and the record freed with it.
-    pub human_work_steps: Vec<(u64, u32, u32)>,
+    /// step, the building, the record freed with it and the builder.
+    pub human_work_steps: Vec<(u64, u32, u32, u32)>,
     /// An accepted plan whose wisp is consumed by the construction is
     /// starting. Its construction layout includes a retained work order in
     /// addition to the compact layouts of the earlier AI building plans.
@@ -7936,7 +7936,7 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
                 state
                     .table
                     .human_work_steps
-                    .push((state.ticks + 18, building, ability[3]));
+                    .push((state.ticks + 18, building, ability[3], h));
                 Vec::new()
             } else {
                 state
@@ -8818,9 +8818,19 @@ pub(super) fn human_work_steps_due(state: &mut super::State) {
     let tick = state.ticks;
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.human_work_steps)
         .into_iter()
-        .partition(|&(at, _, _)| at <= tick);
+        .partition(|&(at, _, _, _)| at <= tick);
     state.table.human_work_steps = later;
-    for (_, building, record) in due {
+    for (_, building, record, builder) in due {
+        // Its walk off the ground goes at its visit after this (c-SEA-2:
+        // 16492, 16491 at 21.447401).
+        walk_dropped(state, builder);
+        let next = tick + 6;
+        if let Some(e) = entries(state, builder)
+            && e.stale_update.is_none()
+            && !e.stale.is_empty()
+        {
+            e.stale_update = Some(next);
+        }
         let now = state.table.now;
         let timer = state
             .table

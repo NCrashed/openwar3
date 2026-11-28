@@ -728,6 +728,21 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         for (h, target, delivering) in std::mem::take(&mut reached) {
             if delivering {
                 s.deliveries.push((h, tick + UPDATE));
+                // With gold its heading turns to the building's centre as it
+                // stands (c-SEA-2: peasant 12272 at 4.199934, 2.3875 -> 2.5913,
+                // the turn to its next walk from there). With lumber it keeps
+                // its heading (c-RYP-1: peasant 5 at 4567, 3.8194).
+                // PROVISIONAL: why the two differ is not read.
+                let gold = get(&s, h).is_some_and(|g| matches!(g.carry, Some((Resource::Gold, _))));
+                let centre = s.unit(Some(target)).map(|b| [b.x, b.y]).filter(|_| gold);
+                if let Some([x, y]) = centre
+                    && let Some(Object::Unit(u)) = s.objects.get_mut(&h)
+                {
+                    let heading = movement::angle(sub(x, u.x), sub(y, u.y));
+                    if let Some(m) = u.movement.as_mut() {
+                        m.heading = heading;
+                    }
+                }
             } else {
                 reached.push((h, target, delivering));
             }
@@ -1427,7 +1442,23 @@ fn come_out(
                 }
                 _ => 0,
             };
+            // One that went in with no movement (a starting worker) comes out
+            // facing the mine: its walk's heading is the direction from where
+            // it stands to the mine's centre (SPEC-0029, "Coming out";
+            // c-SEA-2: peasant 12272 at 2.459987, 5.6521 before its first
+            // turn, its facing another).
+            let moved = s.unit(Some(worker)).is_some_and(|u| u.movement.is_some());
             walk_back(s, worker);
+            let centre = s.unit(Some(mine)).map(|m| [m.x, m.y]);
+            if !moved
+                && let Some([x, y]) = centre
+                && let Some(Object::Unit(u)) = s.objects.get_mut(&worker)
+            {
+                let heading = movement::angle(sub(x, u.x), sub(y, u.y));
+                if let Some(m) = u.movement.as_mut() {
+                    m.heading = heading;
+                }
+            }
             // The walk to the drop-off is made (SPEC-0024).
             s.objects_change();
             let tick = s.ticks;

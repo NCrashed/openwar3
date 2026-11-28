@@ -142,9 +142,6 @@ pub struct ObjectTable {
     /// payments (`mine_paid`), and that mine.
     pub ai_paid_records: Vec<u32>,
     pub ai_paid_records_mine: Option<u32>,
-    /// Whether a repeated gold call has already given up the walk of the
-    /// acolyte placed at that mine (c-SEA-1 at 3.1).
-    pub ai_paid_replaced: bool,
     /// Starting ghouls whose guard positions were recycled: the tick of
     /// the delayed return, the unit, the old order objects and its walk.
     pub recycled_guards: Vec<(u64, u32, Vec<u32>, Vec<u32>)>,
@@ -314,7 +311,6 @@ impl ObjectTable {
             ai_production: Default::default(),
             ai_paid_records: Vec::new(),
             ai_paid_records_mine: None,
-            ai_paid_replaced: false,
             recycled_guards: Vec::new(),
             destructable_paths: std::collections::BTreeMap::new(),
             early: Vec::new(),
@@ -3663,23 +3659,12 @@ pub(super) fn mine_paid(state: &mut super::State, mine: u32, e: u32) {
 /// fresh melee-AI gold assignment. Two retained placement-order parts go at
 /// the placement update's queue boundary; two replacement records take
 /// their entries at the worker's join boundary and stay live (c-SEA-1:
-/// 0.275000 and 0.280000, hub #15).
+/// 0.275000 and 0.280000, hub #15). A repeated call makes none: the walk
+/// of the acolyte it sends goes at its visit after its placement at the
+/// mine (c-SEA-2: acolyte 11648, 14308, 14307 at 9.269445).
 pub(super) fn ai_paid_placement(state: &mut super::State, h: u32, mine: u32, repeat: bool) {
     let now = state.timers.time();
     if repeat {
-        if state.table.ai_paid_replaced {
-            return;
-        }
-        state.table.ai_paid_replaced = true;
-        let walk_release = ow3_math::add(now, 0.34999f32.to_bits());
-        let walk = entries(state, h)
-            .map(|e| std::mem::take(&mut e.walk))
-            .unwrap_or_default();
-        for entry in walk {
-            state
-                .table
-                .free_at_clock(walk_release, entry, "paid worker: retained walk");
-        }
         return;
     }
     let delay = 0.18f32;

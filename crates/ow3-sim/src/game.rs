@@ -4505,7 +4505,16 @@ fn register_ai_natives(
                         state.table.ai_harvest_cleanup_armed = false;
                         state.table.ai_harvest_cleanup.clear();
                     } else {
-                        table::ai_harvest_cleanup(&mut state, tick);
+                        // Only its own player's (c-SEA-2: not peasant 10268's at the
+                        // Night Elf build call of 31.595697).
+                        let own = state
+                            .table
+                            .ai_harvest_cleanup_worker
+                            .and_then(|w| state.unit(Some(w)))
+                            .is_none_or(|u| u.owner == player);
+                        if own {
+                            table::ai_harvest_cleanup(&mut state, tick);
+                        }
                     }
                     for &entry in made[8..14].iter().rev() {
                         state.table.defer_at(tick, entry, "SetProduce");
@@ -4961,8 +4970,14 @@ fn register_ai_natives(
                     && state
                         .unit(Some(worker))
                         .is_some_and(|u| u.movement.is_some());
+                // The renewed one's record more is a peon's: a peasant has none
+                // (c-SEA-2: 10268 at 31.095781, 22).
+                // PROVISIONAL: read on peons and this peasant only.
+                let peon = state
+                    .unit(Some(worker))
+                    .is_some_and(|u| u.type_id.to_be_bytes() == *b"opeo");
                 state.table.ai_harvest_extra = usize::from(!paid && !walking_load)
-                    * (3 + usize::from(renewed.contains(&worker)));
+                    * (3 + usize::from(renewed.contains(&worker) && peon));
                 table::ai_harvest_reassigning(&mut state, worker);
                 let first = state.table.next_creation();
                 let from_wood =

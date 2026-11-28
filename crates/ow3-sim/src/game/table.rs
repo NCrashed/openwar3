@@ -3428,10 +3428,10 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
                     .copied()
                     .collect(),
             ));
-            state.table.ai_harvest_cleanup_worker = Some(h);
         }
         if capture_cleanup {
             state.table.ai_harvest_cleanup = cleanup;
+            state.table.ai_harvest_cleanup_worker = Some(h);
         }
         walk_made_at_order(state, h);
         // A wisp keeps its walk to its entry into the mine (c-SEA-1: wisp

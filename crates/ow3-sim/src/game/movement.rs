@@ -1259,6 +1259,24 @@ pub(super) fn ai_build_order(
                 add(hall.y, (-576.0f32).to_bits()),
             ],
         )
+    } else if matches!(&type_id.to_be_bytes(), b"hhou" | b"hbar") {
+        // The Human farm and barracks: by the distance rule at the builder's
+        // visit (c-SEA-2: farm 10068 ordered at 15.763355, site (-64, -576)
+        // from the hall, started at 16.858171; barracks ordered at 17.763020,
+        // site (-384, -576)).
+        // PROVISIONAL: the sites of these two only, not a placement rule.
+        let dx = if type_id == i32::from_be_bytes(*b"hhou") {
+            -64.0f32
+        } else {
+            -384.0
+        };
+        (
+            u64::MAX / 2,
+            [
+                add(hall.x, dx.to_bits()),
+                add(hall.y, (-576.0f32).to_bits()),
+            ],
+        )
     } else if type_id == oalt || type_id == i32::from_be_bytes(*b"halt") {
         (
             // The Human altar starts by the distance rule at its builder's visit
@@ -1329,6 +1347,7 @@ pub(super) fn ai_build_order(
     } else {
         return Vec::new();
     };
+    let human = matches!(&type_id.to_be_bytes(), b"hhou" | b"hbar");
     let candidates = || {
         state.units.iter().filter_map(|&h| {
             let u = state.unit(Some(h))?;
@@ -1344,6 +1363,24 @@ pub(super) fn ai_build_order(
         candidates()
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, h)| h)
+    } else if human {
+        // The newest worker not building (c-SEA-2: peasant 12272 for the
+        // barracks of 17.763, 10566 on its farm and 12342 on its altar).
+        candidates()
+            .filter(|&(_, h)| {
+                !state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .is_some_and(|m| matches!(m.order, Order::Build { .. }))
+                    && !state.units.iter().any(|&b| {
+                        state
+                            .unit(Some(b))
+                            .and_then(|b| b.construction.as_ref())
+                            .is_some_and(|c| c.builder == h && !c.alone)
+                    })
+            })
+            .last()
+            .map(|(_, h)| h)
     } else {
         candidates().next_back().map(|(_, h)| h)
     };
@@ -1353,25 +1390,33 @@ pub(super) fn ai_build_order(
     let Some(start) = state.unit(Some(worker)).map(|u| [u.x, u.y, u.facing]) else {
         return Vec::new();
     };
-    let (worker_cleanup, worker_walk) = if type_id == otrb || type_id == emow || type_id == uaod {
-        match state.objects.get_mut(&worker) {
-            Some(Object::Unit(unit)) => {
-                let mut cleanup = Vec::new();
-                if type_id == uaod {
-                    // The kept records of its harvest order go with it, the
-                    // last made first (SPEC-0024).
-                    cleanup = std::mem::take(&mut unit.entries.order);
-                } else if type_id == otrb {
-                    cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
-                    cleanup.extend(std::mem::take(&mut unit.entries.order));
+    let hhou = human;
+    let (worker_cleanup, worker_walk) =
+        if type_id == otrb || type_id == emow || type_id == uaod || hhou {
+            match state.objects.get_mut(&worker) {
+                Some(Object::Unit(unit)) => {
+                    let mut cleanup = Vec::new();
+                    if type_id == uaod {
+                        // The kept records of its harvest order go with it, the
+                        // last made first (SPEC-0024).
+                        cleanup = std::mem::take(&mut unit.entries.order);
+                    } else if type_id == otrb || hhou {
+                        cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
+                        cleanup.extend(std::mem::take(&mut unit.entries.order));
+                    }
+                    if hhou {
+                        // Its whole harvest order goes, the newest first (c-SEA-2:
+                        // peasant 10566's 15301 .. 15291 at 15.768354).
+                        let table = &state.table;
+                        cleanup.sort_unstable_by_key(|&e| std::cmp::Reverse(table.creation_of(e)));
+                    }
+                    (cleanup, std::mem::take(&mut unit.entries.walk))
                 }
-                (cleanup, std::mem::take(&mut unit.entries.walk))
+                _ => (Vec::new(), Vec::new()),
             }
-            _ => (Vec::new(), Vec::new()),
-        }
-    } else {
-        (Vec::new(), Vec::new())
-    };
+        } else {
+            (Vec::new(), Vec::new())
+        };
     // The other kept records of a repeated assignment of this worker go
     // with its old order (c-SEA-1 at 31.266666: 16052 .. 16042).
     let mut worker_cleanup = worker_cleanup;
@@ -1398,7 +1443,7 @@ pub(super) fn ai_build_order(
     // below.
     if matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt"
+        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar"
     ) {
         // A builder taken from its place at a haunted mine stops counting
         // there (SPEC-0029; c-SEA-1: acolyte 10269 at 31.430725).
@@ -1557,7 +1602,7 @@ pub(super) fn start_buildings(state: &mut State) {
 
     let (plans, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_builds)
         .into_iter()
-        .partition(|(at, _, _, _, _, _, _, _)| *at <= state.ticks);
+        .partition(|(at, _, _, _, _, _, _, _)| *at <= state.ticks && state.update_now);
     state.ai_builds = later;
     for plan in plans {
         start_ai_build(state, plan);
@@ -3556,7 +3601,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             let mut due = Vec::new();
             let mut later = Vec::new();
             for mut p in std::mem::take(&mut state.ai_builds) {
-                if p.1 == h && (p.0 <= state.ticks || builder_at_site(state, &mut p)) {
+                // Only in a batch (c-SEA-2: the Moon Well due at 17.903 starts in
+                // the batch of 17.908, after a critter's wander).
+                if p.1 == h
+                    && (p.0 <= state.ticks && state.update_now || builder_at_site(state, &mut p))
+                {
                     due.push(p);
                 } else {
                     later.push(p);
@@ -8307,7 +8356,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
     let other = matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt"
+        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar"
     );
     let wisp = type_id == i32::from_be_bytes(*b"emow");
     state.table.ai_constructing = undead;
@@ -8370,7 +8419,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
 /// PROVISIONAL: used for the Human altar only; the other races' plans keep
 /// their measured delays.
 fn builder_at_site(state: &mut State, plan: &mut super::AiBuild) -> bool {
-    if plan.2 != i32::from_be_bytes(*b"halt") || !state.update_now {
+    if !matches!(&plan.2.to_be_bytes(), b"halt" | b"hhou" | b"hbar") || !state.update_now {
         return false;
     }
     let Some(u) = state.unit(Some(plan.1)) else {

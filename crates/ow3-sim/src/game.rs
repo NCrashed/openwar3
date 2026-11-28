@@ -4491,7 +4491,10 @@ fn register_ai_natives(
                         Vec::new()
                     };
                     state.table.defer_at(tick, made[1], "SetProduce");
-                    if matches!(&type_id.to_be_bytes(), b"otrb" | b"uaod") {
+                    if matches!(
+                        &type_id.to_be_bytes(),
+                        b"otrb" | b"uaod" | b"hhou" | b"hbar"
+                    ) {
                         for entry in worker_cleanup {
                             state.table.defer(entry, "AI build: old worker order");
                         }

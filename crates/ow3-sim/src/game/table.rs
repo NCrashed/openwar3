@@ -804,6 +804,8 @@ pub(super) fn ai_produce_followups_due(state: &mut super::State, limit: u32) {
 /// making.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnitEntries {
+    /// The recycled guard's record kept to its next order (`ai_captain_arrived`).
+    pub guard_kept: Option<u32>,
     /// Freed at its death, in this order.
     pub death: Vec<u32>,
     /// Its id: the entry and creation number of the first object of its
@@ -3484,9 +3486,13 @@ fn fill_ai_build_assignment_cleanup(state: &mut super::State, h: u32, arrival: V
     let walk = entries(state, h)
         .map(|e| e.walk.clone())
         .unwrap_or_default();
+    // Only a worker of the plan's player (c-SEA-2: not another's walk
+    // at 17.818).
+    let owner = state.unit(Some(h)).map(|u| u.owner);
     let plan = state.objects.values_mut().find_map(|object| match object {
         super::Object::Unit(u)
-            if u.entries.ai_build_update_cleanup.len() == 2
+            if Some(u.owner) == owner
+                && u.entries.ai_build_update_cleanup.len() == 2
                 && u.entries
                     .ai_build_update_cleanup
                     .iter()
@@ -3606,6 +3612,9 @@ pub(super) fn ai_wood_without_target(state: &mut super::State, h: u32) {
     }
     for &entry in retained.iter().take(2) {
         state.table.defer(entry, "recycled guard: mixed cleanup");
+    }
+    if let Some(kept) = entries(state, h).and_then(|e| e.guard_kept.take()) {
+        state.table.defer(kept, "recycled guard: kept record");
     }
     state.table.defer(record, "order record");
     for &entry in retained.iter().skip(2) {
@@ -8695,7 +8704,13 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
             )
         })
         .unwrap_or_default();
-    // (A computer tail's last, first in the list, stays.)
+    // A computer tail's last, first in the list, stays to its next order
+    // (c-SEA-2: ghoul 11533's 12499, freed by the HarvestWood of 2.1).
+    if own.len() > 7
+        && let Some(e) = entries(state, h)
+    {
+        e.guard_kept = Some(own[0]);
+    }
     let own = if own.len() > 7 { &own[1..] } else { &own[..] };
     let new = state.table.take_n(tick, 7, "AI captain: arrived");
     if let [retained, m8, m7, m6, m5, m4, m2] = *own {

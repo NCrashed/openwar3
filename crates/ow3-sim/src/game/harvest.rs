@@ -276,6 +276,9 @@ pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
         m.waiting.retain(|&w| w != h);
         m.starting.retain(|&(w, _)| w != h);
     }
+    // Its waiting record goes with its old order (c-SEA-2: 12064's 13137 at
+    // 2.1).
+    super::table::harvest_waited(state, h);
     // A wisp walks to its tree (SPEC-0029, "Night Elf: wisps on trees").
     // PROVISIONAL: the order's objects are not read.
     if wisp_tree(state, h, target) {

@@ -2742,6 +2742,13 @@ impl<'a> Game<'a> {
         table::recycled_guards_arrived(&mut self.state.borrow_mut());
         harvest::trees_hit_before(&mut self.vm, &self.state, None, true);
         harvest::mines_left_before(&mut self.vm, &self.state, None);
+        // The critters' wanders due before a building's step come first
+        // (c-SEA-2: nsea 9549 at q 6.516141 before the Ziggurat's first alarm
+        // check at q 6.518315).
+        let first_step = harvest::first_building_step(&self.state.borrow());
+        if first_step.is_some() {
+            widgets::critters_before(&mut self.state.borrow_mut(), first_step);
+        }
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         widgets::blight_checks_before(&mut self.state.borrow_mut(), None);
         widgets::critters_before(&mut self.state.borrow_mut(), None);

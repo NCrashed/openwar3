@@ -955,6 +955,17 @@ fn forget_others(state: &mut State) {
     }
 }
 
+/// The queue time of the first building step due in this tick.
+pub(super) fn first_building_step(state: &State) -> Option<u32> {
+    let now = add(state.move_clock, crate::timers::TICK);
+    state
+        .building_steps
+        .iter()
+        .map(|&(at, _)| at)
+        .filter(|&at| f32::from_bits(at) <= f32::from_bits(now))
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+}
+
 /// The first alarm checks of the buildings due in this tick before queue
 /// time `before` (all without it), in order of their times: each comes at
 /// the building's making plus the delay it drew from game generator 21

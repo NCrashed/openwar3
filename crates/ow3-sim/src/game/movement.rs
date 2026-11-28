@@ -1579,7 +1579,7 @@ pub(super) fn start_buildings(state: &mut State) {
                 .and_then(|u| state.data.units.get(&u.type_id))
                 .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
         let supply_release = if ai_supply {
-            super::table::ai_supply_construction_started(state)
+            super::table::ai_supply_construction_started(state, h)
         } else {
             Vec::new()
         };

@@ -8010,10 +8010,12 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
 }
 
 /// Starts the cleanup of a retained Undead supply plan. One plan record is
-/// released with the construction start; its next pair follows one movement
-/// update later, and the returned records stay with the builder until its
-/// one-second construction order ends (c-SEA-1, turns 63 and 73, hub #15).
-pub(super) fn ai_supply_construction_started(state: &mut super::State) -> Vec<u32> {
+/// released with the construction start; its next pair is the builder's
+/// walk to the site, at rest, freed at its movement's next visit, ahead of
+/// that update's deferred frees (c-SEA-2: 13527, 13526 at 6.269784). The
+/// returned records stay with the builder until its one-second
+/// construction order ends (c-SEA-1, turns 63 and 73, hub #15).
+pub(super) fn ai_supply_construction_started(state: &mut super::State, h: u32) -> Vec<u32> {
     let mut records = std::mem::take(&mut state.table.ai_supply_records);
     let retained = if records.len() > 3 {
         records.split_off(3)
@@ -8025,11 +8027,24 @@ pub(super) fn ai_supply_construction_started(state: &mut super::State) -> Vec<u3
             .table
             .defer(entry, "AI supply construction: retained plan");
     }
-    let release = ow3_math::add(state.move_clock, 0.03f32.to_bits());
-    for &entry in records.iter().skip(1) {
-        state
-            .table
-            .free_at_clock(release, entry, "AI supply construction: retained plan");
+    let walk: Vec<u32> = records.iter().skip(1).copied().collect();
+    let given = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .map(|m| m.given);
+    if let (Some(given), Some(e)) = (given, entries(state, h)) {
+        e.walk = walk.clone();
+        for &entry in &walk {
+            state.table.walk_key.insert(entry, given);
+        }
+        walk_dropped_at_update(state, h);
+    } else {
+        let release = ow3_math::add(state.move_clock, 0.03f32.to_bits());
+        for &entry in &walk {
+            state
+                .table
+                .free_at_clock(release, entry, "AI supply construction: retained plan");
+        }
     }
     retained
 }

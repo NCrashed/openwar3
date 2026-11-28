@@ -5025,8 +5025,13 @@ fn register_ai_natives(
                     }
                     gold_workers.borrow_mut().insert(worker);
                     // A renewed trained worker is a new wood worker of the pass
-                    // whose order found no tree (c-SEA-1: 10609 at 31.095781).
-                    let value = if renewed.contains(&worker) {
+                    // whose order found no tree (c-SEA-1: 10609 at 31.095781); a
+                    // peasant is on gold (c-SEA-2: 10268 not taken again at 35.1).
+                    // PROVISIONAL: read on peons and this peasant only.
+                    let peon = state
+                        .unit(Some(worker))
+                        .is_some_and(|u| u.type_id.to_be_bytes() == *b"opeo");
+                    let value = if renewed.contains(&worker) && peon {
                         harvest::Resource::Lumber
                     } else {
                         harvest::Resource::Gold

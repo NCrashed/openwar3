@@ -4779,10 +4779,22 @@ fn register_ai_natives(
                         }) && harvest::ai_gold_assigned(&state, h, mine, settled)
                             && !gold_workers.borrow().contains(&h)
                             // A worker that does not pay for its gold counts
-                            // only when the previous pass had it on gold.
+                            // only when the previous pass had it on gold, or,
+                            // in a settled pass, when the previous one had it on
+                            // nothing and it walks to the mine under its gold
+                            // order (c-SEA-2: peasant 12132 at 4.1, then
+                            // counted again at 7.1 walking back).
+                            // PROVISIONAL: read on c-SEA-1 and c-SEA-2 only.
                             && (harvest::pays_for(&state, h, mine)
                                 || gold_memory.borrow().get(&h)
-                                    == Some(&harvest::Resource::Gold))
+                                    == Some(&harvest::Resource::Gold)
+                                || settled
+                                    && harvest::carried(&state, h).is_none()
+                                    && !gold_memory.borrow().contains_key(&h)
+                                    && !harvest::builder_released(&state, h)
+                                    && state.unit(Some(h)).and_then(|u| u.movement).is_some_and(
+                                        |m| matches!(m.order, movement::Order::Gather { target } if target == mine),
+                                    ))
                     })
                     .take(wanted)
                     .collect()

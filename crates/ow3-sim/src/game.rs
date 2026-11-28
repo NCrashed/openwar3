@@ -4970,12 +4970,15 @@ fn register_ai_natives(
                     && state
                         .unit(Some(worker))
                         .is_some_and(|u| u.movement.is_some());
-                // The renewed one's record more is a peon's: a peasant has none
-                // (c-SEA-2: 10268 at 31.095781, 22).
-                // PROVISIONAL: read on peons and this peasant only.
+                // The renewed one's record more: a peon's (c-SEA-1 at 31.095781), a
+                // peasant's only when the call follows its update in the same tick
+                // (c-SEA-2: 10268 at 31.095781, a tick with no batch, 22; 2395 at
+                // 47.097332 after its step, 23).
+                // PROVISIONAL: read on these alone; the rule behind it is not read.
                 let peon = state
                     .unit(Some(worker))
-                    .is_some_and(|u| u.type_id.to_be_bytes() == *b"opeo");
+                    .is_some_and(|u| u.type_id.to_be_bytes() == *b"opeo")
+                    || state.update_now && state.updated.contains(&worker);
                 state.table.ai_harvest_extra = usize::from(!paid && !walking_load)
                     * (3 + usize::from(renewed.contains(&worker) && peon));
                 table::ai_harvest_reassigning(&mut state, worker);

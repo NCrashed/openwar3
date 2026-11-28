@@ -4843,6 +4843,11 @@ fn register_ai_natives(
                                 || !u.hidden
                                     && !state.released.iter().any(|&(w, _)| w == h)
                                     && !builds(&state, h)
+                                    // nor one walking to build (c-SEA-2: peasant
+                                    // 12272 to its barracks at 20.1)
+                                    && !u.movement.is_some_and(|m| {
+                                        matches!(m.order, movement::Order::Build { .. })
+                                    })
                                     // A worker the previous pass had on wood is a new
                                     // one, though on its way to or at this mine
                                     // (c-SEA-2: Orc peon 11051 and Human peasant 12064

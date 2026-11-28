@@ -173,6 +173,12 @@ pub struct ObjectTable {
     /// Unlike the Undead plan it keeps the construction event and its
     /// compact progress state, without making a worker work order.
     pub ai_other_constructing: bool,
+    /// The Human builder of the building being started was moved off its
+    /// ground (`movement::start_construction`).
+    pub human_moved_off: bool,
+    /// The Human buildings whose builders walked off: the tick of the work
+    /// step, the building and the record freed with it.
+    pub human_work_steps: Vec<(u64, u32, u32)>,
     /// An accepted plan whose wisp is consumed by the construction is
     /// starting. Its construction layout includes a retained work order in
     /// addition to the compact layouts of the earlier AI building plans.
@@ -323,6 +329,8 @@ impl ObjectTable {
             ai_constructing: false,
             ai_supply_constructing: false,
             ai_other_constructing: false,
+            human_moved_off: false,
+            human_work_steps: Vec::new(),
             ai_wisp_constructing: false,
             computer_kept: Vec::new(),
             ai_ancient_constructing: false,
@@ -7904,11 +7912,37 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
             .and_then(|u| state.data.units.get(&u.type_id))
             .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
         if human {
+            // One more before its build step for a building that researches
+            // (c-SEA-2: the barracks' 16477 at 21.327421).
+            // PROVISIONAL: read on the Human barracks only; what it is is not
+            // read.
+            let researches = state
+                .unit(Some(building))
+                .and_then(|u| state.data.units.get(&u.type_id))
+                .is_some_and(|t| t.researches);
+            if researches {
+                state.table.take(tick, "Human construction: research");
+            }
             let step = state.table.take(tick, "Human construction: build step");
             let ability = state.table.take_n(tick, 11, "Human construction: ability");
-            let timer = state
-                .table
-                .take_n(tick, 3, "Human construction: ability timer");
+            // A builder moved off its ground walks there; its work step (the
+            // timer group) comes three batches later, with one of the
+            // ability's records (c-SEA-2: peasant 12272 at 21.327421, its walk
+            // 16490 .. 16492, then 16493 .. 16495 and 16482 at 21.417406).
+            // PROVISIONAL: the delay is read on this one, not as its walk's end.
+            let moved_off = std::mem::take(&mut state.table.human_moved_off);
+            let timer = if moved_off {
+                walk_made(state, h);
+                state
+                    .table
+                    .human_work_steps
+                    .push((state.ticks + 18, building, ability[3]));
+                Vec::new()
+            } else {
+                state
+                    .table
+                    .take_n(tick, 3, "Human construction: ability timer")
+            };
             for &e in progress.iter().rev() {
                 state
                     .table
@@ -8774,4 +8808,27 @@ pub(super) fn recycled_guard_ended(state: &mut super::State, h: u32) {
         e.stale_update = Some(next);
     }
     ai_captain_arrived(state, h);
+}
+
+/// The work steps of Human buildings whose builders walked off their
+/// ground (`construction_rest`): the timer group taken, one ability record
+/// freed 0.0001 s later (c-SEA-2: the barracks' 16493 .. 16495 and 16482 at
+/// 21.417406).
+pub(super) fn human_work_steps_due(state: &mut super::State) {
+    let tick = state.ticks;
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.human_work_steps)
+        .into_iter()
+        .partition(|&(at, _, _)| at <= tick);
+    state.table.human_work_steps = later;
+    for (_, building, record) in due {
+        let now = state.table.now;
+        let timer = state
+            .table
+            .take_n(now, 3, "Human construction: ability timer");
+        state.table.defer(record, "Human construction: ability");
+        if let Some(e) = entries(state, building) {
+            e.undead_finish.retain(|&r| r != record);
+            e.undead_finish.extend(timer);
+        }
+    }
 }

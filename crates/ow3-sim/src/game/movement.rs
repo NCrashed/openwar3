@@ -1578,6 +1578,7 @@ pub(super) fn place_allowed(state: &State, owner: i32, type_id: i32, target: [u3
 /// PROVISIONAL: in c-RTI-1 two buildings were started before the timers
 /// of their tick; what decides is SPEC-0026 open question 6.
 pub(super) fn start_buildings(state: &mut State) {
+    super::table::human_work_steps_due(state);
     let (updates, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_worker_updates)
         .into_iter()
         .partition(|&at| at <= state.ticks);
@@ -1751,7 +1752,20 @@ fn start_construction(state: &mut State, h: u32, type_id: i32, site: [u32; 2]) -
         }
         false
     } else {
-        move_off_footprint(state, h)
+        let before = state.unit(Some(h)).map(|u| [u.x, u.y]);
+        let moved = move_off_footprint(state, h);
+        // A Human builder moved far walks there (c-SEA-2: peasant 12272
+        // by about 141 at the barracks of 21.327421); one moved near is
+        // only put there (12342 by 19.8 at the altar of 1.949998).
+        // PROVISIONAL: the limit (here two cells) is not read.
+        let far = before
+            .zip(state.unit(Some(h)).map(|u| [u.x, u.y]))
+            .is_some_and(|(a, b)| {
+                let (dx, dy) = (real_of(sub(a[0], b[0])), real_of(sub(a[1], b[1])));
+                dx * dx + dy * dy > 64.0 * 64.0
+            });
+        state.table.human_moved_off = moved && far && race == "human";
+        moved
     };
     let moved = moved && !other;
     // An Ancient uses its wisp up: the wisp counts as alive no more from
@@ -3643,8 +3657,20 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             Some(u) if !u.buffs.is_empty() => mul(limit, super::auras::speed_factor(state, u)),
             _ => limit,
         };
-        // The pace of the gold cycle (SPEC-0029).
-        let limit = super::harvest::pace_factor(state, h).map_or(limit, |k| mul(limit, k));
+        // The pace of the gold cycle (SPEC-0029), on its gathering orders
+        // only (c-SEA-2: peasant 12272 at 190 to its barracks from 17.788).
+        let gathering = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .is_some_and(|m| {
+                matches!(
+                    m.order,
+                    Order::Gather { .. } | Order::Return { .. } | Order::Work { .. }
+                )
+            });
+        let limit = super::harvest::pace_factor(state, h)
+            .filter(|_| gathering)
+            .map_or(limit, |k| mul(limit, k));
         // A thunder clap's slow (SPEC-0037).
         let limit = slowed_speed(state, h, limit);
         let cluster = control.get(&h).map_or(1, |c| c.size);

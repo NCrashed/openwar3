@@ -141,6 +141,8 @@ pub struct UnitType {
     pub trains: Vec<i32>,
     pub sells_items: bool,
     pub upgrades: bool,
+    /// It researches (`Researches`).
+    pub researches: bool,
     /// The pathing texture of a building (`pathTex` of `UnitData.slk`,
     /// SPEC-0022), as a key of [`ObjectData::path_textures`].
     pub path_texture: Option<String>,
@@ -1184,7 +1186,8 @@ impl ObjectData {
                 .unwrap_or_default();
             unit.sells_items = listed("Makeitems");
             unit.upgrades = listed("Upgrade");
-            unit.queue = unit.rally || unit.sells_items || listed("Researches");
+            unit.researches = listed("Researches");
+            unit.queue = unit.rally || unit.sells_items || unit.researches;
         }
         for (&id, unit) in &data.units {
             if let Some(name) = &unit.name {

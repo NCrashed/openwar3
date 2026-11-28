@@ -339,7 +339,14 @@ fn others(state: &State, h: u32) -> Others {
     // Nor does such a worker see any unit (SPEC-0029), but for its searches
     // the workers waiting at a mine are in the way (c-RXI-1: worker 4's
     // search of 1279 touched two of them).
-    if super::harvest::passes_through(state, h) {
+    // A worker of the cycle on a build order sees the others as anyone
+    // (c-SEA-2: peasant 12272's search of 17.788015 closed by 10566 on
+    // its farm).
+    let building = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| matches!(m.order, super::movement::Order::Build { .. }));
+    if super::harvest::passes_through(state, h) && !building {
         // So are the workers working at a tree (c-RYP-1: peasant 2 at its
         // tree in peasant 5's search of 3537).
         // Waiting from the update after its arrival (c-SDE-1: unit 3,

@@ -194,7 +194,8 @@ fn finish_ai_worker(
         {
             acolyte.entries.ai_paid_worker_unassigned = true;
         }
-        if type_id == i32::from_be_bytes(*b"opeo") {
+        // A peasant as a peon (c-SEA-2: 10566 at 15.100000, 73 records).
+        if matches!(&type_id.to_be_bytes(), b"opeo" | b"hpea") {
             super::harvest::computer_worker_made(&mut s, unit);
             // Its first update is the first update batch after the end of
             // its training: in this tick if it has one (SPEC-0027, "End of
@@ -257,7 +258,7 @@ fn finish_ai_worker(
         // The walk its first order gave up is freed at that first update,
         // even in the tick of the training's end (c-SEA-1: 15966, 15967 at
         // 30.269310).
-        if type_id == i32::from_be_bytes(*b"opeo") {
+        if matches!(&type_id.to_be_bytes(), b"opeo" | b"hpea") {
             let earlier = s.ticks.saturating_sub(1);
             if let Some(super::Object::Unit(u)) = s.objects.get_mut(&unit) {
                 for (at, _) in &mut u.entries.stale {

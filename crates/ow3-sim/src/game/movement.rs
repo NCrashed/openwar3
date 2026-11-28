@@ -3548,6 +3548,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             continue;
         }
         visited = Some(h);
+        super::harvest::visit_steps(state, Some(h));
         // A builder's accepted plan starts at its own visit, among the
         // batch's walks (c-SEA-1: the Orc Altar at 1.499999 before peon
         // 11259's walk; SPEC-0026).

@@ -711,7 +711,7 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     starting_mine_arrivals(&mut state.borrow_mut());
     ai_mine_waits(&mut state.borrow_mut());
     wisp_lumber(&mut state.borrow_mut());
-    paid_placements_due(&mut state.borrow_mut());
+    visit_steps(&mut state.borrow_mut(), None);
     let mut reached = std::mem::take(&mut state.borrow_mut().harvest_reached);
     // A worker that reached its drop-off delivers at its next update
     // (SPEC-0029: it stands at the end of its path, and gives its load at
@@ -720,11 +720,6 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     {
         let mut s = state.borrow_mut();
         let tick = s.ticks;
-        let now = s.update_now;
-        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut s.deliveries)
-            .into_iter()
-            .partition(|&(_, at)| now && at <= tick);
-        s.deliveries = later;
         for (h, target, delivering) in std::mem::take(&mut reached) {
             if delivering {
                 s.deliveries.push((h, tick + UPDATE));
@@ -747,9 +742,6 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 reached.push((h, target, delivering));
             }
         }
-        let mut now: Vec<(u32, u32, bool)> = due.into_iter().map(|(h, _)| (h, 0, true)).collect();
-        now.append(&mut reached);
-        reached = now;
     }
     for (h, target, delivering) in reached {
         let mut s = state.borrow_mut();
@@ -2196,6 +2188,13 @@ pub(super) fn idle_workers(state: &State, owner: i32) -> usize {
                     && u.movement.is_none()
                     && u.attack.is_none()
                     && !paid_working(state, w)
+                    // Not one building (c-SEA-2: peasant 12342 on its altar
+                    // at 15.1, order 852024).
+                    && !state.units.iter().any(|&b| {
+                        state.unit(Some(b)).and_then(|b| b.construction.as_ref()).is_some_and(
+                            |c| c.builder == w && !c.alone && c.inside.is_none(),
+                        )
+                    })
                     && state
                         .data
                         .units
@@ -2316,25 +2315,52 @@ fn order_paid(state: &mut State, h: u32, mine: u32) -> bool {
     movement::harvest_order(state, h, Order::Gather { target: mine }, ORDER_HARVEST, at)
 }
 
-/// The acolytes put on their places at this tick's updates
-/// (`State::paid_placements`). One that took another order meanwhile is
-/// not.
-fn paid_placements_due(state: &mut State) {
+/// The steps of unit `h` at its visit in the batch's visit list, one
+/// update after the stop that made them: its delivery at the drop-off, a
+/// wisp going in or an acolyte put on its place. The list runs from the
+/// newest walk to the oldest (SPEC-0018, "Order within the batch";
+/// c-SEA-1: peon 11229's delivery before wisp 10114 at 64.317863, wisp
+/// 11812 before acolyte 11537 at 1.079999; c-SEA-2: acolyte 11648 at
+/// 9.239450, before nsea 9661's order end). With no `h`, those of units the
+/// list did not visit, after it.
+pub(super) fn visit_steps(state: &mut State, h: Option<u32>) {
     if !state.update_now {
         return;
     }
     let tick = state.ticks;
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.deliveries)
+        .into_iter()
+        .partition(|&(w, at)| at <= tick && h.is_none_or(|h| h == w));
+    state.deliveries = later;
+    for (w, _) in due {
+        // The walk back is made, then the old one freed (SPEC-0024).
+        let gold = get(state, w).is_some_and(|g| matches!(g.carry, Some((Resource::Gold, _))));
+        if gold {
+            state.objects_change_in(tick + UPDATE);
+            state.objects_change_in(tick + 2 * UPDATE);
+        }
+        deliver(state, w);
+        // Its new walk starts at its next update, not at this one
+        // (SPEC-0029: c-RXI-1, peasant 5 delivered at 1849, walked from 1855).
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&w)
+            && let Some(m) = u.movement.as_mut()
+            && m.next_update <= tick
+        {
+            m.next_update = tick + UPDATE;
+        }
+    }
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.paid_placements)
         .into_iter()
-        .partition(|&(_, _, at)| at <= tick);
+        .partition(|&(w, _, at)| at <= tick && h.is_none_or(|h| h == w));
     state.paid_placements = later;
-    for (h, mine, _) in due {
+    for (w, mine, _) in due {
+        // One that took another order meanwhile is not put.
         let waiting = state
-            .unit(Some(h))
+            .unit(Some(w))
             .and_then(|u| u.movement)
             .is_some_and(|m| m.order == movement::Order::Work { target: mine });
         if waiting {
-            arrive_paid(state, h, mine);
+            arrive_paid(state, w, mine);
         }
     }
 }
@@ -2422,7 +2448,11 @@ fn arrive_paid(state: &mut State, h: u32, mine: u32) {
         if let (Some(next), Some(Object::Unit(u))) = (next, state.objects.get_mut(&h))
             && !u.entries.stale.is_empty()
         {
-            u.entries.stale_update = Some(next);
+            // Put on its place at its visit, its walk goes at its visit of the
+            // next batch (c-SEA-2: acolyte 11648 placed at 9.239450, walk freed
+            // at 9.269445).
+            let tick = state.ticks;
+            u.entries.stale_update = Some(if next <= tick { next + UPDATE } else { next });
         }
     }
     produced_paid_harvest_arrived(state, h);

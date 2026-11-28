@@ -982,7 +982,8 @@ pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
 /// A worker at its mine: with a load it first takes it back; else it
 /// enters if the mine is free, or waits.
 fn arrive_at_mine(state: &mut State, h: u32, mine: u32, reached_at: Option<u32>) {
-    if get(state, h).is_some_and(|g| g.carry.is_some()) {
+    // One that kept its load goes in with it (c-SEA-2: peon 11051 at 5.34).
+    if get(state, h).is_some_and(|g| g.carry.is_some() && !g.load_kept) {
         walk_back(state, h);
         return;
     }
@@ -1615,7 +1616,24 @@ fn deliver(state: &mut State, h: u32) {
             u.entries.order.retain(|e| !kept.contains(e));
         }
         super::table::walk_rests_at_wait(state, h);
+        // It turns to the building's centre, as one delivering does, and
+        // keeps that heading to its next order (c-SEA-2: 226.14 deg from
+        // 2.82, turning 193.5 deg at its order of 4.1).
+        let building = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .and_then(|m| match m.order {
+                movement::Order::Return { building }
+                | movement::Order::Work { target: building } => Some(building),
+                _ => None,
+            });
+        let centre = building
+            .and_then(|b| state.unit(Some(b)))
+            .map(|b| [b.x, b.y]);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            if let Some([x, y]) = centre {
+                u.facing = movement::angle(sub(x, u.x), sub(y, u.y));
+            }
             u.movement = None;
         }
         return;

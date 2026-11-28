@@ -522,9 +522,13 @@ impl ObjectTable {
 
     /// The later phase of a repeated single-worker melee-AI production
     /// plan. It replaces the return-order state of that player's worker,
-    /// returning the nine parts retained until the worker leaves its mine;
-    /// the other retained pairs have their independently observed releases.
-    fn ai_produce_followup(&mut self, tick: u64, clock: u32, cleanup: Vec<u32>) -> Vec<u32> {
+    /// returning the nine parts retained until the worker leaves its mine,
+    /// the two its arrival at the mine frees and its walk (path, cluster).
+    fn ai_produce_followup(
+        &mut self,
+        tick: u64,
+        cleanup: Vec<u32>,
+    ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
         let made = self.take_n(tick, 19, "AI production: followup");
         self.free(tick, made[16], "AI production: followup");
         for entry in cleanup {
@@ -533,15 +537,11 @@ impl ObjectTable {
         for &entry in made[11..16].iter().rev() {
             self.defer(entry, "AI production: followup");
         }
-        let early_release = ow3_math::add(clock, 1.47f32.to_bits());
-        for &entry in [made[10], made[9]].iter() {
-            self.free_at_clock(early_release, entry, "AI production: retained record");
-        }
-        let late_release = ow3_math::add(clock, 1.5f32.to_bits());
-        for &entry in [made[18], made[17]].iter() {
-            self.free_at_clock(late_release, entry, "AI production: retained record");
-        }
-        made[..9].iter().rev().copied().collect()
+        (
+            made[..9].iter().rev().copied().collect(),
+            vec![made[10], made[9]],
+            vec![made[18], made[17]],
+        )
     }
 
     /// Whether a timer's free of `entry` may join the 0.0001 s frees: not
@@ -761,7 +761,7 @@ pub(super) fn ai_produce_followups_due(state: &mut super::State, limit: u32) {
         .into_iter()
         .partition(|&(at, _)| f32::from_bits(at) <= f32::from_bits(limit));
     state.ai_produce_followups = later;
-    for (at, owner) in due {
+    for (_, owner) in due {
         let worker = state.units.iter().copied().find(|&h| {
             state.objects.get(&h).is_some_and(|object| match object {
                 super::Object::Unit(u) => {
@@ -780,13 +780,26 @@ pub(super) fn ai_produce_followups_due(state: &mut super::State, limit: u32) {
                 _ => None,
             })
             .unwrap_or_default();
-        let retained = state
-            .table
-            .ai_produce_followup(state.table.now, at, cleanup);
+        let (retained, arrive, walk) = state.table.ai_produce_followup(state.table.now, cleanup);
+        // Its arrival and its walk go as any gold worker's: at the wait
+        // start or the going in, and at its movement's visit after (c-SEA-2:
+        // peon 11119 waiting from 5.73 at the busy mine, 13592, 13591 then,
+        // 13600, 13599 at 5.76).
+        let given = worker
+            .and_then(|h| state.unit(Some(h)))
+            .and_then(|u| u.movement)
+            .map(|m| m.given);
+        if let Some(given) = given {
+            for &e in &walk {
+                state.table.walk_key.insert(e, given);
+            }
+        }
         if let Some(h) = worker
             && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
         {
             u.entries.ai_harvest_cycle = retained;
+            u.entries.harvest_arrive = arrive;
+            u.entries.walk = walk;
         }
     }
 }

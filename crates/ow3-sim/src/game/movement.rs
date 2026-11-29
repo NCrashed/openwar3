@@ -1435,6 +1435,15 @@ pub(super) fn ai_build_order(
     // The other kept records of a repeated assignment of this worker go
     // with its old order (c-SEA-1 at 31.266666: 16052 .. 16042).
     let mut worker_cleanup = worker_cleanup;
+    // A Human builder's old order also takes the records the AI's pass kept
+    // of it for its plan cleanup, all the newest first (c-SEA-2: 2395's of
+    // 47.1 at the farm order of 47.762).
+    if hhou && state.table.ai_harvest_cleanup_worker == Some(worker) {
+        state.table.ai_harvest_cleanup_worker = None;
+        worker_cleanup.append(&mut state.table.ai_harvest_cleanup);
+        let table = &state.table;
+        worker_cleanup.sort_unstable_by_key(|&e| std::cmp::Reverse(table.creation_of(e)));
+    }
     if type_id == otrb && state.table.ai_harvest_cleanup_owner == Some(worker) {
         state.table.ai_harvest_cleanup_owner = None;
         worker_cleanup.append(&mut state.table.ai_harvest_cleanup);

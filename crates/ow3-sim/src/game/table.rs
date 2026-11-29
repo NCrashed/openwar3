@@ -801,10 +801,12 @@ pub(super) fn ai_produce_followups_due(state: &mut super::State, limit: u32) {
                 state.table.walk_key.insert(e, given);
             }
         }
+        let before = state.table.next_creation();
         if let Some(h) = worker
             && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
         {
             u.entries.ai_harvest_cycle = retained;
+            u.entries.ai_harvest_cycle_before = before;
             u.entries.harvest_arrive = arrive;
             u.entries.walk = walk;
         }
@@ -1037,6 +1039,9 @@ pub struct UnitEntries {
     /// A melee-AI assignment's retained order layout, released when that
     /// worker first leaves the mine with its gold.
     pub ai_harvest_cycle: Vec<u32>,
+    /// The next creation number when `ai_harvest_cycle` was kept: an entry
+    /// held since by a newer object is no longer this worker's.
+    pub ai_harvest_cycle_before: u32,
     /// A newly completed AI-paid worker has not yet accepted its first gold
     /// assignment.
     pub ai_paid_worker_unassigned: bool,
@@ -3371,6 +3376,7 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         // A wisp that will be its mine's fourth or later occupant keeps its
         // order and its walk to its entry (c-SEA-1: wisp 11776 at 1.1, in at
         // 1.23, its order's 12585, 12584 freed then and its walk at 1.26).
+        let before = state.table.next_creation();
         let wisp = super::harvest::is_wisp(state, h)
             && state
                 .unit(Some(h))
@@ -3412,6 +3418,7 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
             }
             if capture_cleanup {
                 e.ai_harvest_cycle = e.order.clone();
+                e.ai_harvest_cycle_before = before;
                 cleanup = std::mem::take(&mut e.harvest_arrive);
                 // A produced acolyte's kept records belong to its harvest
                 // order and last as long as it (SPEC-0024; c-SEA-1:
@@ -4006,15 +4013,22 @@ pub(super) fn harvest_left(state: &mut super::State, h: u32, next: Option<u32>) 
     if let Some(n) = next {
         harvest_waited(state, n);
     }
-    let (retained, old) = entries(state, h)
+    let (retained, before, old) = entries(state, h)
         .map(|e| {
             (
                 std::mem::take(&mut e.ai_harvest_cycle),
+                e.ai_harvest_cycle_before,
                 std::mem::take(&mut e.order),
             )
         })
         .unwrap_or_default();
+    // Those given up meanwhile and now held by newer objects stay (c-SEA-2:
+    // peasant 12342 at 65.19, its kept entries of 0.1 holding the wolf
+    // camp's 13070 .. 13078 since 0.5).
     for o in retained {
+        if state.table.creation_of(o) >= before {
+            continue;
+        }
         state.table.defer(o, "AI harvest: retained order");
     }
     for o in old {

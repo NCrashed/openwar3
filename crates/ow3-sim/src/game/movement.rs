@@ -1632,7 +1632,7 @@ pub(super) fn start_buildings(state: &mut State) {
             state.table.ai_builder_released = false;
         }
     }
-    super::table::human_work_steps_due(state);
+    super::table::human_work_steps_due(state, None);
     let (updates, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_worker_updates)
         .into_iter()
         .partition(|&at| at <= state.ticks);
@@ -3620,6 +3620,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     // The given-up walks are visited at their own movements' places in
     // the list, newest first, before a current movement of the same key
     // (SPEC-0018, "Order within the batch").
+    // A Human builder's work step after its walk off the ground is at the
+    // visit of that walk, the newest of the list: first (c-SEA-2: 20739 ..
+    // 20741 at 50.725338 before an older walk's frees).
+    if state.update_now {
+        super::table::human_work_steps_due(state, None);
+    }
     super::table::resolve_walk_keys(state);
     let mut walks = if state.update_now {
         super::table::walk_visits(state)

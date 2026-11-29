@@ -8856,15 +8856,25 @@ pub(super) fn recycled_guard_ended(state: &mut super::State, h: u32) {
 /// ground (`construction_rest`): the timer group taken, one ability record
 /// freed 0.0001 s later (c-SEA-2: the barracks' 16493 .. 16495 and 16482 at
 /// 21.417406).
-pub(super) fn human_work_steps_due(state: &mut super::State) {
+pub(super) fn human_work_steps_due(state: &mut super::State, at_visit: Option<u32>) {
     let tick = state.ticks;
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.human_work_steps)
         .into_iter()
-        .partition(|&(at, _, _, _)| at <= tick);
+        .partition(|&(at, _, _, b)| at <= tick && at_visit.is_none_or(|h| h == b));
     state.table.human_work_steps = later;
     for (_, building, record, builder) in due {
         // Its walk off the ground goes at its visit after this (c-SEA-2:
         // 16492, 16491 at 21.447401).
+        // The walk was made with no movement: it takes its place in the visit
+        // list as the newest (c-SEA-2: 20735, 20734 at 50.755322 before peon
+        // 11051's wait start).
+        let given = state.orders_given;
+        let walk = entries(state, builder)
+            .map(|e| e.walk.clone())
+            .unwrap_or_default();
+        for w in walk {
+            state.table.walk_key.entry(w).or_insert(given);
+        }
         walk_dropped(state, builder);
         let next = tick + 6;
         if let Some(e) = entries(state, builder)

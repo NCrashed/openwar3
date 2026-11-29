@@ -1624,8 +1624,13 @@ pub(super) fn start_buildings(state: &mut State) {
             let record = state
                 .table
                 .take(tick, "Human construction: builder released");
+            // It goes before the builder's oldest kept record, its first
+            // order's (c-SEA-2: peasant at 51.88, 20839 freed before 15437
+            // at 52.0146).
+            // PROVISIONAL: read on this one builder.
             if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
-                u.entries.order.push(record);
+                let at = u.entries.order.len().saturating_sub(1);
+                u.entries.order.insert(at, record);
             }
             state.table.ai_builder_released = true;
             super::harvest::order_harvest(state, h, mine);

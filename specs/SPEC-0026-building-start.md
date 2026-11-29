@@ -425,6 +425,95 @@ order 0; the AI's harvest pass sent it back to the mine at 40.096180.
 The start took 42 objects of the main table and the building's first
 alarm check one more at 38.052303 (SPEC-0026, "First alarm check").
 
+### Buildings ordered by a computer player
+
+A computer player's `SetProduce` of a building (melee AI) picks its
+site by itself. The site is chosen in the call; the order then goes to
+the builder, which walks and starts as above.
+
+**The square.** The search works on a square of 101 x 101 points, 32
+apart, round the midpoint of the player's town hall and that town's gold
+mine: point `(i, j)`, `i, j = 0 .. 100`, is at
+`(cx - 1600 + 32 i, cy - 1600 + 32 j)`, where `(cx, cy)` is the midpoint
+of the two. Before the search every point gets a class:
+
+1. Ground: the point is a place where the building could not stand
+   (its placement test on the ground alone fails): class *unbuildable*.
+   A point whose ground is not connected to the centre point's ground:
+   class *apart*. Otherwise *free*.
+2. Buildings: every building found in the square, and the gold mine,
+   stamps its footprint. A footprint is the building's path texture as
+   cells of 32 (town hall 16 x 16, gold mine 16 x 16, barracks 12 x 12,
+   altar 10 x 10, burrow, ziggurat and moon well 6 x 6, farm 4 x 4). Its
+   cells become class *taken*. Round each footprint cell a square of
+   side `2 r + 1` points gets the zone `z`, both from the building's
+   unit data:
+   - `buffType` townhall: zone 0, `r` = `buffRadius` (8);
+   - resource (gold mine): zone 1, `r` = `buffRadius` (7);
+   - factory: zone 2, `r` = `buffRadius` (9);
+   - buffer (towers, burrow, ziggurat, moon well): zone 3,
+     `r` = `buffRadius` (9 or 15);
+   - any other building (farm): zone 3, `r` = 6.
+   Marks combine by the stronger class: unbuildable, then taken, then
+   apart, then zone 0, 1, 2, 3, then free. The order of marking plays no
+   part.
+
+**The search.** Breadth first from the centre point `(50, 50)` with a
+first-in first-out queue; a point is queued at most once. When a point
+`(i, j)` is taken out of the queue:
+
+1. Its site is its position snapped for the building: with `o = 0`
+   when the building's footprint width in cells times 16 is a multiple
+   of 64 (farm, barracks, town hall) and `o = 32` otherwise (altar,
+   burrow, ziggurat, moon well), each coordinate `v` becomes
+   `sign(v) * (floor(|v| / 64) * 64 + o)`. The class and the "done"
+   mark used below are those of the point at the site.
+2. If that point is done, nothing more happens for this site. If its
+   class is free, the builder can reach the site, and the building's
+   full placement test at the site passes ("Where a building may be
+   placed", with the race's rules, for example blight for Undead), the
+   site is the answer and the search stops. If its class is zone `z`,
+   no fallback for `z` is kept yet, and both tests pass, the site is
+   kept as fallback `z`.
+3. Its neighbours are queued, in this order: `(i-1, j)`,
+   `(i-1, j-1)`, `(i-1, j+1)`, `(i+1, j)`, `(i+1, j-1)`, `(i+1, j+1)`,
+   `(i, j-1)`, `(i, j+1)` (only those inside the square and not queued
+   before). Then the site's point is marked done.
+
+When the queue is empty and no free site was found, the answer is
+fallback 3, else 2, then 1, then 0. If there is none, the call finds no
+site.
+
+So a building goes on the free point nearest the hall-mine midpoint in
+breadth-first order, outside the zones round the hall, the mine and the
+other buildings.
+
+Test cases (`c-SEA-2`, read in the game; the number of points taken
+out of the queue includes the last):
+
+| time | player | building | site | points |
+|---|---|---|---|---|
+| 0.1 | Orc | altar (`oalt`) | (9312, 8672) | 287 |
+| 0.1 | Undead | crypt (`usep`) | (8576, 4224) | 374 |
+| 0.1 | Night Elf | altar (`eate`) | (9120, -6304) | 358 |
+| 0.1 | Human | altar (`halt`) | (9120, -9632) | 270 |
+| 3.430 | Undead | ziggurat (`uzig`) | (9312, 4576) | 511 |
+| 15.263 | Orc | burrow (`otrb`) | (8736, 9184) | 305 |
+| 15.598 | Night Elf | moon well (`emow`) | (8416, -5728) | 546 |
+| 15.763 | Human | farm (`hhou`) | (8512, -10240) | 464 |
+| 17.763 | Human | barracks (`hbar`) | (8192, -10240) | 1704 |
+| 31.266 | Orc | burrow (`otrb`) | (8416, 9568) | 1445 |
+| 31.431 | Undead | altar (`uaod`) | (9312, 5152) | 1795 |
+| 31.596 | Night Elf | ancient of war (`eaom`) | (8128, -6144) | 1532 |
+| 47.762 | Human | farm (`hhou`) | (8704, -10560) | 1739 |
+
+In the Undead altar's search the free sites taken before
+(9312, 5152), the first at (9568, 3936), fail the full placement
+test (most likely they are off the blight; not checked). In all the
+other searches the first free site passes. The classes of every point
+for the farm of 47.762 are in
+`game-data/1.27b/replays/c-SEA-2.buildsite-47.762-classes.tsv`.
+
 ## Edge cases
 
 - In one test five of twenty script build orders were not executed at
@@ -443,6 +532,11 @@ alarm check one more at 38.052303 (SPEC-0026, "First alarm check").
    after completion (expected `q2` down by one and `q1`, `q4` up by
    one; not checked), and cancelling.
 2. The placement search for the worker, and the exact footprint test.
+   For a computer player's site ("Buildings ordered by a computer
+   player"): the cells a path texture with open corners stamps, the
+   reachability test, which buildings in the square are stamped (only
+   the player's own were present), and the `buffer` zone's other radii
+   (5 and 15).
 3. Placement beyond the four rules above (map bounds, visibility,
    blight, the exact limit of rule 4), what happens when the place
    becomes blocked while the worker walks, not enough resources, and

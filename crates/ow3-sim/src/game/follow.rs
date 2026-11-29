@@ -1122,6 +1122,14 @@ fn decide(
         }
         follow.local = found.points;
         follow.partial = !found.reached;
+        // A new local path to the end of its high-level path clears the
+        // patience counter (c-SEA-2: peon 11189 blocked again after each
+        // search, drawing at 56.307, 56.337 and 56.367; c-RYP-1: peasant 4's
+        // search that ended at once kept it).
+        // PROVISIONAL: read on these two cases, for a unit alone.
+        if follow.final_goal && follow.local.len() > 1 && walker.cluster <= 1 {
+            follow.patience = 0;
+        }
         // A search that met nothing in the way walks straight to the end.
         // One from its mine's entry walks to the path's next point, from
         // where it came out (c-SDE-1: unit 4 from (112, -208) towards

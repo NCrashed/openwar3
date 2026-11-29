@@ -8440,7 +8440,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
     if let Some(Object::Unit(u)) = state.objects.get_mut(&worker) {
         (u.x, u.y, u.facing) = (start[0], start[1], start[2]);
         u.movement = None;
-        u.harvest = None;
+        u.harvest = super::harvest::kept_at_build(u.harvest);
         u.entries.build_order = vec![build_order];
     }
     let undead = state

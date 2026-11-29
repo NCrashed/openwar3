@@ -3132,3 +3132,14 @@ pub(super) fn no_delivery(state: &mut State, h: u32, kept: Vec<u32>) {
         set(state, h, Some(g));
     }
 }
+
+/// What a worker that starts to build keeps of its gathering: only its
+/// load (c-SEA-2: peasant 12272 still carries gold when its Barracks
+/// releases it at 81.42).
+pub(super) fn kept_at_build(g: Option<Harvest>) -> Option<Harvest> {
+    let carry = g.and_then(|g| g.carry)?;
+    Some(Harvest {
+        carry: Some(carry),
+        ..Harvest::default()
+    })
+}

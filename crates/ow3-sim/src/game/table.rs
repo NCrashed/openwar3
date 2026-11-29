@@ -3339,7 +3339,12 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     // 852660 after its first part, freed before it (c-SEA-1: peon 10494 at
     // 71.099136, 20762 freed before 20761). PROVISIONAL: read on this one.
     let no_place = std::mem::take(&mut state.table.ai_harvest_no_place);
-    let n = if tree { 12 } else { 14 } - state.table.ai_harvest_fewer + usize::from(no_place);
+    // A released builder still carrying gold is routed to the hall first:
+    // its search run is the hall route's, 3 shorter (c-SEA-2: peasant 12272
+    // released by its Barracks at 81.42, 25893 .. 25904).
+    let to_hall = released && super::harvest::carried(state, h).is_some();
+    let n = if tree { 12 } else { 14 } - state.table.ai_harvest_fewer + usize::from(no_place)
+        - 3 * usize::from(to_hall);
     let parts = state.table.take_n(tick, n, "harvest: order start");
     let extra = state.table.ai_harvest_extra;
     let extras = state.table.take_n(tick, extra, "AI harvest");
@@ -7945,12 +7950,13 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
         if human {
             // One more before its build step when its builder was moved far
             // off (c-SEA-2: the barracks' 16477 at 21.327421, farm 10068 of
-            // 50.665371; none for the altar and the farm of 16.858).
+            // 50.665371; none for the altar and the farm of 16.858). It stays
+            // with the building and goes to its builder at the finish, freed
+            // with its old order (c-SEA-2: 16477 at 81.4236).
             // PROVISIONAL: what it is is not read.
             let moved_off = std::mem::take(&mut state.table.human_moved_off);
-            if moved_off {
-                state.table.take(tick, "Human construction: research");
-            }
+            let research =
+                moved_off.then(|| state.table.take(tick, "Human construction: research"));
             let step = state.table.take(tick, "Human construction: build step");
             let ability = state.table.take_n(tick, 11, "Human construction: ability");
             // A builder moved off its ground walks there; its work step (the
@@ -8003,6 +8009,7 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
                 e.undead_finish = start
                     .into_iter()
                     .flatten()
+                    .chain(research)
                     .chain([step])
                     .chain(ability[..5].iter().copied())
                     .chain(timer)

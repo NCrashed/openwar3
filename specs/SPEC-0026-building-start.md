@@ -350,6 +350,12 @@ the `ewsp` record's `q2` from 0 to 1. The Orc's
 had raised the food cap, returned 1 and started the Blademaster. It
 made six records, two of them kept, and changed
 the `Obla` record. G changed in that turn (43A4E1CD -> 03A4E1CD).
+When a building is finished, its record moves the building from `q2`
+to `q1` and `q4`: in `c-SEA-2` the Human `hhou` record went from
+(2147483647, 0, 2, 0, 0, 0, 4) (two farms under construction) to
+(2147483647, 1, 1, 0, 1, 0, 4) at the completion of the farm started at
+16.858171 (world 51.858368, queue 51.859715), and G changed with it
+(81424934 -> 815A4934).
 
 ### Other races
 
@@ -528,9 +534,7 @@ for the farm of 47.762 are in
 ## Open questions
 
 1. What decides whether a moved worker starts working at once, after
-   12 or after 18 ticks, the growth of the model, the player's type record
-   after completion (expected `q2` down by one and `q1`, `q4` up by
-   one; not checked), and cancelling.
+   12 or after 18 ticks, the growth of the model, and cancelling.
 2. The placement search for the worker, and the exact footprint test.
    For a computer player's site ("Buildings ordered by a computer
    player"): the cells a path texture with open corners stamps, the

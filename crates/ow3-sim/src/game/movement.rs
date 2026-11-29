@@ -1241,6 +1241,7 @@ pub(super) fn ai_build_order(
     followup: Vec<u32>,
     release: Vec<u32>,
 ) -> Vec<u32> {
+    let hall_unit = hall;
     let Some(hall) = state.unit(Some(hall)) else {
         return Vec::new();
     };
@@ -1346,6 +1347,20 @@ pub(super) fn ai_build_order(
         )
     } else {
         return Vec::new();
+    };
+    // The site by the AI's search (SPEC-0026, "Buildings ordered by a
+    // computer player"); an Undead building keeps its site as read, the
+    // blight of its placement test not being made.
+    // PROVISIONAL: Undead sites are those of c-SEA-1 and c-SEA-2.
+    let undead = state
+        .data
+        .units
+        .get(&type_id)
+        .is_some_and(|t| t.race == "undead");
+    let site = if undead {
+        site
+    } else {
+        ai_site(state, owner, type_id, hall_unit).unwrap_or(site)
     };
     let human = matches!(&type_id.to_be_bytes(), b"hhou" | b"hbar");
     let candidates = || {
@@ -8458,4 +8473,165 @@ fn builder_at_site(state: &mut State, plan: &mut super::AiBuild) -> bool {
         plan.4 = [u.x, u.y, facing];
     }
     near
+}
+
+/// The site a computer player's `SetProduce` gives a building of
+/// `type_id` (SPEC-0026, "Buildings ordered by a computer player"): a
+/// breadth-first search over 101 x 101 points 32 apart round the midpoint
+/// of the town hall `hall` and its gold mine, the points classed by the
+/// ground and by the footprints and zones of the buildings there.
+/// PROVISIONAL: the builder's reachability test and the class of ground
+/// not connected to the centre are not made.
+pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Option<[u32; 2]> {
+    const N: i32 = 101;
+    let h = state.unit(Some(hall))?;
+    let (hx, hy) = (real_of(h.x), real_of(h.y));
+    let mine = state
+        .units
+        .iter()
+        .filter_map(|&m| state.unit(Some(m)).map(|u| (m, u)))
+        .filter(|(_, u)| u.alive && u.type_id.to_be_bytes() == *b"ngol")
+        .min_by(|a, b| {
+            let d = |u: &super::Unit| {
+                let (dx, dy) = (real_of(u.x) - hx, real_of(u.y) - hy);
+                dx * dx + dy * dy
+            };
+            d(a.1).total_cmp(&d(b.1))
+        })?
+        .1;
+    let (cx, cy) = ((hx + real_of(mine.x)) * 0.5, (hy + real_of(mine.y)) * 0.5);
+    let (x0, y0) = (cx - 1600.0, cy - 1600.0);
+    let min = [
+        real_of(state.world_bounds[0]),
+        real_of(state.world_bounds[1]),
+    ];
+    let texture_of = |t: i32| {
+        state
+            .data
+            .units
+            .get(&t)
+            .and_then(|t| t.path_texture.as_ref())
+            .and_then(|name| state.data.path_textures.get(name))
+    };
+    let width = texture_of(type_id).map_or(4, |t| t.width);
+    let height = texture_of(type_id).map_or(4, |t| t.height);
+    // Classes, strongest first: unbuildable, taken, (apart,) zones 0 .. 3,
+    // free.
+    const UNBUILDABLE: u8 = 0;
+    const TAKEN: u8 = 1;
+    const FREE: u8 = 7;
+    let zone_class = |z: u8| 3 + z;
+    let mut class = vec![FREE; (N * N) as usize];
+    let cell = |v: f32, lo: f32| ((v - lo) / 32.0).floor() as i32;
+    if let Some(grid) = state.grid.as_ref() {
+        for j in 0..N {
+            for i in 0..N {
+                let (px, py) = (x0 + 32.0 * i as f32, y0 + 32.0 * j as f32);
+                let cx0 = cell(px - 16.0 * width as f32, min[0]);
+                let cy0 = cell(py - 16.0 * height as f32, min[1]);
+                let ok = (cy0..cy0 + height)
+                    .all(|yy| (cx0..cx0 + width).all(|xx| grid.buildable(xx, yy)));
+                if !ok {
+                    class[(j * N + i) as usize] = UNBUILDABLE;
+                }
+            }
+        }
+    }
+    // The footprints and zones of the buildings and the gold mines in the
+    // square.
+    for &b in &state.units {
+        let Some(u) = state.unit(Some(b)) else {
+            continue;
+        };
+        let Some(t) = state.data.units.get(&u.type_id) else {
+            continue;
+        };
+        if !u.alive || !t.building {
+            continue;
+        }
+        let Some(tex) = texture_of(u.type_id) else {
+            continue;
+        };
+        let (z, r) = match t.buff_type.as_str() {
+            "townhall" => (0, t.buff_radius.unwrap_or(6)),
+            "resource" => (1, t.buff_radius.unwrap_or(6)),
+            "factory" => (2, t.buff_radius.unwrap_or(6)),
+            "buffer" => (3, t.buff_radius.unwrap_or(6)),
+            _ => (3, 6),
+        };
+        let (bx, by) = (real_of(u.x), real_of(u.y));
+        let fi = ((bx - 16.0 * tex.width as f32 - x0) / 32.0).floor() as i32;
+        let fj = ((by - 16.0 * tex.height as f32 - y0) / 32.0).floor() as i32;
+        if fi + tex.width + r < 0 || fj + tex.height + r < 0 || fi - r >= N || fj - r >= N {
+            continue;
+        }
+        let mut mark = |i: i32, j: i32, c: u8| {
+            if (0..N).contains(&i) && (0..N).contains(&j) {
+                let k = (j * N + i) as usize;
+                class[k] = class[k].min(c);
+            }
+        };
+        for j in fj - r..fj + tex.height + r {
+            for i in fi - r..fi + tex.width + r {
+                mark(i, j, zone_class(z));
+            }
+        }
+        for j in fj..fj + tex.height {
+            for i in fi..fi + tex.width {
+                mark(i, j, TAKEN);
+            }
+        }
+    }
+    // The snap of a site to the building's grid.
+    let o = if (16 * width) % 64 == 0 { 0.0 } else { 32.0 };
+    let snap = |v: f32| v.signum() * ((v.abs() / 64.0).floor() * 64.0 + o);
+    let mut queued = vec![false; (N * N) as usize];
+    let mut done = vec![false; (N * N) as usize];
+    let mut fallback: [Option<[u32; 2]>; 4] = [None; 4];
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back((50, 50));
+    queued[(50 * N + 50) as usize] = true;
+    while let Some((i, j)) = queue.pop_front() {
+        let (px, py) = (x0 + 32.0 * i as f32, y0 + 32.0 * j as f32);
+        let (sx, sy) = (snap(px), snap(py));
+        let si = ((sx - x0) / 32.0).round() as i32;
+        let sj = ((sy - y0) / 32.0).round() as i32;
+        if (0..N).contains(&si) && (0..N).contains(&sj) {
+            let k = (sj * N + si) as usize;
+            if !done[k] {
+                let site = [sx.to_bits(), sy.to_bits()];
+                let c = class[k];
+                if c == FREE {
+                    if place_allowed(state, owner, type_id, site) {
+                        return Some(site);
+                    }
+                } else if (3..7).contains(&c) {
+                    let z = (c - 3) as usize;
+                    if fallback[z].is_none() && place_allowed(state, owner, type_id, site) {
+                        fallback[z] = Some(site);
+                    }
+                }
+            }
+        }
+        for (di, dj) in [
+            (-1, 0),
+            (-1, -1),
+            (-1, 1),
+            (1, 0),
+            (1, -1),
+            (1, 1),
+            (0, -1),
+            (0, 1),
+        ] {
+            let (ni, nj) = (i + di, j + dj);
+            if (0..N).contains(&ni) && (0..N).contains(&nj) && !queued[(nj * N + ni) as usize] {
+                queued[(nj * N + ni) as usize] = true;
+                queue.push_back((ni, nj));
+            }
+        }
+        if (0..N).contains(&si) && (0..N).contains(&sj) {
+            done[(sj * N + si) as usize] = true;
+        }
+    }
+    fallback.iter().rev().find_map(|f| *f)
 }

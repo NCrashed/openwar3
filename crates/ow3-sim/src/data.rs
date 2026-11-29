@@ -159,6 +159,11 @@ pub struct UnitType {
     /// Its level (`level` of `UnitBalance.slk`, `ulev` of a map), which
     /// sums to a creep camp's strength on the minimap (SPEC-0028).
     pub level: i32,
+    /// The zone a building keeps round it from an AI's site search
+    /// (`buffType`, lower case, and `buffRadius` of `UnitData.slk`, SPEC-0026,
+    /// "Buildings ordered by a computer player").
+    pub buff_type: String,
+    pub buff_radius: Option<i32>,
     /// Its race (`race` of `UnitData.slk`, `urac` of a map), lower case;
     /// units of the race `creeps` show their level (SPEC-0028).
     pub race: String,
@@ -586,6 +591,8 @@ impl ObjectData {
                 "movetp",
                 "race",
                 "death",
+                "buffType",
+                "buffRadius",
             ],
         )? {
             if let Some(unit) = data.units.get_mut(&id) {
@@ -616,6 +623,12 @@ impl ObjectData {
                     .map(|r| r.trim().trim_matches('"').to_ascii_lowercase())
                     .unwrap_or_default();
                 unit.death_time = real(values[10].as_ref());
+                unit.buff_type = values[11]
+                    .as_deref()
+                    .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
+                    .filter(|v| !v.is_empty() && v != "_")
+                    .unwrap_or_default();
+                unit.buff_radius = values[12].as_deref().and_then(|v| v.trim().parse().ok());
             }
         }
         // The weapons (SPEC-0016): those `weapsOn` turns on, with their

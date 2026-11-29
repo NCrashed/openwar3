@@ -3452,9 +3452,23 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         for &entry in parts[n - freed..].iter().rev() {
             state.table.defer(entry, "harvest: order start");
         }
+        // A released Human builder still gives up two parts at its arrival
+        // (c-SEA-2: peasant 12342's 22393, 22392 at 63.20).
+        // PROVISIONAL: read on this one; the Orc peon of c-SEA-1 keeps its
+        // part 7.
+        let human_released = released
+            && state
+                .unit(Some(h))
+                .is_some_and(|u| u.type_id == i32::from_be_bytes(*b"hpea"));
         if let Some(e) = entries(state, h) {
             // At the tree only its k 7 goes at the arrival (c-RYP-1: 1265).
-            let kept = if tree { n - 5 } else { n - 6 };
+            let kept = if tree {
+                n - 5
+            } else if human_released {
+                n - 7
+            } else {
+                n - 6
+            };
             e.harvest_arrive = parts[kept.min(n - freed)..n - freed]
                 .iter()
                 .rev()

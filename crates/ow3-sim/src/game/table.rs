@@ -3459,19 +3459,14 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         for &entry in parts[n - freed..].iter().rev() {
             state.table.defer(entry, "harvest: order start");
         }
-        // A released Human builder still gives up two parts at its arrival
-        // (c-SEA-2: peasant 12342's 22393, 22392 at 63.20).
-        // PROVISIONAL: read on this one; the Orc peon of c-SEA-1 keeps its
-        // part 7.
-        let human_released = released
-            && state
-                .unit(Some(h))
-                .is_some_and(|u| u.type_id == i32::from_be_bytes(*b"hpea"));
+        // A released builder still gives up two parts at its arrival
+        // (c-SEA-2: peasant 12342's 22393, 22392 at 63.20; peon 10594's
+        // 23785, 23784 at its wait of 71.87).
         if let Some(e) = entries(state, h) {
             // At the tree only its k 7 goes at the arrival (c-RYP-1: 1265).
             let kept = if tree {
                 n - 5
-            } else if human_released {
+            } else if released {
                 n - 7
             } else {
                 n - 6
@@ -3559,6 +3554,11 @@ pub(super) fn retain_repeated_harvest_walk(state: &mut super::State, h: u32) {
 /// gives way to the next player's pass before this worker reaches the mine
 /// (c-SEA-1, turns 33 and 48, hub #15).
 pub(super) fn retain_repeated_harvest_arrival(state: &mut super::State, h: u32) {
+    // Only its first worker's (c-SEA-2: peasant 12340's 22966, 22967 kept to
+    // its exit at 69.19, not given to 12342 taken after it at 64.098).
+    if state.table.ai_harvest_cleanup_worker != Some(h) {
+        return;
+    }
     if state.table.ai_harvest_cleanup.len() < 2 {
         return;
     }

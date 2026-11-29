@@ -1129,6 +1129,19 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         "native VersionGet takes nothing returns version",
         |vm, state, args| { Ok(Some(converted(1))) }
     );
+    // It runs both versions' content (c-SEA-2: the Human AI's
+    // `PickMeleeHero` draws from all four heroes and asks for the Blood
+    // Mage at 63.76).
+    native!(
+        add,
+        state,
+        "native VersionCompatible takes version whichVersion returns boolean",
+        |vm, state, args| {
+            Ok(Some(Value::Boolean(
+                handle(&args[0]).is_some_and(|v| v <= 1),
+            )))
+        }
+    );
 
     // Map flags (bit masks) and handicaps.
     native!(

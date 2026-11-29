@@ -8343,6 +8343,32 @@ pub(super) fn construction_finished(
     let kept = entries(state, building)
         .map(|e| std::mem::take(&mut e.undead_finish))
         .unwrap_or_default();
+    // A Human AI building makes nothing at its finish: it frees its timer
+    // group (the second, the first, the third) and its start's two at once;
+    // its build step and the five records of its ability go with its
+    // builder's next order (c-SEA-2: the farm of 16.858171 at 51.858368,
+    // 15635, 15634, 15636, 15618, 15617; 15627 .. 15622 at 51.869709).
+    // PROVISIONAL: read on this farm.
+    let human = state
+        .unit(Some(building))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .is_some_and(|t| t.race == "human");
+    if human
+        && kept.len() >= 5
+        && let [one, event, ref rest @ .., t0, t1, t2] = kept[..]
+    {
+        let rest = rest.to_vec();
+        for e in [t1, t0, t2, event, one] {
+            state.table.free(tick, e, "Human construction: finished");
+        }
+        if let Some(e) = entries(state, builder) {
+            e.order.extend(rest.iter().rev().copied());
+            // And the last record of its plan (c-SEA-2: 15437).
+            let last = std::mem::take(&mut e.ai_build_release);
+            e.order.extend(last);
+        }
+        return false;
+    }
     if let [fifth, fourth, third, second, last] = kept[..] {
         let order = [second, third, last, fourth, fifth];
         // An Orc building takes one record and frees, in the next tick,

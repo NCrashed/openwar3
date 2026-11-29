@@ -1614,6 +1614,24 @@ pub(super) fn place_allowed(state: &State, owner: i32, type_id: i32, target: [u3
 /// PROVISIONAL: in c-RTI-1 two buildings were started before the timers
 /// of their tick; what decides is SPEC-0026 open question 6.
 pub(super) fn start_buildings(state: &mut State) {
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_human_returns)
+        .into_iter()
+        .partition(|&(at, _, _)| at <= state.ticks);
+    state.ai_human_returns = later;
+    for (_, h, owner) in due {
+        if let Some(mine) = super::ai_town_mine(state, owner, 0) {
+            let tick = state.table.now;
+            let record = state
+                .table
+                .take(tick, "Human construction: builder released");
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                u.entries.order.push(record);
+            }
+            state.table.ai_builder_released = true;
+            super::harvest::order_harvest(state, h, mine);
+            state.table.ai_builder_released = false;
+        }
+    }
     super::table::human_work_steps_due(state);
     let (updates, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_worker_updates)
         .into_iter()
@@ -8429,6 +8447,17 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
     state.table.ai_ancient_constructing = type_id == i32::from_be_bytes(*b"eaom");
     let building = start_construction(state, worker, type_id, site);
     state.table.ai_constructing = false;
+    if let Some(b) = building
+        && state
+            .data
+            .units
+            .get(&type_id)
+            .is_some_and(|t| t.race == "human")
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&b)
+        && let Some(c) = u.construction.as_mut()
+    {
+        c.ai_standing = true;
+    }
     state.table.ai_other_constructing = false;
     state.table.ai_wisp_constructing = false;
     state.table.ai_ancient_constructing = false;

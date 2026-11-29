@@ -388,6 +388,9 @@ pub struct Construction {
     /// or a peon).
     pub(crate) alone: bool,
     pub(crate) inside: Option<u32>,
+    /// Started by a computer player's builder that stands at it with no
+    /// movement while it works (a Human builder of the melee AI).
+    pub(crate) ai_standing: bool,
     /// Its builder turns to it before the work begins (hub #14).
     turning: bool,
     /// The helpers paying for it, and the queue times its gold and lumber
@@ -432,6 +435,7 @@ impl Construction {
             started: false,
             alone: false,
             inside: None,
+            ai_standing: false,
             lost: 0,
             last: base,
         }
@@ -530,7 +534,11 @@ fn construction(state: &mut State, tick: u64) {
         if now != c.last {
             c.lost = add(c.lost, sub(c.last, now));
         }
-        let working = worked.contains(&h) || c.alone || c.inside.is_some();
+        // A Human AI builder works standing, with no movement, to the end
+        // (c-SEA-2: the farm of 16.858171 finished at 51.858368).
+        // PROVISIONAL: a builder ordered away before the end is not handled.
+        let standing = c.ai_standing;
+        let working = worked.contains(&h) || c.alone || c.inside.is_some() || standing;
         if c.tb.is_some() && !working {
             // The worker left: the life stays.
             c.base = c.grown(clock);
@@ -540,7 +548,8 @@ fn construction(state: &mut State, tick: u64) {
             // Work that begins later, the worker moved, grows from the
             // clock itself (SPEC-0026); so does work taken up again.
             ends.push((h, c.work(clock)));
-            if std::mem::take(&mut c.turning) {
+            // (A Human AI builder's step is `table::human_work_steps_due`.)
+            if std::mem::take(&mut c.turning) && !standing {
                 turned.push((c.builder, h));
             }
         }
@@ -598,6 +607,12 @@ pub(super) fn finish_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, h: u3
             .or_default() += food;
         let q = s.event_time.unwrap_or_else(|| s.timers.time());
         let released = table::construction_finished(s, h, c.builder, q);
+        // A Human AI builder standing at it goes back to its town's mine in
+        // the next tick (c-SEA-2: peasant 10566 at 51.869709 after the farm of
+        // 51.858368).
+        if c.ai_standing {
+            s.ai_human_returns.push((s.ticks + 1, c.builder, owner));
+        }
         // A wisp or a peon inside comes out at (-80, -112) from the
         // building, alive, and stands (SPEC-0026, "Other races").
         // PROVISIONAL: the free place next to the building is taken as that
@@ -1357,6 +1372,9 @@ pub struct State {
     /// The kept records of a carrying worker's order that ends at its
     /// drop-off without a delivery (`harvest::no_delivery`).
     pub(super) no_deliver_kept: BTreeMap<u32, Vec<u32>>,
+    /// Human AI builders going back to their mines: the tick, the builder
+    /// and its player (`finish_construction`).
+    pub(super) ai_human_returns: Vec<(u64, u32, i32)>,
     /// Workers pushed aside, with the tick (`harvest::push_aside`).
     pub(super) pushed: BTreeMap<u32, u64>,
     /// Where each computer player's melee AI keeps its captain: its mine
@@ -1576,6 +1594,7 @@ impl State {
             ai_first_skills: BTreeMap::new(),
             ai_heroes_held: BTreeSet::new(),
             no_deliver_kept: BTreeMap::new(),
+            ai_human_returns: Vec::new(),
             pushed: BTreeMap::new(),
             ai_captains: BTreeMap::new(),
             ai_mine_waiting: BTreeSet::new(),
@@ -6354,7 +6373,9 @@ fn power_building(state: &mut State) {
         // A builder inside its building (a peon, a wisp) works there
         // (c-SEA-1: the Altar of Storms, peon 11299 inside from 1.5 to its
         // finish at 61.499996).
-        let builder_works = workers.contains(&c.builder) || c.inside == Some(c.builder);
+        // So does a Human AI builder standing at it (`Construction::ai_standing`).
+        let builder_works =
+            workers.contains(&c.builder) || c.inside == Some(c.builder) || c.ai_standing;
         if c.gone.is_none() && !c.alone && c.tb.is_some() && !builder_works {
             c.gone = Some(now);
         }

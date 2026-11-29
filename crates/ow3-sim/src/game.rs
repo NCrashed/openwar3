@@ -5266,10 +5266,23 @@ fn register_ai_natives(
                 let Some(mine) = ai_town_mine(&state, player, 0) else {
                     break;
                 };
-                state.table.ai_harvest_extra = 3;
-                state.table.ai_harvest_no_place = true;
+                // One that carries a load is ordered as by a gold call with its
+                // load: none of the three, its no-place record kept with the order
+                // (c-SEA-2: peasant 12272 at 83.098, 19 records as peon 11051's at
+                // 2.1). PROVISIONAL: read on this one.
+                let carrying = harvest::carried(&state, worker).is_some();
+                state.table.ai_harvest_extra = if carrying { 0 } else { 3 };
+                state.table.ai_harvest_no_place = !carrying;
                 table::ai_harvest_reassigning(&mut state, worker);
+                let first = state.table.next_creation();
                 if harvest::order_harvest(&mut state, worker, mine) {
+                    // It stops at its drop-off without delivering, as a former
+                    // wood worker with a load (c-SEA-2: peasant 12272 at 83.75,
+                    // 26192 .. 26185 freed, its walk at 83.78).
+                    if carrying {
+                        let kept = state.table.entries_created(first + 3, first + 11);
+                        harvest::no_delivery(&mut state, worker, kept);
+                    }
                     if repeat {
                         table::retain_repeated_harvest_arrival(&mut state, worker);
                         table::retain_repeated_harvest_walk(&mut state, worker);

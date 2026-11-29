@@ -4754,6 +4754,9 @@ fn register_ai_natives(
         }),
     );
     let assigned = Rc::new(RefCell::new(BTreeSet::<u32>::new()));
+    // The new workers a gold call of the pass found past its count, left
+    // for a wood call (c-SEA-1: peon 10609 at 31.096).
+    let left_new = Rc::new(RefCell::new(Vec::<u32>::new()));
     let harvest_cycle = Rc::new(RefCell::new(0usize));
     // The AI's harvest record of each worker: this pass's value and the
     // memory of the previous pass, gold or wood. ClearHarvestAI moves the
@@ -4763,6 +4766,7 @@ fn register_ai_natives(
     let values = Rc::new(RefCell::new(BTreeMap::<u32, harvest::Resource>::new()));
     let memory = Rc::new(RefCell::new(BTreeMap::<u32, harvest::Resource>::new()));
     let clear = assigned.clone();
+    let clear_left = left_new.clone();
     let clear_cycle = harvest_cycle.clone();
     let cleared = state.clone();
     let (clear_values, clear_memory) = (values.clone(), memory.clone());
@@ -4771,6 +4775,7 @@ fn register_ai_natives(
         Rc::new(move |_, _| {
             *clear_memory.borrow_mut() = std::mem::take(&mut *clear_values.borrow_mut());
             clear.borrow_mut().clear();
+            clear_left.borrow_mut().clear();
             *clear_cycle.borrow_mut() += 1;
             table::ai_harvest_cleared(&mut cleared.borrow_mut());
             Ok(None)
@@ -4778,6 +4783,7 @@ fn register_ai_natives(
     );
     let harvesting = state.clone();
     let gold_workers = assigned.clone();
+    let gold_left = left_new.clone();
     let gold_cycle = harvest_cycle.clone();
     let (gold_values, gold_memory) = (values.clone(), memory.clone());
     add(
@@ -4895,11 +4901,10 @@ fn register_ai_natives(
                                                 || harvest::builder_released(&state, h))))
                     }) && harvest::can_harvest(&state, h, mine)
                 })
-                .take(remaining)
                 .collect();
-            // It also renews the order of a newly trained worker walking to
-            // this mine with its training's order, outside the count
-            // (SPEC-0027, "End of training"; c-SEA-1 at 31.095781).
+            // A newly trained worker walking to this mine with its training's
+            // order is a new one, first among them (SPEC-0027, "End of
+            // training"; c-SEA-2: trained peon 12471 at 64.098).
             let mut workers = workers;
             let mut renewed = Vec::new();
             if repeat {
@@ -4919,9 +4924,29 @@ fn register_ai_natives(
                             && harvest::ai_gold_targeted_mine(&state, h, mine)
                     })
                     .collect();
-                renewed.clone_from(&trained);
-                workers.splice(0..0, trained);
+                workers.splice(0..0, trained.iter().copied());
             }
+            // The count takes the first new workers; those past it are left to a
+            // wood call of the pass (c-SEA-1: trained peons 10609 at 31.096 and
+            // 11967 at 64.098, taken by HarvestWood(0, 1)).
+            // PROVISIONAL: the order among new workers is a guess.
+            if workers.len() > remaining {
+                let rest = workers.split_off(remaining);
+                if repeat {
+                    let mut left = gold_left.borrow_mut();
+                    for h in rest {
+                        if !left.contains(&h) {
+                            left.push(h);
+                        }
+                    }
+                }
+            }
+            renewed.extend(workers.iter().copied().filter(|h| {
+                state
+                    .unit(Some(*h))
+                    .and_then(|u| u.movement)
+                    .is_some_and(|m| m.ai_worker_produced)
+            }));
             workers.splice(0..0, released);
             let paid_placement = workers
                 .iter()
@@ -4979,9 +5004,6 @@ fn register_ai_natives(
                     }
                 }
                 let paid = harvest::pays_for(&state, worker, mine);
-                // PROVISIONAL: a renewed trained worker's order has one record
-                // more (c-SEA-1 at 31.095781: 20 before its walk); which one
-                // was not read.
                 // A worker walking with a load has none of the three (c-SEA-2:
                 // Orc peon 11051 at 2.1, its return order replaced, 19); one
                 // standing with it has them (11051 at 4.1, idle since 2.85, 22).
@@ -4989,17 +5011,7 @@ fn register_ai_natives(
                     && state
                         .unit(Some(worker))
                         .is_some_and(|u| u.movement.is_some());
-                // The renewed one's record more: a peon's (c-SEA-1 at 31.095781), a
-                // peasant's only when the call follows its update in the same tick
-                // (c-SEA-2: 10268 at 31.095781, a tick with no batch, 22; 2395 at
-                // 47.097332 after its step, 23).
-                // PROVISIONAL: read on these alone; the rule behind it is not read.
-                let peon = state
-                    .unit(Some(worker))
-                    .is_some_and(|u| u.type_id.to_be_bytes() == *b"opeo")
-                    || state.update_now && state.updated.contains(&worker);
-                state.table.ai_harvest_extra = usize::from(!paid && !walking_load)
-                    * (3 + usize::from(renewed.contains(&worker) && peon));
+                state.table.ai_harvest_extra = usize::from(!paid && !walking_load) * 3;
                 table::ai_harvest_reassigning(&mut state, worker);
                 let first = state.table.next_creation();
                 let from_wood =
@@ -5069,6 +5081,7 @@ fn register_ai_natives(
     );
     let harvesting = state.clone();
     let wood_workers = assigned.clone();
+    let wood_left = left_new.clone();
     let wood_cycle = harvest_cycle.clone();
     let (wood_values, wood_memory) = (values.clone(), memory.clone());
     add(
@@ -5240,6 +5253,23 @@ fn register_ai_natives(
                 })
                 .take(wanted.saturating_sub(taken))
                 .collect();
+            // Then the new workers a gold call of the pass left, the same way
+            // (c-SEA-1: trained peon 10609 at 31.096 by HarvestWood(0, 1)).
+            let mut released = released;
+            let more: Vec<u32> = wood_left
+                .borrow()
+                .iter()
+                .copied()
+                .filter(|h| !wood_workers.borrow().contains(h) && !released.contains(h))
+                .filter(|&h| {
+                    state
+                        .unit(Some(h))
+                        .is_some_and(|u| u.owner == player && u.alive)
+                })
+                .take(wanted.saturating_sub(taken + released.len()))
+                .collect();
+            wood_left.borrow_mut().retain(|h| !more.contains(h));
+            released.extend(more);
             for worker in released {
                 let Some(mine) = ai_town_mine(&state, player, 0) else {
                     break;

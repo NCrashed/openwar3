@@ -1472,6 +1472,18 @@ pub(super) fn ai_build_order(
         // A builder taken from its place at a haunted mine stops counting
         // there (SPEC-0029; c-SEA-1: acolyte 10269 at 31.430725).
         super::harvest::paid_order_given(state, worker, false);
+        // A Human builder stops where it is at the order and searches at its
+        // next update from there (c-SEA-2: peasant 2395 at 47.761967, its
+        // search of 47.786953 from (8517.018, -9963.449)).
+        if hhou {
+            let clock = state.move_clock;
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
+                && let Some(m) = u.movement.as_mut()
+            {
+                m.commit(clock);
+                m.velocity = [0, 0];
+            }
+        }
         order(state, worker, Order::Build { type_id }, type_id, site);
         ai_reassigned(state, worker, false);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&worker)

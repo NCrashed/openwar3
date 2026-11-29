@@ -8367,6 +8367,19 @@ pub(super) fn construction_finished(
             let last = std::mem::take(&mut e.ai_build_release);
             e.order.extend(last);
         }
+        // Its dispel's five go when the dispel has finished, as a player's
+        // (c-SEA-2: 15600, 15601, 15599, 15598, 15597 at 52.739693).
+        let dispel = entries(state, building)
+            .map(|e| std::mem::take(&mut e.dispel))
+            .unwrap_or_default();
+        let type_id = state.unit(Some(building)).map_or(0, |u| u.type_id);
+        let after = building_layout(state, type_id)
+            .filter(|b| b.2 >= 0.0)
+            .map_or(0, |b| b.2.to_bits());
+        let end = ow3_math::add(ow3_math::add(q, crate::timers::TICK), after);
+        for e in dispel {
+            state.table.free_at_q(end, e, "building: dispel");
+        }
         return false;
     }
     if let [fifth, fourth, third, second, last] = kept[..] {

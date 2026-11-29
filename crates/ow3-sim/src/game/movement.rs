@@ -1793,12 +1793,13 @@ fn start_construction(state: &mut State, h: u32, type_id: i32, site: [u32; 2]) -
         // A Human builder moved far walks there (c-SEA-2: peasant 12272
         // by about 141 at the barracks of 21.327421); one moved near is
         // only put there (12342 by 19.8 at the altar of 1.949998).
-        // PROVISIONAL: the limit (here two cells) is not read.
+        // PROVISIONAL: the limit (here one cell) is not read; farm 10068 of
+        // 50.665371 walked after a move of 39.
         let far = before
             .zip(state.unit(Some(h)).map(|u| [u.x, u.y]))
             .is_some_and(|(a, b)| {
                 let (dx, dy) = (real_of(sub(a[0], b[0])), real_of(sub(a[1], b[1])));
-                dx * dx + dy * dy > 64.0 * 64.0
+                dx * dx + dy * dy > 32.0 * 32.0
             });
         state.table.human_moved_off = moved && far && race == "human";
         moved
@@ -1830,6 +1831,7 @@ fn start_construction(state: &mut State, h: u32, type_id: i32, site: [u32; 2]) -
         0
     };
     let begin = state.ticks + delay;
+    state.table.human_work_delay = delay;
     let mut construction = super::Construction::new(base, rate, max, build_time, begin);
     construction.builder = h;
     construction.turning = delay > 0;

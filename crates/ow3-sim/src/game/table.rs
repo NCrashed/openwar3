@@ -176,6 +176,8 @@ pub struct ObjectTable {
     /// The Human builder of the building being started was moved off its
     /// ground (`movement::start_construction`).
     pub human_moved_off: bool,
+    /// Its turn to the building, in ticks (`movement::moved_delay`).
+    pub human_work_delay: u64,
     /// The Human buildings whose builders walked off: the tick of the work
     /// step, the building, the record freed with it and the builder.
     pub human_work_steps: Vec<(u64, u32, u32, u32)>,
@@ -330,6 +332,7 @@ impl ObjectTable {
             ai_supply_constructing: false,
             ai_other_constructing: false,
             human_moved_off: false,
+            human_work_delay: 0,
             human_work_steps: Vec::new(),
             ai_wisp_constructing: false,
             computer_kept: Vec::new(),
@@ -7912,15 +7915,12 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
             .and_then(|u| state.data.units.get(&u.type_id))
             .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
         if human {
-            // One more before its build step for a building that researches
-            // (c-SEA-2: the barracks' 16477 at 21.327421).
-            // PROVISIONAL: read on the Human barracks only; what it is is not
-            // read.
-            let researches = state
-                .unit(Some(building))
-                .and_then(|u| state.data.units.get(&u.type_id))
-                .is_some_and(|t| t.researches);
-            if researches {
+            // One more before its build step when its builder was moved far
+            // off (c-SEA-2: the barracks' 16477 at 21.327421, farm 10068 of
+            // 50.665371; none for the altar and the farm of 16.858).
+            // PROVISIONAL: what it is is not read.
+            let moved_off = std::mem::take(&mut state.table.human_moved_off);
+            if moved_off {
                 state.table.take(tick, "Human construction: research");
             }
             let step = state.table.take(tick, "Human construction: build step");
@@ -7929,14 +7929,17 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
             // timer group) comes three batches later, with one of the
             // ability's records (c-SEA-2: peasant 12272 at 21.327421, its walk
             // 16490 .. 16492, then 16493 .. 16495 and 16482 at 21.417406).
-            // PROVISIONAL: the delay is read on this one, not as its walk's end.
-            let moved_off = std::mem::take(&mut state.table.human_moved_off);
+            // The step waits for its turn to the building (c-SEA-2: 18 ticks at
+            // the barracks, 12 at farm 10068 of 50.665371).
+            // PROVISIONAL: the turn as the rule is read on these two.
             let timer = if moved_off {
                 walk_made(state, h);
-                state
-                    .table
-                    .human_work_steps
-                    .push((state.ticks + 18, building, ability[3], h));
+                state.table.human_work_steps.push((
+                    state.ticks + state.table.human_work_delay.max(6),
+                    building,
+                    ability[3],
+                    h,
+                ));
                 Vec::new()
             } else {
                 state

@@ -1251,6 +1251,21 @@ fn push_aside(state: &mut State, h: u32) {
             state.pushed.insert(o, tick);
         }
     }
+    // One due to start its wait in this tick and pushed before its update
+    // starts it at its next update (c-SEA-2: peasant 10632 put at the queue
+    // place at 99.953278 by 12342's wait, waiting from 99.983261).
+    // PROVISIONAL: read on this one.
+    for &o in &on {
+        if !state.updated.contains(&o) {
+            for m in state.mines.values_mut() {
+                for s in &mut m.starting {
+                    if *s == (o, tick) {
+                        s.1 = tick + UPDATE;
+                    }
+                }
+            }
+        }
+    }
     for o in on {
         if let Some(at) = exit_place(state, o, true)
             && let Some(Object::Unit(u)) = state.objects.get_mut(&o)

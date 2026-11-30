@@ -8531,6 +8531,15 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
             && let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
         {
             u.facing = 5.585_423_5_f32.to_bits();
+        } else if type_id == i32::from_be_bytes(*b"otrb")
+            && let Some(heading) = walked
+            && let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
+        {
+            // A peon goes into its Burrow facing its walk, and comes out so
+            // (c-SEA-2: 10444 at 36.298, 109.35 as its heading; 10594 at
+            // 19.198, 60.83). PROVISIONAL: ours does not keep a facing that
+            // has caught up with the heading; why is not read.
+            u.facing = heading;
         }
         state
             .ai_build_followups

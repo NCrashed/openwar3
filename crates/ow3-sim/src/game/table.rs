@@ -232,6 +232,9 @@ pub struct ObjectTable {
     /// Objects freed in a later tick's batch (`free_at`).
     timed: Vec<(u64, u32, &'static str)>,
     timed_q: Vec<(u32, u32, &'static str)>,
+    /// Human AI buildings' dispel records, freed in the 0.0001 s run of the
+    /// first tick whose world time reaches the mark.
+    pub dispel_marks: Vec<(u32, Vec<u32>)>,
     /// The hit buffs of Shockwaves: caster, unit, object.
     pub shock_buffs: Vec<(u32, u32, u32)>,
     /// Objects freed by a timer of the world clock (`free_at_clock`).
@@ -359,6 +362,7 @@ impl ObjectTable {
             missiles: Default::default(),
             timed: Vec::new(),
             timed_q: Vec::new(),
+            dispel_marks: Vec::new(),
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
             ends_late: Vec::new(),
@@ -8402,8 +8406,10 @@ pub(super) fn construction_finished(
             let last = std::mem::take(&mut e.ai_build_release);
             e.order.extend(last);
         }
-        // Its dispel's five go when the dispel has finished, as a player's
-        // (c-SEA-2: 15600, 15601, 15599, 15598, 15597 at 52.739693).
+        // Its dispel's five go in the 0.0001 s run of the first tick at or
+        // after 0.88 s from its finish, its world time (c-SEA-2: the farm
+        // of 51.858368, 15600, 15601, 15599, 15598, 15597 in the tick of
+        // 52.739231; the house of 85.725334 in the tick of 86.605614).
         let dispel = entries(state, building)
             .map(|e| std::mem::take(&mut e.dispel))
             .unwrap_or_default();
@@ -8411,10 +8417,8 @@ pub(super) fn construction_finished(
         let after = building_layout(state, type_id)
             .filter(|b| b.2 >= 0.0)
             .map_or(0, |b| b.2.to_bits());
-        let end = ow3_math::add(ow3_math::add(q, crate::timers::TICK), after);
-        for e in dispel {
-            state.table.free_at_q(end, e, "building: dispel");
-        }
+        let mark = ow3_math::add(state.move_clock, after);
+        state.table.dispel_marks.push((mark, dispel));
         return false;
     }
     if let [fifth, fourth, third, second, last] = kept[..] {

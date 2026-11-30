@@ -2529,6 +2529,17 @@ impl<'a> Game<'a> {
             if let Some(c) = state.table.clocks.as_mut() {
                 c.push((tick, clock));
             }
+            // The dispels of finished Human AI buildings due in this tick
+            // (`table::construction_finished`).
+            let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.dispel_marks)
+                .into_iter()
+                .partition(|&(mark, _)| f32::from_bits(clock) >= f32::from_bits(mark));
+            state.table.dispel_marks = later;
+            for (_, entries) in due {
+                for e in entries {
+                    state.table.defer(e, "building: dispel");
+                }
+            }
         }
         // The hours before and after the clock's step, for its events.
         let clock_step;

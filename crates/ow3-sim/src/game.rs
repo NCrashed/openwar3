@@ -605,6 +605,45 @@ pub(super) fn finish_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, h: u3
             .player_states
             .entry((owner, PLAYER_STATE_RESOURCE_FOOD_CAP))
             .or_default() += food;
+        // A Human AI building gives its player's idle workers their orders
+        // first, as a wood call with no place gives them, before its own
+        // records and its builder (c-SEA-2: peasant 12272 at the house of
+        // 85.725, 26701 .. 26723; the wisps of the Night Elf finishes).
+        // PROVISIONAL: read on this one; who counts as idle is a guess.
+        if c.ai_standing
+            && let Some(mine) = ai_town_mine(s, owner, 0)
+        {
+            let idle: Vec<u32> = s
+                .units
+                .iter()
+                .rev()
+                .copied()
+                .filter(|&w| {
+                    w != c.builder
+                        && s.unit(Some(w)).is_some_and(|u| {
+                            u.owner == owner
+                                && u.alive
+                                && !u.hidden
+                                && u.movement.is_none()
+                                && u.shown_order.is_none()
+                                && s.data.units.get(&u.type_id).is_some_and(|t| t.worker)
+                        })
+                })
+                .collect();
+            for w in idle {
+                // It is no pass's first assignment: nothing of it is captured.
+                let armed = std::mem::take(&mut s.table.ai_harvest_cleanup_armed);
+                s.table.ai_harvest_extra = 3;
+                s.table.ai_harvest_no_place = true;
+                table::ai_harvest_reassigning(s, w);
+                if !harvest::order_harvest(s, w, mine) {
+                    s.table.ai_harvest_reassigning = false;
+                }
+                s.table.ai_harvest_no_place = false;
+                s.table.ai_harvest_extra = 0;
+                s.table.ai_harvest_cleanup_armed = armed;
+            }
+        }
         let q = s.event_time.unwrap_or_else(|| s.timers.time());
         let released = table::construction_finished(s, h, c.builder, q);
         // A Human AI builder standing at it goes back to its town's mine in

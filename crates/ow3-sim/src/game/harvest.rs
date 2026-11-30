@@ -1672,6 +1672,9 @@ fn deliver(state: &mut State, h: u32) {
                 u.facing = movement::angle(sub(x, u.x), sub(y, u.y));
             }
             u.movement = None;
+            // It has no order from then (c-SEA-2: peasant 12272 order 0 from
+            // 83.752, idle at the house finish of 85.725).
+            u.shown_order = None;
         }
         return;
     }

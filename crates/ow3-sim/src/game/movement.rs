@@ -674,7 +674,12 @@ fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2
             next_update: tick + 1,
             ai_worker_produced: false,
             walking: false,
-            origin: relative([u.x, u.y], min),
+            // From the finer position its movement left, while it still holds
+            // (c-SEA-2: critter 9741 from 98.947632 at 83.437).
+            origin: u
+                .rel
+                .filter(|&r| absolute(r, min) == [u.x, u.y])
+                .unwrap_or_else(|| relative([u.x, u.y], min)),
             velocity: [0, 0],
             since: clock,
             facing_step: 0,
@@ -3530,9 +3535,11 @@ pub(super) fn step(state: &mut State) {
             }
             continue;
         }
-        let [x, y] = absolute(m.position(clock), min);
+        let rel = m.position(clock);
+        let [x, y] = absolute(rel, min);
         u.x = x;
         u.y = y;
+        u.rel = Some(rel);
         if std::mem::take(&mut m.stop_after_step) {
             m.commit(clock);
             m.velocity = [0, 0];
@@ -8415,6 +8422,7 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
         m.velocity = [0, 0];
         m.walking = false;
         [u.x, u.y] = absolute(m.origin, min);
+        u.rel = Some(m.origin);
     }
     state.ai_heroes_held.remove(&h);
     // Its walk's records are the order's own (`table::ai_captain_reorders`).

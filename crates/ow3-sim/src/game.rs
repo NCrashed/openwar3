@@ -194,6 +194,9 @@ pub struct Unit {
     type_id: i32,
     x: u32,
     y: u32,
+    /// Its position relative to the world corner as its movement last
+    /// gave it, finer than `x`, `y` (SPEC-0018, "Units of storage").
+    rel: Option<[u32; 2]>,
     /// In radians (SPEC-0013, see [`facing`]).
     facing: u32,
     /// A turn started by `SetUnitFacing`.

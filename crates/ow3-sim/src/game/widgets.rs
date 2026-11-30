@@ -493,6 +493,7 @@ pub(super) fn create_unit(
         life,
         mana,
         blight_regen_active: false,
+        rel: None,
         alive: true,
         died_at: None,
         hidden: false,

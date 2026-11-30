@@ -8469,6 +8469,21 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
     {
         c.ai_standing = true;
     }
+    // A Human builder standing at its work faces the building (c-SEA-2:
+    // peasant 12272 at its Barracks from 21.357, 164.74 deg).
+    if let Some(b) = building
+        && state
+            .unit(Some(b))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .is_some_and(|t| t.race == "human")
+        && let (Some(at), Some(from)) = (
+            state.unit(Some(b)).map(|u| [u.x, u.y]),
+            state.unit(Some(worker)).map(|u| [u.x, u.y]),
+        )
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
+    {
+        u.facing = angle(sub(at[0], from[0]), sub(at[1], from[1]));
+    }
     state.table.ai_other_constructing = false;
     state.table.ai_wisp_constructing = false;
     state.table.ai_ancient_constructing = false;

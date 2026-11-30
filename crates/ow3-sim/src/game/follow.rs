@@ -1527,16 +1527,17 @@ fn decide(
     if touching_target {
         follow.touching = true;
     } else if !examined.is_empty()
-        || !follow.ai_reassigned
-            && failing
-                .iter()
-                .any(|cell| shared.buildings.contains_key(cell))
+        || failing
+            .iter()
+            .any(|cell| shared.buildings.contains_key(cell))
         || failing.iter().any(|cell| others.markers.contains(cell))
     {
         // A building's red part is an entry of the cell occupancy, so a
         // block by it is one by units (SPEC-0022, "Buildings in the cell
         // occupancy"; c-SEA-1: acolyte 10076 at 35.218861). So is a town
         // marker (SPEC-0021). PROVISIONAL: no block by a marker is read.
+        // It counts for a worker the AI has reassigned too (c-SEA-2: Orc
+        // peon at 98.964 blocked by its town's building, drawing).
         // A member of a group standing at its block counts afresh, drawing
         // again (c-RTW-3: footman 900 at 5467 and 5473, standing short
         // of its place).

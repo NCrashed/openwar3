@@ -2649,7 +2649,12 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
     let order = state.table.take(tick, "AI captain: order");
     let task = state.table.take(tick, "AI captain: task");
     let parts = state.table.take_n(tick, 13, "AI captain: move");
-    let next = (f32::from_bits(state.timers.time()).floor() + 1.0).to_bits();
+    // The next whole second at least 0.3 s on (c-SEA-2: the footman ordered
+    // at 101.767 again at 103.0, not 102.0; c-SEA-1: ghoul 10641 from 79.43
+    // at 80.0, the heroes from 124.6 at 125.0).
+    // PROVISIONAL: the limit lies between 0.233 and 0.4; its rule is not read.
+    let next = (f32::from_bits(state.timers.time()) + 0.3).floor() + 1.0;
+    let next = next.to_bits();
     state.table.ai_captain_moves.push((next, h));
     walk_made_at_order(state, h);
     // A hero that learned Searing Arrows has an order record more, freed

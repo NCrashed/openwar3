@@ -401,6 +401,36 @@ than 32 (down to 0.12, a worker going to the mine and one coming back).
 What ends this state (another order, a mine that is gone) was not
 tested.
 
+**Which cells a gathering worker's checks meet.** Each check of a
+gathering worker (local search, seeing a point, look-ahead) uses the
+gathering kind only (SPEC-0021, SPEC-0020 "Trees in the local search").
+The cells of a worker in the gathering cycle carry only the kind that
+closes them for the placing of buildings, never the gathering kind. So
+a cycle worker's checks pass every other cycle worker, standing or
+walking, turning in place after a search or not. Whether the other one
+stands at that update does not matter. A worker that is not in the
+cycle state has ordinary unit cells, which carry the gathering kind,
+and cycle workers meet it like any unit (SPEC-0021: as a standing unit
+in searches, and in look-ahead checks). Read in the game, `c-SEA-2`,
+every look-ahead cell test near mine 700:
+
+- 11.309 .. 11.429, and 14.998 .. 15.118: peon 11119 stands at
+  (9104, 9008), then at (9136, 9008), turning after its search, its
+  cells cycle-only. The look-aheads of peon 11051 (returning) and of
+  the other peons list it in their cells and pass it. The Orc mine
+  marker (9024, 8928), ground kind only, is passed as well.
+- 121.701324: peon 10594 stands at (9150.98, 9008.51), stopped at a
+  corner of its path. Its cells carry the ordinary kinds, gathering kind
+  included. The look-aheads of peons 11051, 12181 and 12471, all cycle
+  workers, fail on them (SPEC-0025, the patience counter).
+  - 10594 had come out of mine 700 at 121.541412 and was put at
+    (9168, 9008). It kept its harvest order and took 3 records, not a
+    return order with its load.
+  - From then its own checks used the first-walk set (ground and
+    gathering kinds), as a worker that has not been in the cycle yet.
+  - What returns it to the cycle state, and why it came out without
+    a load, was not read.
+
 **A worker that starts waiting pushes others aside.** A worker that
 reaches an occupied mine stands, and at its next update it starts to
 wait (its cells now block as those of a standing unit). At that moment

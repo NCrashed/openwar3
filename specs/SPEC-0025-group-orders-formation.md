@@ -228,6 +228,25 @@ is in a state that excludes it (blocked, searching or waiting on its
 path, among others; open question 3), the countdown is set to 66
 updates instead.
 
+One such state, read in `c-SEA-2`: a member whose current local path
+does not end at its goal (its search ended at the closest node,
+SPEC-0020) excludes it. The captain's group of 119.0 (footman 11951
+rank 0, Blood Mage 2443 rank 2, angle 1.0189, places 2.75 cells either
+side of the order point):
+
+- 119.002808, first cluster update: no member has a path yet. The hold
+  rule runs and holds the mage, which stands and turns. The footman
+  searches; its local path ends one cell short of its place.
+- 119.032791: the footman's partial path suspends the rule and the
+  countdown is set to 66 (65 at the next update, then one less per
+  update). The mage is not held. It searches a path that reaches its
+  place, turns, and walks from 119.122742.
+- So the mage walks although it stands ahead of the front rank. It
+  meets the footman's footprint at 119.332626: blocked, with a patience
+  draw.
+
+Vector: `game-data/1.27b/replays/sea2-blm2443-119.tsv`.
+
 In test RSP (peasant rank 4, rifleman 2, knight 0, footman 0 side by
 side, order to the south) the knight and footman walked at once, the
 rifleman was held for 18 updates and the peasant for 34, until the

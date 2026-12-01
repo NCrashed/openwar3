@@ -8847,6 +8847,31 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
         e.guard_kept = Some(own[0]);
     }
     let own = if own.len() > 7 { &own[1..] } else { &own[..] };
+    // A Human unit takes one: freed after its own, before the kept one
+    // (c-SEA-2: the footman at 105.954979, 30016; frees 29571, 29570 ..
+    // 29567, 29565, 30016, 29580; the ghouls and the Blademaster take seven).
+    // PROVISIONAL: read on this one; the race as what decides is a guess.
+    let human = state
+        .unit(Some(h))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
+    if human {
+        let new = state.table.take(tick, "AI captain: arrived");
+        if let [retained, m8, m7, m6, m5, m4, m2] = *own {
+            for e in [m8, m7, m6, m5, m4, m2, new, retained] {
+                state.table.defer(e, "AI captain: arrived");
+            }
+        }
+        for e in walk {
+            state.table.defer_at(tick + 6, e, "AI captain: walk");
+        }
+        if let Some(e) = late {
+            state
+                .table
+                .defer_at(tick + 12, e, "AI captain: late record");
+        }
+        return;
+    }
     let new = state.table.take_n(tick, 7, "AI captain: arrived");
     if let [retained, m8, m7, m6, m5, m4, m2] = *own {
         for e in [

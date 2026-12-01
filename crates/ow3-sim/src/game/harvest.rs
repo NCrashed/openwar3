@@ -1307,6 +1307,9 @@ fn push_aside(state: &mut State, h: u32) {
         }
         state.paths.remove(&o);
         super::table::walk_dropped(state, o);
+        // Its arrival records go as at a wait start (c-SEA-2: 11119's 31065,
+        // 31064 after its pusher's 31175, 31174 at 115.434769).
+        super::table::harvest_arrived(state, o);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&o)
             && let Some(m) = u.movement.as_mut()
         {

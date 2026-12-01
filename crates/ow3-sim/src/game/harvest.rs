@@ -145,6 +145,9 @@ pub struct Harvest {
     /// footprint, so it does not touch the mine (c-SEA-1: peon 11229's
     /// search of 117.263763, round to the mine's east side).
     standby_walk: bool,
+    /// Its walk after a push off its mine, made without the mine as
+    /// target (SPEC-0022, "A worker's search to a gold mine").
+    pushed_walk: bool,
     /// The order-parameter task of its standby's first stage, kept until
     /// it starts to wait at its mine (c-SEA-1: peon 11229's 26250, taken
     /// at 116.754044, freed after its wait record of 119.512527).
@@ -3160,6 +3163,10 @@ pub(super) fn standby(state: &mut State) {
 /// Worker `h` starts its turn at a mine it reached busy, waiting or going
 /// in: its pace now (`Harvest::pace_at_wait`).
 fn turn_started(state: &mut State, h: u32) {
+    if let Some(mut g) = get(state, h).filter(|g| g.pushed_walk) {
+        g.pushed_walk = false;
+        set(state, h, Some(g));
+    }
     if let Some(mut g) = get(state, h)
         && let Some(at) = g.pace_at_wait.take()
     {
@@ -3243,8 +3250,18 @@ fn pushed_off_walks(state: &mut State) {
         .collect();
     for o in due {
         super::table::walk_made(state, o);
+        if let Some(mut g) = get(state, o) {
+            g.pushed_walk = true;
+            set(state, o, Some(g));
+        }
         if let Some(Object::Unit(u)) = state.objects.get_mut(&o) {
             u.entries.walk_ready = true;
         }
     }
+}
+
+/// Whether worker `h` walks back to its mine after a push off it, its
+/// searches without the mine as target (SPEC-0022).
+pub(super) fn pushed_walk(state: &State, h: u32) -> bool {
+    get(state, h).is_some_and(|g| g.pushed_walk)
 }

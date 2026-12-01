@@ -411,7 +411,11 @@ fn others(state: &State, h: u32) -> Others {
         // (c-SEA-1: peon 11229 blocking 10461's look-ahead at 117.533615,
         // 117.683533 and 117.833450, each a wait for a moving unit).
         for &o in &state.units {
-            if o == h || !super::harvest::standby_walk(state, o) {
+            // So is one walking back after a push off its mine (c-SEA-2: peon
+            // 11119 met by 1939's look-ahead at 116.634109).
+            if o == h
+                || !super::harvest::standby_walk(state, o) && !super::harvest::pushed_walk(state, o)
+            {
                 continue;
             }
             if let Some(Object::Unit(u)) = state.objects.get(&o)
@@ -881,6 +885,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     });
     let at_tree = super::harvest::at_tree(state, walker.handle);
     let standby_walk = super::harvest::standby_walk(state, walker.handle);
+    let pushed_walk = super::harvest::pushed_walk(state, walker.handle);
     // The tree's cells that can be touched: not those also covered by a
     // tree created later, whose entries come first there and close the
     // cell (c-RYP-1: peasant 3's search of 4929).
@@ -924,10 +929,11 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         // its first arrival there and the end of its first work (SPEC-0020,
         // "Trees in the local search"; c-RYP-1: peasant 0 at 313 and 3993,
         // peasant 5 at 1315).
-        // Nor its mine after its standby (`harvest::standby_walk`).
+        // Nor its mine after its standby (`harvest::standby_walk`), nor after a
+        // push off it (SPEC-0022; c-SEA-2: peon 11119's search of 115.944489).
         building: footprint
             .map(|f| f.0)
-            .filter(|_| !standby_walk)
+            .filter(|_| !standby_walk && !pushed_walk)
             .unwrap_or_else(|| {
                 if at_tree {
                     Vec::new()

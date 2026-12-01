@@ -944,7 +944,9 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         tree: tree_cells,
         group,
         kind,
-        standby: standby_walk,
+        // After a push the end of its walk is its arrival too (c-SEA-2: peon
+        // 11119 waiting at 118.972824 at the end of its walk east of mine 700).
+        standby: standby_walk || pushed_walk,
     };
     let limit = if wander {
         WANDER_LOCAL_LIMIT

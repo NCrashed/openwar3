@@ -390,6 +390,23 @@ fn others(state: &State, h: u32) -> Others {
             }
             others.standing.extend(cells);
         }
+        // So is a worker pushed off its mine standing out its 0.5 s, for the
+        // searches (c-SEA-2: peon 11119 at (9232, 9008) in peon 10594's
+        // search of 115.464752). PROVISIONAL: read on this one.
+        for (&o, &until) in &state.pushed_off {
+            if o == h || until <= state.ticks {
+                continue;
+            }
+            let Some(u) = state.unit(Some(o)) else {
+                continue;
+            };
+            let class =
+                path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
+            let at = super::movement::relative([u.x, u.y], min);
+            others
+                .standing
+                .extend(path::occupied_cells(to_cells(at), class));
+        }
         // And a worker walking to its mine after its standby, as for others
         // (c-SEA-1: peon 11229 blocking 10461's look-ahead at 117.533615,
         // 117.683533 and 117.833450, each a wait for a moving unit).

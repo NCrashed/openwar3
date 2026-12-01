@@ -1419,6 +1419,9 @@ pub struct State {
     pub(super) ai_human_returns: Vec<(u64, u32, i32)>,
     /// Workers pushed aside, with the tick (`harvest::push_aside`).
     pub(super) pushed: BTreeMap<u32, u64>,
+    /// Workers pushed off their mine, standing to the tick given
+    /// (`harvest::push_aside`).
+    pub(super) pushed_off: BTreeMap<u32, u64>,
     /// Where each computer player's melee AI keeps its captain: its mine
     /// marker (c-SEA-1: the Undead's at (8928, 4448)).
     pub(super) ai_captains: BTreeMap<i32, [u32; 2]>,
@@ -1638,6 +1641,7 @@ impl State {
             no_deliver_kept: BTreeMap::new(),
             ai_human_returns: Vec::new(),
             pushed: BTreeMap::new(),
+            pushed_off: BTreeMap::new(),
             ai_captains: BTreeMap::new(),
             ai_mine_waiting: BTreeSet::new(),
             marked: std::collections::BTreeSet::new(),

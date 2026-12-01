@@ -1312,6 +1312,8 @@ fn push_aside(state: &mut State, h: u32) {
             m.velocity = [0, 0];
             m.next_update = tick + 100;
         }
+        state.pushed_off.retain(|_, &mut until| until > tick);
+        state.pushed_off.insert(o, tick + 100);
     }
     for (o, mine) in waiting {
         let centre = state.unit(Some(mine)).map(|b| [b.x, b.y]);

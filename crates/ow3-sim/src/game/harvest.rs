@@ -1255,12 +1255,16 @@ fn push_aside(state: &mut State, h: u32) {
     // starts it at its next update (c-SEA-2: peasant 10632 put at the queue
     // place at 99.953278 by 12342's wait, waiting from 99.983261).
     // PROVISIONAL: read on this one.
+    // Its heading turns to the mine at once there, its facing following
+    // (c-SEA-2: 10632's 254.74, to the mine's centre from (9264, -9936)).
+    let mut delayed = Vec::new();
     for &o in &on {
         if !state.updated.contains(&o) {
-            for m in state.mines.values_mut() {
+            for (&mine, m) in state.mines.iter_mut() {
                 for s in &mut m.starting {
                     if *s == (o, tick) {
                         s.1 = tick + UPDATE;
+                        delayed.push((o, mine));
                     }
                 }
             }
@@ -1273,6 +1277,18 @@ fn push_aside(state: &mut State, h: u32) {
             [u.x, u.y] = at;
             if let Some(m) = u.movement.as_mut() {
                 m.put(relative(at, min), clock);
+            }
+        }
+    }
+    for (o, mine) in delayed {
+        let centre = state.unit(Some(mine)).map(|b| [b.x, b.y]);
+        if let Some([x, y]) = centre
+            && let Some(Object::Unit(u)) = state.objects.get_mut(&o)
+        {
+            let a = movement::angle(sub(x, u.x), sub(y, u.y));
+            u.facing = a;
+            if let Some(m) = u.movement.as_mut() {
+                m.heading = a;
             }
         }
     }

@@ -127,6 +127,13 @@ pub struct ObjectTable {
     /// Units ordered to their AI's captain: the queue time of their next
     /// order there (`ai_captain_reorders`).
     pub ai_captain_moves: Vec<(u32, u32)>,
+    /// The clock of the last captains' check, and their units found in range
+    /// and counted (`ai_captain_checks`).
+    pub captain_clock: u32,
+    pub captain_in_range: std::collections::BTreeSet<u32>,
+    pub captain_counted: std::collections::BTreeSet<u32>,
+    pub captain_members: std::collections::BTreeMap<i32, Vec<u32>>,
+    pub captain_range: std::collections::BTreeMap<i32, u32>,
     /// The two records made after the second initial wisp enters an
     /// entangled mine, replaced at each payment of that mine (SPEC-0029,
     /// items 8 and 9).
@@ -315,6 +322,11 @@ impl ObjectTable {
             recycled_guard_unit: None,
             recycled_guard_walk: Vec::new(),
             ai_captain_moves: Vec::new(),
+            captain_clock: 0,
+            captain_in_range: Default::default(),
+            captain_counted: Default::default(),
+            captain_members: Default::default(),
+            captain_range: Default::default(),
             late_entangled_records: Vec::new(),
             late_entangled_mine: None,
             starting_harvest_left: 0,
@@ -2649,13 +2661,17 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
     let order = state.table.take(tick, "AI captain: order");
     let task = state.table.take(tick, "AI captain: task");
     let parts = state.table.take_n(tick, 13, "AI captain: move");
-    // The next whole second at least 0.3 s on (c-SEA-2: the footman ordered
-    // at 101.767 again at 103.0, not 102.0; c-SEA-1: ghoul 10641 from 79.43
-    // at 80.0, the heroes from 124.6 at 125.0).
-    // PROVISIONAL: the limit lies between 0.233 and 0.4; its rule is not read.
-    let next = (f32::from_bits(state.timers.time()) + 0.3).floor() + 1.0;
-    let next = next.to_bits();
-    state.table.ai_captain_moves.push((next, h));
+    // It is ordered again when its captain's range check finds it newly in
+    // range at a whole second (`ai_captain_checks`).
+    state.table.ai_captain_moves.push((u32::MAX, h));
+    if let Some(owner) = state.unit(Some(h)).map(|u| u.owner) {
+        state
+            .table
+            .captain_members
+            .entry(owner)
+            .or_default()
+            .push(h);
+    }
     walk_made_at_order(state, h);
     // A hero that learned Searing Arrows has an order record more, freed
     // with the move's (c-SEA-1: the Priestess of the Moon's 27289, order
@@ -2694,6 +2710,7 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
 /// PROVISIONAL: read on this one, the rule of whole seconds a guess; when
 /// the kept ones go is not read.
 pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
+    ai_captain_checks(state, next);
     let due: Vec<(u32, u32)> = state
         .table
         .ai_captain_moves
@@ -2709,83 +2726,121 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
         .ai_captain_moves
         .retain(|&(at, _)| f32::from_bits(at) > f32::from_bits(next));
     let tick = state.table.now;
+    // One group order per captain: its members in turn, the newest first
+    // (SPEC-0027, "The captain's group order").
+    let mut groups: Vec<(i32, Vec<(u32, u32)>)> = Vec::new();
+    for (at, h) in due {
+        let owner = state.unit(Some(h)).map_or(-1, |u| u.owner);
+        match groups.iter_mut().find(|(o, _)| *o == owner) {
+            Some((_, g)) => g.push((at, h)),
+            None => groups.push((owner, vec![(at, h)])),
+        }
+    }
     // The frees of all of them after all their takes (c-SEA-1: the
     // Blademaster's and the Priestess's re-orders at 125.0, their frees at
     // 125.000099).
     let mut frees = Vec::new();
-    for (at, h) in due {
-        let arrival = state.table.take_n(tick, 3, "AI captain: arrival");
-        state.table.free(tick, arrival[0], "AI captain: arrival");
-        let made = state.table.take_n(tick, 17, "AI captain: order");
-        state.table.free(tick, made[1], "AI captain: order");
-        let retained = state.table.take(tick, "AI captain: kept");
-        // What its next harvest order frees around its own (c-SEA-1: ghoul
-        // 10641 at 82.099998: 21785, 21919, then 21910 .. 21906, 21904; its
-        // walk 21918, 21917 in the next tick and 21902 at its next update).
-        if let Some(e) = entries(state, h) {
-            let tail = (e.computer_kept.len() > 2).then(|| e.computer_kept.remove(2));
-            e.captain_cleanup = tail
-                .into_iter()
-                .chain([retained])
-                .chain([8, 7, 6, 5, 4, 2].map(|k| made[k]))
-                .collect();
-            e.captain_walk = vec![made[16], made[15]];
-            e.captain_late = Some(made[0]);
-        }
-        let (old, walk) = entries(state, h)
-            .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
-            .unwrap_or_default();
-        let freed = std::iter::once(made[3])
-            .chain(old)
-            .chain(made[9..=14].iter().rev().copied());
-        for e in freed {
-            frees.push(e);
-        }
-        // The old walk goes at the unit's visit of this tick, given up
-        // before it.
-        if let Some(e) = entries(state, h) {
-            let before = tick.saturating_sub(1);
-            e.stale
-                .extend(walk.into_iter().map(|entry| (before, entry)));
-        }
-        // The arrival is the new walk: its other two go at the unit's visit
-        // an update later, the units in the order of their visits (c-SEA-1:
-        // the Priestess's 27383, 27382, then the Blademaster's 27362, 27361
-        // at 125.034492).
-        // They are the captain's move group, gone when the captain stops
-        // referring to it: at once for a captain standing at its place, six
-        // updates later for the Human one (c-SEA-2: the footman's 29562,
-        // 29561 at 103.221481; its captain at (8944, -9840), off its place).
-        // PROVISIONAL: read on this one; the captain unit is not built, and
-        // why it keeps the group is not read.
-        let human = state
-            .unit(Some(h))
-            .and_then(|u| state.data.units.get(&u.type_id))
-            .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
-        let after = if human { 5 + 36 } else { 5 };
-        if let Some(e) = entries(state, h) {
-            e.stale.extend(
-                arrival[1..]
-                    .iter()
-                    .rev()
-                    .map(|&entry| (tick + after, entry)),
-            );
-        }
-        let captain = state
-            .unit(Some(h))
-            .and_then(|u| state.ai_captains.get(&u.owner))
-            .copied();
-        if let Some(captain) = captain {
-            super::movement::captain_reordered(state, h, at, captain);
-        }
-        // (Keyed by the new movement's walk, the newest first.)
-        let given = state
-            .unit(Some(h))
-            .and_then(|u| u.movement)
-            .map(|m| m.given);
-        for &e in &arrival[1..] {
-            if let Some(given) = given {
-                state.table.walk_key.insert(e, given);
+    for (_, mut group) in groups {
+        group.sort_by_key(|&(_, h)| std::cmp::Reverse(h));
+        let n = group.len();
+        let mut record = None;
+        for (i, (at, h)) in group.into_iter().enumerate() {
+            let (first, last) = (i == 0, i + 1 == n);
+            // The first member: the arrival three (the first freed at once,
+            // its entry taken again by one kept object), then the order
+            // record, freed before the last member's order takes its entry.
+            let mut arrival = Vec::new();
+            let mut kept = None;
+            if first {
+                arrival = state.table.take_n(tick, 3, "AI captain: arrival");
+                state.table.free(tick, arrival[0], "AI captain: arrival");
+                kept = Some(state.table.take(tick, "AI captain: kept"));
+                record = Some(state.table.take(tick, "AI captain: order record"));
+            }
+            let target = state.table.take(tick, "AI captain: order target");
+            let task = state.table.take(tick, "AI captain: task");
+            let run = state.table.take_n(tick, 11, "AI captain: search");
+            // Only the last member takes a walk (c-SEA-2 119.0: the Blood
+            // Mage, first of two, none; the footman, last, two).
+            // PROVISIONAL: read on this one group of two.
+            let walk = if last {
+                state.table.take_n(tick, 2, "AI captain: walk")
+            } else {
+                Vec::new()
+            };
+            if last && let Some(r) = record.take() {
+                state.table.free(tick, r, "AI captain: order record");
+            }
+            let order = state.table.take(tick, "AI captain: order");
+            // What its next harvest order frees around its own (c-SEA-1: ghoul
+            // 10641 at 82.099998: 21785, 21919, then 21910 .. 21906, 21904; its
+            // walk 21918, 21917 in the next tick and 21902 at its next update).
+            if let Some(e) = entries(state, h) {
+                let tail = (e.computer_kept.len() > 2).then(|| e.computer_kept.remove(2));
+                e.captain_cleanup = tail
+                    .into_iter()
+                    .chain([order])
+                    .chain(run[..5].iter().rev().copied())
+                    .chain([target])
+                    .collect();
+                e.captain_walk = walk.iter().rev().copied().collect();
+                e.captain_late = kept;
+            }
+            let (old, old_walk) = entries(state, h)
+                .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
+                .unwrap_or_default();
+            frees.push(task);
+            frees.extend(old);
+            frees.extend(run[5..].iter().rev().copied());
+            // The old walk goes at the unit's visit of this tick, given up
+            // before it.
+            if let Some(e) = entries(state, h) {
+                let before = tick.saturating_sub(1);
+                e.stale
+                    .extend(old_walk.into_iter().map(|entry| (before, entry)));
+            }
+            // The arrival is the new walk: its other two go at the unit's visit
+            // an update later, the units in the order of their visits (c-SEA-1:
+            // the Priestess's 27383, 27382, then the Blademaster's 27362, 27361
+            // at 125.034492).
+            // They are the captain's move group, gone when the captain stops
+            // referring to it: at once for a captain standing at its place;
+            // for the Human one ordering one member six updates later
+            // (c-SEA-2: the footman's 29562, 29561 at 103.221481; its captain
+            // at (8944, -9840), off its place), ordering two at once
+            // (119.032791).
+            // PROVISIONAL: read on these; the captain unit is not built, and
+            // why it keeps the group is not read.
+            let human = state
+                .unit(Some(h))
+                .and_then(|u| state.data.units.get(&u.type_id))
+                .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
+            let after = if human && n == 1 { 5 + 36 } else { 5 };
+            if let Some(e) = entries(state, h) {
+                e.stale.extend(
+                    arrival
+                        .iter()
+                        .skip(1)
+                        .rev()
+                        .map(|&entry| (tick + after, entry)),
+                );
+            }
+            let captain = state
+                .unit(Some(h))
+                .and_then(|u| state.ai_captains.get(&u.owner))
+                .copied();
+            if let Some(captain) = captain {
+                super::movement::captain_reordered(state, h, at, captain);
+            }
+            // (Keyed by the new movement's walk, the newest first.)
+            let given = state
+                .unit(Some(h))
+                .and_then(|u| u.movement)
+                .map(|m| m.given);
+            for &e in arrival.iter().skip(1) {
+                if let Some(given) = given {
+                    state.table.walk_key.insert(e, given);
+                }
             }
         }
     }
@@ -8975,6 +9030,66 @@ pub(super) fn human_work_steps_due(state: &mut super::State, at_visit: Option<u3
         if let Some(e) = entries(state, building) {
             e.undead_finish.retain(|&r| r != record);
             e.undead_finish.extend(timer);
+        }
+    }
+}
+
+/// The captains' range checks at a whole world second (SPEC-0027, "Which
+/// units are handed: the range checks"): a member its
+/// captain's check finds newly in range (all found, when the range
+/// changed) is counted; when all of a captain's members are counted, the
+/// group is ordered again at that second.
+/// PROVISIONAL: the range as 800 + 25 per member is read on the
+/// Human captain's 825 and 850 alone.
+fn ai_captain_checks(state: &mut super::State, next: u32) {
+    let now = f32::from_bits(state.table.captain_clock);
+    let then = f32::from_bits(next);
+    state.table.captain_clock = next;
+    let second = then.floor();
+    if !(now < second && second <= then) {
+        return;
+    }
+    let owners: Vec<i32> = state.table.captain_members.keys().copied().collect();
+    for owner in owners {
+        let Some(point) = state.ai_captains.get(&owner).copied() else {
+            continue;
+        };
+        let mut members = state.table.captain_members[&owner].clone();
+        members.retain(|&h| state.unit(Some(h)).is_some());
+        state.table.captain_members.insert(owner, members.clone());
+        if members.is_empty() {
+            continue;
+        }
+        let range = 800.0 + 25.0 * members.len() as f32;
+        let changed =
+            state.table.captain_range.insert(owner, range.to_bits()) != Some(range.to_bits());
+        let mut all = true;
+        for &h in &members {
+            let inside = state.unit(Some(h)).is_some_and(|u| {
+                let (dx, dy) = (
+                    f32::from_bits(u.x) - f32::from_bits(point[0]),
+                    f32::from_bits(u.y) - f32::from_bits(point[1]),
+                );
+                dx * dx + dy * dy <= range * range
+            });
+            let was = state.table.captain_in_range.contains(&h);
+            if inside && (!was || changed) {
+                state.table.captain_counted.insert(h);
+            }
+            if inside {
+                state.table.captain_in_range.insert(h);
+            } else {
+                state.table.captain_in_range.remove(&h);
+            }
+            all &= state.table.captain_counted.contains(&h);
+        }
+        if all {
+            let at = second.to_bits();
+            for &h in &members {
+                state.table.captain_counted.remove(&h);
+                state.table.ai_captain_moves.retain(|&(_, m)| m != h);
+                state.table.ai_captain_moves.push((at, h));
+            }
         }
     }
 }

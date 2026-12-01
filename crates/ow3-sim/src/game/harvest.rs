@@ -711,6 +711,7 @@ pub(super) fn deliveries(state: &mut State) {
 /// What the workers that reached their mines, trees and drop-offs at the
 /// updates of this tick do, then the trees of this tick.
 pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
+    pushed_off_walks(&mut state.borrow_mut());
     starting_mine_arrivals(&mut state.borrow_mut());
     ai_mine_waits(&mut state.borrow_mut());
     wisp_lumber(&mut state.borrow_mut());
@@ -1303,14 +1304,16 @@ fn push_aside(state: &mut State, h: u32) {
         }
         state.paths.remove(&o);
         super::table::walk_dropped(state, o);
-        let parts = state.table.take_n(tick, 3, "pushed: search");
-        state.table.defer(parts[2], "pushed: search");
-        state.table.defer_at(tick + 100, parts[1], "pushed: search");
         if let Some(Object::Unit(u)) = state.objects.get_mut(&o)
             && let Some(m) = u.movement.as_mut()
         {
             m.velocity = [0, 0];
             m.next_update = tick + 100;
+            m.order = movement::Order::Gather { target: mine };
+            m.arrived = false;
+        }
+        if !state.moving.contains(&o) {
+            state.moving.push(o);
         }
         state.pushed_off.retain(|_, &mut until| until > tick);
         state.pushed_off.insert(o, tick + 100);
@@ -3211,4 +3214,37 @@ pub(super) fn kept_at_build(g: Option<Harvest>) -> Option<Harvest> {
         carry: Some(carry),
         ..Harvest::default()
     })
+}
+
+/// A worker pushed off its mine makes its new walk 0.5 s later, in that
+/// tick; its update searches the path without another (c-SEA-2: peon 11119,
+/// 31504 .. 31506 at 115.934494, its search at 115.944489).
+/// PROVISIONAL: read on this one.
+fn pushed_off_walks(state: &mut State) {
+    let tick = state.ticks;
+    // Its three records come after the updates of the tick, after the walk
+    // its pusher gave up (c-SEA-2: 31447 .. 31449 after 11189's 31162,
+    // 31161 at 115.434769).
+    let pushed_now = state
+        .pushed_off
+        .values()
+        .filter(|&&until| until == tick + 100)
+        .count();
+    for _ in 0..pushed_now {
+        let parts = state.table.take_n(tick, 3, "pushed: search");
+        state.table.defer(parts[2], "pushed: search");
+        state.table.defer_at(tick + 100, parts[1], "pushed: search");
+    }
+    let due: Vec<u32> = state
+        .pushed_off
+        .iter()
+        .filter(|&(_, &until)| until == tick)
+        .map(|(&o, _)| o)
+        .collect();
+    for o in due {
+        super::table::walk_made(state, o);
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&o) {
+            u.entries.walk_ready = true;
+        }
+    }
 }

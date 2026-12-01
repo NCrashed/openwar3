@@ -265,7 +265,7 @@ pub struct Moving {
     /// The step of the facing (SPEC-0013), which grows to its maximum.
     pub(super) facing_step: u32,
     /// Done: only the facing still turns towards the heading.
-    arrived: bool,
+    pub(super) arrived: bool,
     /// It arrived by giving up, with the mark of reach (SPEC-0025,
     /// "Blocked units").
     gave_up: bool,

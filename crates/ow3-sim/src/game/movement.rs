@@ -285,6 +285,8 @@ pub struct Moving {
     pub(super) ai_restart: bool,
     /// That restart walks on by the turn window (`ai_reassigned`).
     pub(super) ai_restart_walks: bool,
+    /// Its last update's turn was cut to its turn rate.
+    pub(super) turn_clamped: bool,
     /// A reserved Undead AI builder keeps its outward order but stands at
     /// its assignment pose until the corresponding construction boundary.
     ai_held: bool,
@@ -520,6 +522,7 @@ fn motion(
     let (h, d) = heading_and_turn(m, target);
     m.aim = target;
     let moves = may_move && real_of(d).abs() < real_of(window) && real_of(speed) > 0.0;
+    m.turn_clamped = real_of(d).abs() > real_of(turn_rate);
     let h = if real_of(d).abs() <= real_of(turn_rate) {
         add(h, d)
     } else if real_of(d) > 0.0 {
@@ -690,6 +693,7 @@ fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2
             ai_standing: false,
             ai_restart: false,
             ai_restart_walks: false,
+            turn_clamped: false,
             ai_held: false,
             stop_after_step: false,
             halt_next: false,

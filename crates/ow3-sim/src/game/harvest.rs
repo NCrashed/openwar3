@@ -738,7 +738,12 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 {
                     let heading = movement::angle(sub(x, u.x), sub(y, u.y));
                     if let Some(m) = u.movement.as_mut() {
-                        m.heading = heading;
+                        // Only within one turn: a full turn toward it stays
+                        // (c-SEA-2: peasant 10268 at 112.131584, 178.34 -> 143.96,
+                        // none at its delivery).
+                        if !m.turn_clamped {
+                            m.heading = heading;
+                        }
                     }
                 }
             } else {

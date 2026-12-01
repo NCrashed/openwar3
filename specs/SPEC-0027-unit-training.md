@@ -210,10 +210,54 @@ Records of a group order, per member:
   one update after 119.0, 0.22 s after 103.0. When the captain gives
   it up was not read.
 
-When a newly trained unit is first handed to its captain this way was
-not read. The footman, trained at 101.763275, was not handed to its
-captain at 102.0 but at 103.0. The Blood Mage, trained at 118.763168,
-was handed at 119.0. See Open questions.
+#### Which units are handed: the range checks
+
+A captain is handed units by two range checks around its point, run
+from the engine's timed event queue (above). Read in `c-SEA-2` from
+100.0 to 119.0; vector `game-data/1.27b/replays/sea2-captain-range-checks.tsv`.
+
+- Each check repeats every 1.0 s and fires at every whole world second.
+  When the checks are first armed was not read; they fired at each
+  whole second of the window.
+- The inner check uses the captain's range, the outer one the range
+  plus 200. Ranges seen: 1100 for most captains, 800 for one player's
+  B, and Human B 1100 up to 101.0, 825 from 102.0, 850 from 119.0. The
+  points did not move in the window: Human A (8282.24, -9539.97),
+  Human B (8896, -9888).
+- A check finds every unit within the range of the point (the player's
+  units, its buildings and the gold mine alike) and keeps the list from
+  its previous run. A unit found now and not at the previous run is
+  handed to the captain (the counting step above is the inner check's).
+  A unit no longer found is dropped from the list.
+- When the range differs from the previous run, every unit found is
+  handed: first the new ones, then the kept ones. This is B's long list
+  at 102.0 and 119.0 (likely also the Undead player's at 80.0, not
+  read).
+- So most seconds a captain is handed one unit: a worker that came back
+  into range. Likely a worker leaving the gold mine, where it is not
+  found while inside (guess, not checked unit by unit).
+
+Order at one queue time:
+
+- the checks run in the order the captains were set up: per captain the
+  inner check, then the outer one; A before B; the Orc player before
+  the Human player here;
+- within one check the new units come first, the last found first; then
+  (after a range change) the kept units, from the end of the list to
+  its start. The list keeps units in the order first found; a dropped
+  unit's place is taken by the list's last unit.
+
+The two cases:
+
+- The footman 11951, trained at 101.763275, was in range of A at 102.0
+  and new, so A was handed it; it is not A's member, so it was skipped.
+  B's range had just changed to 825 and the footman was not in it: B's
+  list of 16 at 102.0 leaves it out. At 103.0 the footman was in B's
+  range and new: B counted it and gave its group order.
+- The Blood Mage 2443, trained at 118.763168, was in range of both
+  captains at 119.0 and new for both, so it is the first unit of each.
+  B's range also changed at 119.0 (825 -> 850), so B was then handed
+  the peasant 10566 (also new) and its 16 kept units.
 
 ### Cancelling
 
@@ -316,11 +360,11 @@ point (600, -3008)).
    besides the new unit; the parts per turn of `c-RTP-1` are given.
 5. Training in a building under construction or being upgraded, and
    the food of units of other players.
-6. Which units a captain is handed at a whole second. A unit trained
-   0.237 s before the second was handed at the next second in one case
-   (Blood Mage, 119.0) and one second later in the other (footman,
-   103.0). Also when the ready counts are cleared, and the captain's
-   target-unit case.
+6. The captains' range checks: when they are first armed, what sets a
+   captain's range (Human B: 1100, 825, 850), the order in which a check
+   finds units, whether the distance includes the unit's collision
+   size, and what the outer check's units are used for. Also when the
+   ready counts are cleared, and the captain's target-unit case.
 
 ## Sources
 

@@ -222,8 +222,9 @@ from the engine's timed event queue (above). Read in `c-SEA-2` from
 - The inner check uses the captain's range, the outer one the range
   plus 200. Ranges seen: 1100 for most captains, 800 for one player's
   B, and Human B 1100 up to 101.0, 825 from 102.0, 850 from 119.0. The
-  points did not move in the window: Human A (8282.24, -9539.97),
-  Human B (8896, -9888).
+  points did not move in the window: Human A (8330.23, -9491.96),
+  Human B (8944, -9840), where a mover that is likely its group walk
+  stands (the group order itself goes to (8896, -9888)).
 - A check finds every unit within the range of the point (the player's
   units, its buildings and the gold mine alike) and keeps the list from
   its previous run. A unit found now and not at the previous run is

@@ -2752,9 +2752,24 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
         // an update later, the units in the order of their visits (c-SEA-1:
         // the Priestess's 27383, 27382, then the Blademaster's 27362, 27361
         // at 125.034492).
+        // They are the captain's move group, gone when the captain stops
+        // referring to it: at once for a captain standing at its place, six
+        // updates later for the Human one (c-SEA-2: the footman's 29562,
+        // 29561 at 103.221481; its captain at (8944, -9840), off its place).
+        // PROVISIONAL: read on this one; the captain unit is not built, and
+        // why it keeps the group is not read.
+        let human = state
+            .unit(Some(h))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
+        let after = if human { 5 + 36 } else { 5 };
         if let Some(e) = entries(state, h) {
-            e.stale
-                .extend(arrival[1..].iter().rev().map(|&entry| (tick + 5, entry)));
+            e.stale.extend(
+                arrival[1..]
+                    .iter()
+                    .rev()
+                    .map(|&entry| (tick + after, entry)),
+            );
         }
         let captain = state
             .unit(Some(h))

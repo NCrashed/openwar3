@@ -1285,7 +1285,35 @@ fn push_aside(state: &mut State, h: u32) {
             }
         }
     }
+    // One that cannot reach the mine from there does not wait: its walk goes
+    // with three records of a search (the third freed now, the second at its
+    // next walk, the first kept), and it searches again 0.5 s later (c-SEA-2:
+    // peon 11119 put at (9232, 9008) at 115.434769, 31447 .. 31449; its next
+    // walk at 115.934494). PROVISIONAL: read on this one.
+    let mut waiting = Vec::new();
     for (o, mine) in delayed {
+        let here = state.unit(Some(o)).map(|u| relative([u.x, u.y], min));
+        if here.is_some_and(|p| reached(state, o, p, mine)) {
+            waiting.push((o, mine));
+            continue;
+        }
+        for m in state.mines.values_mut() {
+            m.starting.retain(|&(w, _)| w != o);
+            m.waiting.retain(|&w| w != o);
+        }
+        state.paths.remove(&o);
+        super::table::walk_dropped(state, o);
+        let parts = state.table.take_n(tick, 3, "pushed: search");
+        state.table.defer(parts[2], "pushed: search");
+        state.table.defer_at(tick + 100, parts[1], "pushed: search");
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&o)
+            && let Some(m) = u.movement.as_mut()
+        {
+            m.velocity = [0, 0];
+            m.next_update = tick + 100;
+        }
+    }
+    for (o, mine) in waiting {
         let centre = state.unit(Some(mine)).map(|b| [b.x, b.y]);
         if let Some([x, y]) = centre
             && let Some(Object::Unit(u)) = state.objects.get_mut(&o)

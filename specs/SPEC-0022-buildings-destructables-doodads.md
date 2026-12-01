@@ -118,6 +118,62 @@ not block a ground walker (the acolyte's look-ahead at (657, 520) and
 was not read here; the earlier tests of this section found it routing
 round buildings.
 
+**Order of the entries in a cell.** In each cell of a building the four
+entries come in the order of the table above (whole texture, red part,
+red part again, collision square). A unit standing in such a cell later
+puts its own entry in front of them (entries are added at the front,
+SPEC-0020 "Trees in the local search"). For a gold mine (texture 16 x 16,
+red part 8 x 8, collision 4 x 4) with centre cell `C` (the cell whose
+lower left corner is the mine's position), the entries cover:
+
+| Entry | Cells along each axis |
+|---|---|
+| whole texture | `C - 8 .. C + 7` |
+| red part (twice) | `C - 4 .. C + 3` |
+| collision square, the mine's own entry | `C - 2 .. C + 1` |
+
+Read in the game (`c-SEA-2`, cell lists at the searches below):
+
+- mine 700 at (9280, 9216), `C` = (674, 672): texture x 666 .. 681,
+  y 664 .. 679; red part x 670 .. 677, y 668 .. 675; collision x 672 .. 675,
+  y 670 .. 673;
+- mine 746 at (9216, -10112), `C` = (672, 68): texture x 664 .. 679,
+  y 60 .. 75; red part x 668 .. 675, y 64 .. 71; collision x 670 .. 673,
+  y 66 .. 69.
+
+**A worker's search to a gold mine.** The local search tests cells as for
+trees (SPEC-0020, "Trees in the local search"):
+
+1. the cell's static flags first;
+2. then its list of entries from the front;
+3. the first entry that closes the cell for the search ends the test, the cell is not passable;
+4. if the search's target entry is reached before any closing entry, the target is touched.
+
+A touch ends the search at once: its end is the node being expanded
+(the node whose neighbour test reached the cell). Without a touch the
+search runs until the goal is found, the heap is empty or the iteration
+limit is reached, and then ends at the closest node of SPEC-0020 (the
+smallest whole-cell squared distance to the goal cell, strictly smaller
+to replace).
+
+- With the mine as target, the target entry is in the red part. The
+  texture entry in front of it does not close, so the first red cell
+  that a neighbour test reaches gives the touch. `c-SEA-2` peasant 10268's
+  search at 112.191551, from (659.95, 75.49) to the mine's point
+  (672, 68): touched in cell (668, 71), the red part's upper left cell,
+  after 31 iterations.
+- A search without a target entry (a worker given a new walk after it
+  was pushed from its place at the mine, SPEC-0029) sees the red part
+  as closing cells, like any building, and cannot touch. `c-SEA-2` peon
+  11119's search at 115.944489 from (672.5, 665.5) to (674, 672): no
+  touch; the 700-iteration limit was reached (701 removals) and the
+  path ended at the closest node (679, 672), squared distance 25 (node
+  (675, 667), whose 2 x 2 is free, has 26).
+
+Other buildings read have the same four entries (the table above); a
+unit has one entry, its footprint (SPEC-0021). Whether the target entry
+is the same red entry for town halls (deliveries) was not read.
+
 ### Death of a destructable
 
 When a destructable dies its texture stops blocking at once, and its
@@ -135,7 +191,10 @@ model in which the red cells of the buildings were written into the
 (a worker going to a mine or town hall, SPEC-0029; attacks on
 buildings were not tested): for its
 searches the building's cells are not obstacles, and the local search
-ends when it touches them.
+ends when it touches them. This holds only while the search has the
+building as its target entry. A worker's walk made without that
+target (after a push at a mine) sees the red part as closed and cannot
+touch ("A worker's search to a gold mine" above).
 
 ## Edge cases
 

@@ -135,6 +135,9 @@ pub struct ObjectTable {
     /// The search record a worker pushed off its mine holds to its wait
     /// there (`harvest::pushed_off_walks`).
     pub pushed_held: std::collections::BTreeMap<u32, u32>,
+    /// The first member and the kept object of a captain's group order to
+    /// more members, by player (`ai_captain_arrived`).
+    pub captain_group_late: std::collections::BTreeMap<i32, (u32, u32)>,
     pub captain_members: std::collections::BTreeMap<i32, Vec<u32>>,
     pub captain_range: std::collections::BTreeMap<i32, u32>,
     /// The two records made after the second initial wisp enters an
@@ -329,6 +332,7 @@ impl ObjectTable {
             captain_in_range: Default::default(),
             captain_counted: Default::default(),
             captain_members: Default::default(),
+            captain_group_late: Default::default(),
             pushed_held: Default::default(),
             captain_range: Default::default(),
             late_entangled_records: Vec::new(),
@@ -2789,7 +2793,18 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                     .chain([target])
                     .collect();
                 e.captain_walk = walk.iter().rev().copied().collect();
-                e.captain_late = kept;
+                e.captain_late = if n > 1 { None } else { kept };
+            }
+            // The kept object of a group of more goes with the arrival of a
+            // member after the first (c-SEA-2: the Blood Mage's 32113 with
+            // the footman's arrival at 121.161621, freed at 121.221588; not
+            // with the mage's at 120.651).
+            // PROVISIONAL: read on this one group.
+            if n > 1
+                && let Some(kept) = kept
+                && let Some(owner) = state.unit(Some(h)).map(|u| u.owner)
+            {
+                state.table.captain_group_late.insert(owner, (h, kept));
             }
             let (old, old_walk) = entries(state, h)
                 .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
@@ -8924,6 +8939,17 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
             )
         })
         .unwrap_or_default();
+    let owner = state.unit(Some(h)).map(|u| u.owner);
+    let group = owner.and_then(|o| state.table.captain_group_late.get(&o).copied());
+    let first = group.is_none_or(|(f, _)| f == h);
+    let late = match (late, group) {
+        (Some(l), _) => Some(l),
+        (None, Some((f, kept))) if f != h => {
+            owner.and_then(|o| state.table.captain_group_late.remove(&o));
+            Some(kept)
+        }
+        _ => None,
+    };
     // A computer tail's last, first in the list, stays to its next order
     // (c-SEA-2: ghoul 11533's 12499, freed by the HarvestWood of 2.1).
     if own.len() > 7
@@ -8932,14 +8958,18 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
         e.guard_kept = Some(own[0]);
     }
     let own = if own.len() > 7 { &own[1..] } else { &own[..] };
-    // A Human unit takes one: freed after its own, before the kept one
-    // (c-SEA-2: the footman at 105.954979, 30016; frees 29571, 29570 ..
-    // 29567, 29565, 30016, 29580; the ghouls and the Blademaster take seven).
-    // PROVISIONAL: read on this one; the race as what decides is a guess.
-    let human = state
-        .unit(Some(h))
-        .and_then(|u| state.data.units.get(&u.type_id))
-        .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
+    // A Human first member of its group takes one: freed after its own,
+    // before the kept one (c-SEA-2: the footman alone at 105.954979, 30016;
+    // frees 29571, 29570 .. 29567, 29565, 30016, 29580; the Blood Mage at
+    // 120.651; the ghouls, the Blademaster and the footman second of two at
+    // 121.161621 take seven).
+    // PROVISIONAL: read on these; the race and the place in the group as
+    // what decides is a guess.
+    let human = first
+        && state
+            .unit(Some(h))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
     if human {
         let new = state.table.take(tick, "AI captain: arrived");
         if let [retained, m8, m7, m6, m5, m4, m2] = *own {

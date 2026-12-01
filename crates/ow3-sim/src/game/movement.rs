@@ -860,6 +860,13 @@ pub(super) fn regroup(
         .filter(|&h| point_order_taken(state, h, name, target, stop).0)
         .collect();
     state.regrouping = false;
+    form_clusters(state, &taken, target);
+    !taken.is_empty()
+}
+
+/// The clusters of a group order to `taken` (SPEC-0025), the group counted
+/// as one order, the newest.
+pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2]) {
     let positions: Vec<[u32; 2]> = taken
         .iter()
         .map(|&h| position_of(state, h).unwrap_or([0, 0]))
@@ -922,14 +929,13 @@ pub(super) fn regroup(
     // The group counts as one order, the newest (SPEC-0025).
     let given = state.orders_given;
     state.group_orders.insert(given);
-    for &h in &taken {
+    for &h in taken {
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
             && let Some(m) = u.movement.as_mut()
         {
             m.given = given;
         }
     }
-    !taken.is_empty()
 }
 
 /// The clusters updating at `tick` (SPEC-0025).

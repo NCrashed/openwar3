@@ -3235,13 +3235,17 @@ fn pushed_off_walks(state: &mut State) {
     // Its three records come after the updates of the tick, after the walk
     // its pusher gave up (c-SEA-2: 31447 .. 31449 after 11189's 31162,
     // 31161 at 115.434769).
-    let pushed_now = state
+    // The first is held to its wait at the mine (c-SEA-2: 31447 freed at
+    // 118.972824, when 11119 starts to wait).
+    let pushed_now: Vec<u32> = state
         .pushed_off
-        .values()
-        .filter(|&&until| until == tick + 100)
-        .count();
-    for _ in 0..pushed_now {
+        .iter()
+        .filter(|&(_, &until)| until == tick + 100)
+        .map(|(&o, _)| o)
+        .collect();
+    for o in pushed_now {
         let parts = state.table.take_n(tick, 3, "pushed: search");
+        state.table.pushed_held.insert(o, parts[0]);
         state.table.defer(parts[2], "pushed: search");
         state.table.defer_at(tick + 100, parts[1], "pushed: search");
     }

@@ -132,6 +132,9 @@ pub struct ObjectTable {
     pub captain_clock: u32,
     pub captain_in_range: std::collections::BTreeSet<u32>,
     pub captain_counted: std::collections::BTreeSet<u32>,
+    /// The search record a worker pushed off its mine holds to its wait
+    /// there (`harvest::pushed_off_walks`).
+    pub pushed_held: std::collections::BTreeMap<u32, u32>,
     pub captain_members: std::collections::BTreeMap<i32, Vec<u32>>,
     pub captain_range: std::collections::BTreeMap<i32, u32>,
     /// The two records made after the second initial wisp enters an
@@ -326,6 +329,7 @@ impl ObjectTable {
             captain_in_range: Default::default(),
             captain_counted: Default::default(),
             captain_members: Default::default(),
+            pushed_held: Default::default(),
             captain_range: Default::default(),
             late_entangled_records: Vec::new(),
             late_entangled_mine: None,
@@ -2743,6 +2747,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
     for (_, mut group) in groups {
         group.sort_by_key(|&(_, h)| std::cmp::Reverse(h));
         let n = group.len();
+        let ordered: Vec<u32> = group.iter().map(|&(_, h)| h).collect();
         let mut record = None;
         for (i, (at, h)) in group.into_iter().enumerate() {
             let (first, last) = (i == 0, i + 1 == n);
@@ -2842,6 +2847,19 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                     state.table.walk_key.insert(e, given);
                 }
             }
+        }
+        // The group walks in formation (SPEC-0025; c-SEA-2 119.0: the
+        // footman's search goal 2.75 cells ahead of the order point, the
+        // Blood Mage in the rank behind).
+        let captain = ordered
+            .first()
+            .and_then(|&h| state.unit(Some(h)))
+            .and_then(|u| state.ai_captains.get(&u.owner))
+            .copied();
+        if n > 1
+            && let Some(captain) = captain
+        {
+            super::movement::form_clusters(state, &ordered, captain);
         }
     }
     for e in frees {
@@ -4040,6 +4058,9 @@ pub(super) fn harvest_entered(state: &mut super::State, h: u32) {
 pub(super) fn harvest_waits(state: &mut super::State, h: u32) {
     let tick = state.table.now;
     let reference = state.table.take(tick, "gold mine: waiting worker");
+    if let Some(held) = state.table.pushed_held.remove(&h) {
+        state.table.defer(held, "pushed: search");
+    }
     if let Some(e) = entries(state, h) {
         e.harvest_inside = Some(reference);
     }

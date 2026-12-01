@@ -169,6 +169,52 @@ unit's parts, its two tasks, the tail's task actions, four tasks and
 stop order, the captain order's order and task, six of its search
 tasks and its task action, and last the trigger run and the event.
 
+### The captain's group order
+
+The units a computer player trains are sent to one of its captains
+(above). The captain orders its group again, as a whole, at whole
+seconds of world time. Read in the game (`c-SEA-2`, Human player; the
+same steps seen for the Orc and Undead players):
+
+- At every whole world second each captain of the player is handed a
+  number of that player's units in turn, its group members and others
+  (workers, buildings, the mine). For each unit:
+  1. a unit that is not a member of the captain's group is skipped;
+  2. a member already counted as ready since the group's last order is
+     skipped;
+  3. otherwise the member is counted as ready. If the captain has no
+     target unit and its ready count has reached its member count, the
+     captain gives its group order: the AI move (851988) to the
+     captain's point, to every member of the group in turn (the newest
+     first in the one case with two members).
+- So the group is ordered again when its last member not yet counted
+  becomes ready. Members standing at the captain are ordered with the
+  others (footman 11951 at 119.0, standing with no order since
+  105.955).
+
+| Second | Group (members) | Counted before | Counted now | Order |
+|---|---|---|---|---|
+| 103.0 | footman 11951 (1) | 0 | footman | footman, 21 records |
+| 119.0 | Blood Mage 2443, footman 11951 (2) | footman | Blood Mage | Blood Mage, then footman, 35 records |
+
+Records of a group order, per member:
+
+- the first member gets the arrival three (the first freed at once and its
+  entry taken again by one kept object), the order record, then its
+  order target, task, search run and order;
+- each further member gets its order target, task, search run, walk and
+  order. The first member's order record is freed at once, and its entry
+  is taken again by the last member's order.
+- The arrival three's walk pair is the captain's own group walk. It is
+  freed at the first update of that walk after the captain gives it up:
+  one update after 119.0, 0.22 s after 103.0. When the captain gives
+  it up was not read.
+
+When a newly trained unit is first handed to its captain this way was
+not read. The footman, trained at 101.763275, was not handed to its
+captain at 102.0 but at 103.0. The Blood Mage, trained at 118.763168,
+was handed at 119.0. See Open questions.
+
 ### Cancelling
 
 The order 851976 (`cancel`; from the interface key Escape: replay
@@ -270,6 +316,11 @@ point (600, -3008)).
    besides the new unit; the parts per turn of `c-RTP-1` are given.
 5. Training in a building under construction or being upgraded, and
    the food of units of other players.
+6. Which units a captain is handed at a whole second. A unit trained
+   0.237 s before the second was handed at the next second in one case
+   (Blood Mage, 119.0) and one second later in the other (footman,
+   103.0). Also when the ready counts are cleared, and the captain's
+   target-unit case.
 
 ## Sources
 

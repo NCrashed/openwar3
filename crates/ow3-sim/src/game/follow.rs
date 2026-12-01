@@ -1775,3 +1775,9 @@ pub(super) fn found_nothing_nearer(state: &State, h: u32) -> bool {
         .get(&h)
         .is_some_and(|f| f.partial && f.local.len() <= 1)
 }
+
+/// Whether unit `h`'s local path ends short of its goal (the closest node
+/// of a failed search).
+pub(super) fn partial_path(state: &State, h: u32) -> bool {
+    state.paths.get(&h).is_some_and(|f| f.partial)
+}

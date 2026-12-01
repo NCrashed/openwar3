@@ -786,6 +786,9 @@ pub struct Cluster {
     offsets: Vec<[u32; 2]>,
     /// Updates since a member arrived while others were not near.
     stall: u32,
+    /// The countdown that suspends the hold rule (SPEC-0025, "Members that
+    /// wait for their rank to pass").
+    countdown: u32,
     /// Updates of the cluster so far, and the members that have walked
     /// (SPEC-0025, "Members in each other's searches").
     updates: u32,
@@ -860,13 +863,14 @@ pub(super) fn regroup(
         .filter(|&h| point_order_taken(state, h, name, target, stop).0)
         .collect();
     state.regrouping = false;
-    form_clusters(state, &taken, target);
+    let first = next_update_after(state.ticks);
+    form_clusters(state, &taken, target, first);
     !taken.is_empty()
 }
 
-/// The clusters of a group order to `taken` (SPEC-0025), the group counted
-/// as one order, the newest.
-pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2]) {
+/// The clusters of a group order to `taken` (SPEC-0025), first updating at
+/// `first`, the group counted as one order, the newest.
+pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2], first: u64) {
     let positions: Vec<[u32; 2]> = taken
         .iter()
         .map(|&h| position_of(state, h).unwrap_or([0, 0]))
@@ -890,7 +894,6 @@ pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2]) 
             }
         }
     }
-    let first = next_update_after(state.ticks);
     let mut seen = Vec::new();
     for &c in &cluster_of {
         if seen.contains(&c) {
@@ -921,6 +924,7 @@ pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2]) 
                 angle: 0,
                 offsets: Vec::new(),
                 stall: 0,
+                countdown: 0,
                 updates: 0,
                 walked: std::collections::BTreeSet::new(),
             });
@@ -952,9 +956,9 @@ pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2]) 
 /// front rank are held, and while none is held and none has arrived all
 /// walk at the slowest member's speed ("Group speed").
 ///
-/// PROVISIONAL: the hold rule is never suspended and one arrived member
-/// is not enough to go on (the member states of the 66-update countdown
-/// are open question 2).
+/// PROVISIONAL: only a partial path suspends the hold rule, and one
+/// arrived member is not enough to go on (the other member states of the
+/// 66-update countdown are open question 2).
 fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let mut control = BTreeMap::new();
@@ -1027,7 +1031,28 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 arrived = ordered.iter().map(|&o| !o).collect();
             }
         }
-        let held = super::formation::holds(&members, &arrived, cluster.angle);
+        // The hold rule is suspended for 66 updates once a member is found
+        // with a partial path at an update with the countdown at 0 (c-SEA-2:
+        // the footman 11951's at 119.032791, the Blood Mage then walking).
+        // PROVISIONAL: the other states that exclude a member are not read.
+        let suspended = if cluster.countdown > 0 {
+            cluster.countdown -= 1;
+            true
+        } else if cluster
+            .members
+            .iter()
+            .any(|&h| follow::partial_path(state, h))
+        {
+            cluster.countdown = 66;
+            true
+        } else {
+            false
+        };
+        let held = if suspended {
+            vec![false; members.len()]
+        } else {
+            super::formation::holds(&members, &arrived, cluster.angle)
+        };
         // Members neither held nor walking yet are marked for the steps of
         // this update: local searches pass them by (SPEC-0025, "Members in
         // each other's searches").
@@ -8441,6 +8466,9 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((851_988, state.ticks));
     }
+    // A standing member takes it at this tick's update (c-SEA-2: the
+    // footman 11951 searching at 119.002808).
+    ordered_before_update(state, h);
 }
 
 /// A melee AI's accepted building plan starts its construction (`start_buildings`, or at its builder's visit in the update batch).

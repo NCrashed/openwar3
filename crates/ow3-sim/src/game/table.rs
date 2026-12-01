@@ -2837,6 +2837,12 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             if let Some(captain) = captain {
                 super::movement::captain_reordered(state, h, at, captain);
             }
+            // A member before the last walks on the group's walk: its searches
+            // take none (c-SEA-2: the Blood Mage's of 119.032791 and
+            // 119.362610).
+            if !last && let Some(e) = entries(state, h) {
+                e.group_walk = true;
+            }
             // (Keyed by the new movement's walk, the newest first.)
             let given = state
                 .unit(Some(h))
@@ -2859,7 +2865,10 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
         if n > 1
             && let Some(captain) = captain
         {
-            super::movement::form_clusters(state, &ordered, captain);
+            // Its first update is that of this tick (c-SEA-2: 119.002808, the
+            // mage held, the footman searching).
+            let first = state.ticks;
+            super::movement::form_clusters(state, &ordered, captain, first);
         }
     }
     for e in frees {

@@ -447,6 +447,19 @@ overlapped it and was moved: from its cell (350, 385) the ring 1 cells
 free, and peasant 5 went on from its centre (-1104, 80) (the log shows
 the new position in tick 1118). Other workers started waiting in ticks 871 (two),
 1075, 1105 and 1177 with nobody on their cells: nothing moved.
+`c-SEA-2` 166.762253, two peons at mine 700:
+- peon 10444 reached the mine at 166.732315, its look-ahead meeting the
+  mine's cells. It stood, already facing the mine.
+- peon 1939 reached it the same way at 166.762253, earlier in that tick
+  than 10444's update, and stepped to (9124.10, 9195.34).
+- 10444's update then started its wait at (9121.23, 9198.20) and moved
+  1939, which overlapped it. From 1939's cell (669, 671), ring 1 was
+  all taken (the mine's cells, 10444 waiting, a standing peon). The
+  first free cell of ring 2 was (669, 673), so 1939 was put at its
+  centre (9136, 9264).
+- The moved worker keeps its reach mark and its path: it stands,
+  turns to the mine, and starts to wait when turned, at 166.822128.
+- No draw and no record are made for the move.
 
 The worker's walk to the mine comes to rest when it starts to wait.
 Its path and cluster are freed at the next visit of its movement

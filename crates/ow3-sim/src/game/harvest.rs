@@ -1062,6 +1062,19 @@ fn arrive_at_mine(state: &mut State, h: u32, mine: u32, reached_at: Option<u32>)
     } else {
         0
     };
+    // It ends turned to the mine, its facing following while it waits
+    // (1939: heading 5.9614 at its wait, its facing 5.9614 when it came out
+    // at 174.436295).
+    if turns > 0
+        && let Some([x, y]) = state.unit(Some(mine)).map(|b| [b.x, b.y])
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+    {
+        let to = movement::angle(sub(x, u.x), sub(y, u.y));
+        u.facing = to;
+        if let Some(m) = u.movement.as_mut() {
+            m.heading = to;
+        }
+    }
     // Its update cycle, from the update at or after its arrival.
     let phase = state
         .unit(Some(h))

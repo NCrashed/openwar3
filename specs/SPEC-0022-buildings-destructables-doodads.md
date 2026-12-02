@@ -174,6 +174,37 @@ Other buildings read have the same four entries (the table above); a
 unit has one entry, its footprint (SPEC-0021). Whether the target entry
 is the same red entry for town halls (deliveries) was not read.
 
+### Records of a destructable
+
+Every destructable takes 7 records of the object table (SPEC-0024) when
+it is created:
+
+- one record of a kind that comes first;
+- the destructable itself;
+- two parts;
+- three pathing parts.
+
+It keeps them while it lives. This is the same for a destructable
+placed in the map's `war3map.doo` and for one created by a script, and
+the same for every type read. The doodads of `war3map.doo` that are
+not destructables (ice, rocks, wrecks) take none.
+
+- Placed ones take their records at map load, in the order of the
+  file, in one block. The block comes after the first ~670 records of
+  the load, before the records of the map script's units and of the
+  players' start.
+- Script-created ones take their records at the call.
+
+Read in the game:
+
+- `c-SEA-4` (the full (12)IceCrown): 4471 WTst trees, the only
+  destructables among its 5957 doodads. 31297 = 7 x 4471 records at
+  load. Every later record of the load is the same as in `c-SEA-2`
+  (the same map without doodads), with its creation number + 31297.
+- `c-SCA-1`: an empty `war3map.doo`. The script creates 17 LTlt at
+  world 1.0 s, records 832 .. 950: per tree the first kind, the object,
+  two parts, three pathing parts, one tree after another.
+
 ### Death of a destructable
 
 When a destructable dies its texture stops blocking at once, and its

@@ -403,9 +403,23 @@ fn others(state: &State, h: u32) -> Others {
             let class =
                 path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
             let at = super::movement::relative([u.x, u.y], min);
-            others
-                .standing
-                .extend(path::occupied_cells(to_cells(at), class));
+            let cells = path::occupied_cells(to_cells(at), class);
+            // And for the look-ahead: its cells are a unit's, not a cycle
+            // worker's (SPEC-0029; c-SEA-2: peon 12181 at the queue place
+            // blocking 11329 at 123.805168).
+            for &cell in &cells {
+                others.by_cell.entry(cell).or_default().push(o);
+            }
+            others.units.insert(
+                o,
+                Other {
+                    moving: false,
+                    squared_speed: 0,
+                    kind: move_kind(state, o),
+                    group: None,
+                },
+            );
+            others.standing.extend(cells);
         }
         // And a worker walking to its mine after its standby, as for others
         // (c-SEA-1: peon 11229 blocking 10461's look-ahead at 117.533615,

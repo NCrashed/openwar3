@@ -1279,7 +1279,39 @@ fn push_aside(state: &mut State, h: u32) {
             }
         }
     }
+    let mut moved = on.clone();
     for o in on {
+        if let Some(at) = exit_place(state, o, true)
+            && let Some(Object::Unit(u)) = state.objects.get_mut(&o)
+        {
+            [u.x, u.y] = at;
+            if let Some(m) = u.movement.as_mut() {
+                m.put(relative(at, min), clock);
+            }
+        }
+    }
+    // One put on another pushes that one aside in turn (c-SEA-2: peon 12181
+    // put at the queue place (9232, 9008) at 123.745201, peon 11329 then
+    // put at (9296, 8976)).
+    // PROVISIONAL: read on this one; one step of the chain.
+    let mut next = Vec::new();
+    for p in moved.clone() {
+        for &o in &state.units {
+            if o == h || moved.contains(&o) || next.contains(&o) {
+                continue;
+            }
+            let free = state.unit(Some(o)).is_some_and(|u| {
+                u.alive
+                    && !u.hidden
+                    && !state.data.units.get(&u.type_id).is_some_and(|t| t.building)
+            });
+            if free && overlaps(state, p, o) {
+                next.push(o);
+            }
+        }
+    }
+    for o in next {
+        moved.push(o);
         if let Some(at) = exit_place(state, o, true)
             && let Some(Object::Unit(u)) = state.objects.get_mut(&o)
         {

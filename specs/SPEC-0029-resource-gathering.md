@@ -873,6 +873,39 @@ with `Aenc` (`DataA` 5) and pays with `Aegm` (`DataA` 10). Read in
    The wisp carries nothing and goes nowhere.
 3. The tree loses no life (both trees stayed at 50).
 
+The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
+(12)IceCrown):
+
+- The AI's wood order to a wisp is a smart order (851971) on a tree.
+  The wisp's local search goes to the tree's point.
+
+  | order | wisp(s) | tree |
+  |---|---|---|
+  | 0.0, both passes | the 5 start wisps | (8512, -5696) |
+  | 14.128630 | 41816 | (8192, -5824) |
+  | 45.598156 | 33631 | (8384, -5696) |
+
+- (8512, -5696) is the nearest tree to every start wisp and to the Tree
+  of Life (8640, -6208). (8192, -5824) is the nearest to 41816's place
+  (8528, -6416). The tree of 45.598 is not the nearest to that same
+  place; it is the second nearest to the Tree of Life. The rule is open
+  (question 8).
+- 41930's order of 29.606031 searched to (8624, -5712), which is not a
+  tree's point.
+- Most of these orders are replaced by the AI before the wisp reaches
+  its tree:
+  - the start wisps go to the gold mine or build at 0.12 s;
+  - 41816 builds a Moon Well at 15.63 s;
+  - 41930 builds at 31.62 s.
+- Wisp 33631 reaches its tree; the step 1 "at once" takes two updates
+  here:
+  - it walks to its path's end (8496, -5776), 116 from the tree;
+  - at 48.026821 its look-ahead is blocked as reached; it steps to
+    (8496.05, -5786.41) and stands;
+  - at 48.086788, two updates later, it is put on the tree's point
+    (8384, -5696), facing 1.786, taking 4 records and making one draw;
+  - it then stays there up to 120 s.
+
 ### Orc: peons
 
 A peon (`opeo`) gathers with the same ability `Ahar` as the peasant
@@ -924,6 +957,8 @@ the timing of the lumber swing. Read in `c-SDE-1`.
    which nodes count 2.
 7. The gold trip speed bonus when the worker stops gathering, and its
    order against the other events of the entry tick.
+8. Night Elf wisps on trees: the tree chosen by the melee AI's wood
+   order (the nearest tree to the wisp in two cases, not in a third).
 
 ## Sources
 

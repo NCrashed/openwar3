@@ -684,6 +684,19 @@ impl ObjectTable {
         self.deferred.len()
     }
 
+    /// Frees now the 0.0001 s frees given up since `from` that are due by
+    /// tick `tick`, in their order.
+    pub fn flush_due_since(&mut self, from: usize, tick: u64) {
+        let tail = self.deferred.split_off(from.min(self.deferred.len()));
+        for (t, entry, tag) in tail {
+            if t <= tick {
+                self.free(tick, entry, tag);
+            } else {
+                self.deferred.push((t, entry, tag));
+            }
+        }
+    }
+
     /// The 0.0001 s frees given up since `from` go by a queue timer at `q`
     /// instead, after the tick's 0.0001 s frees.
     pub fn defer_to_q(&mut self, from: usize, q: u32) {

@@ -783,6 +783,26 @@ fn melee_ai_human_checksums() {
     }
 }
 
+/// `c-SEA-3`: c-SEA-2's setup played for 600 s (a game of its own: the
+/// turn lengths of a live recording differ from c-SEA-2's).
+#[test]
+#[ignore = "not matched yet"]
+fn melee_ai_long_checksums() {
+    if let Some(first) = turn_checksums("c-SEA-3", None) {
+        assert_eq!(first, None, "the first differing turn {first:?}");
+    }
+}
+
+/// `c-SEA-4`: the four computer players on (12)IceCrown with its trees and
+/// creep camps, 600 s: every turn checksum.
+#[test]
+#[ignore = "not matched yet"]
+fn melee_ai_creeps_checksums() {
+    if let Some(first) = turn_checksums("c-SEA-4", None) {
+        assert_eq!(first, None, "the first differing turn {first:?}");
+    }
+}
+
 /// The supplied race scripts resume at the 0.100 world-clock boundary and
 /// start their player-bound worker-assignment threads in player order.
 #[test]

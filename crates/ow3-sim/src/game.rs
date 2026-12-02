@@ -2492,7 +2492,16 @@ impl<'a> Game<'a> {
             self.state.borrow_mut().move_clock = add(clock, crate::timers::TICK);
         }
         self.ai.borrow_mut().first_skills(&self.state);
+        let from = self.state.borrow().table.deferred_count();
         training::fire_engine_timers(&mut self.vm, &self.state);
+        // Their 0.0001 s frees run at the same queue time, still before the
+        // checksum (c-SEA-3: Troll Burrow 1936 finished at 69.197777, its
+        // frees in checkpoint 692 of 69.200180).
+        {
+            let mut s = self.state.borrow_mut();
+            let tick = s.table.now;
+            s.table.flush_due_since(from, tick);
+        }
         self.state.borrow_mut().move_clock = clock;
         let mut s = self.state.borrow_mut();
         s.ticks -= 1;

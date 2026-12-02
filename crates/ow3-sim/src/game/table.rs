@@ -248,6 +248,8 @@ pub struct ObjectTable {
     /// Human AI buildings' dispel records, freed in the 0.0001 s run of the
     /// first tick whose world time reaches the mark.
     pub dispel_marks: Vec<(u32, Vec<u32>)>,
+    /// Objects freed at the start of a tick (`ai_captain_arrived`).
+    pub late_frees: Vec<(u64, u32)>,
     /// The hit buffs of Shockwaves: caster, unit, object.
     pub shock_buffs: Vec<(u32, u32, u32)>,
     /// Objects freed by a timer of the world clock (`free_at_clock`).
@@ -383,6 +385,7 @@ impl ObjectTable {
             timed: Vec::new(),
             timed_q: Vec::new(),
             dispel_marks: Vec::new(),
+            late_frees: Vec::new(),
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
             ends_late: Vec::new(),
@@ -8999,10 +9002,11 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
     for e in walk {
         state.table.defer_at(tick + 6, e, "AI captain: walk");
     }
+    // Its late record goes at the start of its tick, before the walks freed
+    // at the visits there (c-SEA-2: 33174 before 33334, 33333 at
+    // 127.972878).
     if let Some(e) = late {
-        state
-            .table
-            .defer_at(tick + 12, e, "AI captain: late record");
+        state.table.late_frees.push((tick + 12, e));
     }
 }
 

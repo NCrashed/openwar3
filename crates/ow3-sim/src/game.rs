@@ -2544,6 +2544,13 @@ impl<'a> Game<'a> {
                     state.table.defer(e, "building: dispel");
                 }
             }
+            let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.late_frees)
+                .into_iter()
+                .partition(|&(at, _)| at <= tick);
+            state.table.late_frees = later;
+            for (_, e) in due {
+                state.table.free(tick, e, "AI captain: late record");
+            }
         }
         // The hours before and after the clock's step, for its events.
         let clock_step;

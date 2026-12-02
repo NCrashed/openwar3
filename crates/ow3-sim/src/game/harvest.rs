@@ -1032,11 +1032,36 @@ fn arrive_at_mine(state: &mut State, h: u32, mine: u32, reached_at: Option<u32>)
         set(state, h, Some(g));
         return;
     }
-    // Pushed aside in this tick, it stands by (`standby`).
-    if state.pushed.get(&h) == Some(&tick) {
+    // Pushed aside in this tick out of the mine's reach, it stands by
+    // (`standby`); one put where it still reaches the mine waits there
+    // (c-SEA-2: peon 1939 put at (9136, 9264) at 166.762253, waiting from
+    // 166.822128). PROVISIONAL: the reach as what decides is a guess.
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let here = state.unit(Some(h)).map(|u| relative([u.x, u.y], min));
+    let still = here.is_some_and(|p| reached(state, h, p, mine));
+    if state.pushed.get(&h) == Some(&tick) && !still {
         state.mine_standby.push((h, 0, tick + UPDATE, 0, 0));
         return;
     }
+    // That one first turns to the mine, 0.6 an update, to within 0.2
+    // (1939: 0.69 off, one turn).
+    let turns = if state.pushed.get(&h) == Some(&tick) {
+        let centre = state.unit(Some(mine)).map(|b| [b.x, b.y]);
+        state
+            .unit(Some(h))
+            .and_then(|u| Some((u, u.movement?, centre?)))
+            .map_or(0, |(u, m, [x, y])| {
+                let to = movement::angle(sub(x, u.x), sub(y, u.y));
+                let off = f32::from_bits(super::facing::angle_difference(to, m.heading)).abs();
+                if off > 0.2 {
+                    ((off - 0.2) / 0.6).ceil() as u64
+                } else {
+                    0
+                }
+            })
+    } else {
+        0
+    };
     // Its update cycle, from the update at or after its arrival.
     let phase = state
         .unit(Some(h))
@@ -1061,9 +1086,10 @@ fn arrive_at_mine(state: &mut State, h: u32, mine: u32, reached_at: Option<u32>)
     // #15).
     if !entry.waiting.contains(&h) {
         entry.waiting.push(h);
-        entry
-            .starting
-            .push((h, if phase > tick { phase } else { tick + UPDATE }));
+        entry.starting.push((
+            h,
+            if phase > tick { phase } else { tick + UPDATE } + turns * UPDATE,
+        ));
         if !free {
             state.objects_change_in(tick + UPDATE);
         }
@@ -1219,7 +1245,15 @@ fn overlaps(state: &State, a: u32, b: u32) -> bool {
             .map_or(0.0, |d| f32::from_bits(d.collision))
     };
     let reach = size(u.type_id) + size(v.type_id);
-    squared([u.x, u.y], [v.x, v.y]) < reach * reach
+    // Each at the position of its last move (c-SEA-2: peon 1939 at
+    // 166.283249 not pushed, 34 from the waiter from its move to
+    // (9087.55, 9129.62), 30 from where it would be now).
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let at = |u: &super::Unit| {
+        u.movement
+            .map_or([u.x, u.y], |m| super::movement::absolute(m.origin, min))
+    };
+    squared(at(u), at(v)) < reach * reach
 }
 
 /// A worker that starts to wait at a busy mine holds its cells for every

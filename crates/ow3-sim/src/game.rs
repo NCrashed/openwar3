@@ -1104,6 +1104,8 @@ pub struct State {
     creep_groups: Vec<Vec<u32>>,
     /// Destructables in the order they were placed or created.
     destructables: Vec<u32>,
+    /// The destructables of the map file (`war3map.doo`), in its order.
+    pub(super) map_destructables: Vec<u32>,
     /// Items on the ground in the order they were created.
     items: Vec<u32>,
     /// Event registrations in the order they were made.
@@ -1516,6 +1518,7 @@ impl State {
             units: Vec::new(),
             creep_groups: Vec::new(),
             destructables: Vec::new(),
+            map_destructables: Vec::new(),
             items: Vec::new(),
             events: Vec::new(),
             regions: Vec::new(),
@@ -2294,6 +2297,7 @@ impl<'a> Game<'a> {
             let handle = state.create(Object::Destructable(destructable));
             state.destructables.push(handle);
             obstacles::refresh_destructable(&mut state, handle);
+            state.map_destructables.push(handle);
         }
         let ai = AiEngine::from_map(map)?;
         Game::with_state(program, &map.script_refs(), state, ai)

@@ -75,6 +75,8 @@ pub struct ObjectTable {
     pub walk_pending: std::collections::BTreeMap<u32, (Vec<u32>, Option<u64>)>,
     /// The pathing parts of each destructable, freed when it dies.
     pub destructable_paths: std::collections::BTreeMap<u32, Vec<u32>>,
+    /// The map file's destructables have taken their objects.
+    pub map_destructables_done: bool,
     /// A gold mine had a worker inside (its object taken).
     pub mine_used: std::collections::BTreeSet<u32>,
     /// The idle workers of the computer whose new worker's harvest order is
@@ -346,6 +348,7 @@ impl ObjectTable {
             ai_paid_records_mine: None,
             recycled_guards: Vec::new(),
             destructable_paths: std::collections::BTreeMap::new(),
+            map_destructables_done: false,
             early: Vec::new(),
             cast_at_once: false,
             at_fade: false,
@@ -1796,12 +1799,32 @@ pub(super) fn blighted_mine_made(state: &mut super::State, h: u32) {
     }
 }
 
+/// The destructables of the map file take their objects once, in the
+/// file's order, before the first unit of the map is made: 7 each, as a
+/// script's (`destructable_made`), all kept (SPEC-0022, "Records of a
+/// destructable"; c-SEA-4: the 4471 trees of (12)IceCrown).
+/// PROVISIONAL: the order of the 7 in the block is taken as a script's.
+fn map_destructables_made(state: &mut super::State) {
+    if std::mem::replace(&mut state.table.map_destructables_done, true) {
+        return;
+    }
+    let tick = state.table.now;
+    for h in state.map_destructables.clone() {
+        let parts = state.table.take_n(tick, 7, "map destructable");
+        state
+            .table
+            .destructable_paths
+            .insert(h, parts[4..].to_vec());
+    }
+}
+
 /// Unit `h` was made by `CreateUnit`: it takes its objects.
 ///
 /// The first creep of a group (SPEC-0030, "Joining") holds the objects of
 /// the group.
 pub(super) fn unit_made(state: &mut super::State, h: u32) {
     use super::Object;
+    map_destructables_made(state);
     let Some(u) = state.unit(Some(h)) else {
         return;
     };

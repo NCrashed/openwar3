@@ -1500,6 +1500,14 @@ fn decide(
         follow.local.clear();
         return Steer::Arrived;
     }
+    // A walk to a gold mine whose look-ahead meets the mine's own cells has
+    // reached it: it stands, keeps its path and turns to the mine, arriving
+    // when turned (c-SEA-2: peon 1939 at 144.563416, waiting from
+    // 144.653229). PROVISIONAL: read on this one.
+    if follow.final_goal && mine_entry_met(walker, &failing, &shared.buildings) {
+        follow.touching = true;
+        return Steer::Stand(walker.order);
+    }
     // Moving units in the way: wait for them, or make the slower ones of
     // the same class wait.
     let mut examined = BTreeSet::new();
@@ -1794,4 +1802,24 @@ pub(super) fn found_nothing_nearer(state: &State, h: u32) -> bool {
 /// of a failed search).
 pub(super) fn partial_path(state: &State, h: u32) -> bool {
     state.paths.get(&h).is_some_and(|f| f.partial)
+}
+
+/// Whether `walker`, walking to a gold mine, meets in `failing` a cell of
+/// the mine's own footprint: the 8 x 8 cells around its order point (cells
+/// x 670 .. 677, y 668 .. 675 for mine 700 at (674, 672); SPEC-0022).
+fn mine_entry_met(
+    walker: &Walker,
+    failing: &[(i32, i32)],
+    buildings: &BTreeMap<(i32, i32), u32>,
+) -> bool {
+    if !walker.mine {
+        return false;
+    }
+    let cx = real(walker.order[0]) as i32 / 32;
+    let cy = real(walker.order[1]) as i32 / 32;
+    failing.iter().any(|&(x, y)| {
+        buildings.contains_key(&(x, y))
+            && (cx - 4..cx + 4).contains(&x)
+            && (cy - 4..cy + 4).contains(&y)
+    })
 }

@@ -1476,6 +1476,10 @@ pub(super) fn mines_left_before(vm: &mut Vm, state: &Rc<RefCell<State>>, before:
             .collect()
     };
     for (mine, worker, left_at) in due {
+        // The critters' moves due before it come first (c-SEA-2: nsea 9485's
+        // wander at queue 173.187119 before peasant 10566's exit at
+        // 173.188126).
+        super::widgets::critters_before(&mut state.borrow_mut(), Some(left_at));
         let waited = state.borrow().mines.get(&mine).is_some_and(|m| {
             m.waiting
                 .iter()

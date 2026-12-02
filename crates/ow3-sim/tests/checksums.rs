@@ -340,8 +340,19 @@ const UNSPECIFIED: &[(&str, &str)] = &[
     ),
     (
         "c-SEA-2.w3g",
-        "c-SEA-1 with a fourth computer player, Human: not matched yet (tests/objects.rs, \
-         melee_ai_human_checksums)",
+        "c-SEA-1 with a fourth computer player, Human: every turn checksum to its end \
+         matches with the object table started as the game has it (tests/objects.rs, \
+         melee_ai_human_checksums); this test runs without it",
+    ),
+    (
+        "c-SEA-3.w3g",
+        "c-SEA-2's setup played for 600 seconds: not matched yet (tests/objects.rs, \
+         melee_ai_long_checksums)",
+    ),
+    (
+        "c-SEA-4.w3g",
+        "the four computer players on IceCrown with its trees and creeps for 600 seconds: \
+         not matched yet (tests/objects.rs, melee_ai_creeps_checksums)",
     ),
     (
         "c-SBH-1.w3g",

@@ -3058,7 +3058,8 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
                 continue;
             };
             let d = squared(here, p);
-            if d <= 800.0 * 800.0 && best.is_none_or(|(b, _)| d < b) {
+            // (Ties go to the lower handle: the objects' map has no order.)
+            if d <= 800.0 * 800.0 && best.is_none_or(|(b, bt)| d < b || (d == b && t < bt)) {
                 best = Some((d, t));
             }
         }

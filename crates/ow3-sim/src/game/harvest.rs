@@ -2081,10 +2081,11 @@ pub(super) fn at_update(state: &mut State, h: u32) -> bool {
         deliver(state, h);
         return true;
     }
-    if !state
-        .mines
-        .values()
-        .any(|m| m.starting.contains(&(h, tick)))
+    if !state.update_now
+        || !state
+            .mines
+            .values()
+            .any(|m| m.starting.contains(&(h, tick)))
     {
         return false;
     }
@@ -2164,7 +2165,16 @@ pub(super) fn at_update(state: &mut State, h: u32) -> bool {
 fn start_waiting(state: &mut State) {
     let tick = state.ticks;
     let mut due = Vec::new();
+    // At an update: one due in a tick the update cycle passes over (its
+    // update a tick later, SPEC-0018) starts at that update (c-SEA-2:
+    // peasant 2395 arrived at 131.690186, its wait at 131.725113).
+    let now = state.update_now;
     for mine in state.mines.values_mut() {
+        for s in &mut mine.starting {
+            if s.1 == tick && !now {
+                s.1 = tick + 1;
+            }
+        }
         mine.starting.retain(|&(w, t)| {
             if t == tick {
                 due.push(w);

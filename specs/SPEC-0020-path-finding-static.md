@@ -382,6 +382,25 @@ the high-level search from its position to the order point. Then:
    no unpassable cell at all, the target is the last point of the path
    (the unit walks straight to it).
 3. **Each update**, before moving:
+   - **The position tested.** The two checks below (end of a segment
+     and arrival at the target) test the unit's next position. This is
+     its position plus the velocity it holds at the start of the update
+     (the velocity set at its previous update), times the update
+     interval 0.03 s. It is the point where this update's step would
+     take it if its velocity did not change. A unit standing at the
+     start of the update (velocity 0) tests its own position.
+     - Read in the game, `c-SEA-2`: every arrival check with the unit
+       within 0.8 cells of its target, 0 .. 62 s and two later cases.
+       Of 2296 checks, 2192 had a nonzero velocity and matched this
+       rule; 5 differed by a small rounding.
+     - In all 2296 the result was "last point reached" exactly when this
+       distance was at most 0.49 and the target was the last point of
+       the local path.
+     - In 217 of those 230 arrivals the unit's own position at the start
+       of the update was still farther than 0.49. For example, peon 1939
+       at 176.990982 was 0.50 away, its next position 0.32 away.
+     - In 325 checks the target was an earlier point of the path; the
+       target then moved on to a later point, tested the same way.
    - **End of a segment at a waypoint** (checked first): when the local
      path ends at a waypoint of the unit's high-level list (not at the
      order point), the segment is done as soon as the unit's position

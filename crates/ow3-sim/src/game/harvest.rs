@@ -3256,6 +3256,15 @@ fn pushed_off_walks(state: &mut State) {
         .map(|(&o, _)| o)
         .collect();
     for o in due {
+        // A new movement, first among the units of the update (c-SEA-2:
+        // peon 10594's of 121.541412 before 11051's return of 121.436470
+        // at 121.701324).
+        let given = movement::next_given(state, o);
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&o)
+            && let Some(m) = u.movement.as_mut()
+        {
+            m.given = given;
+        }
         super::table::walk_made(state, o);
         if let Some(mut g) = get(state, o) {
             g.pushed_walk = true;

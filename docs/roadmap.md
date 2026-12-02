@@ -4,7 +4,7 @@ The short version is in the [README](../README.md#roadmap). This page lists
 every area of the engine, how far it is, and, just as important, where we do
 not yet know how much work is left.
 
-State as of November 2026.
+State as of December 2026.
 
 Legend:
 
@@ -44,8 +44,8 @@ turn by turn, including the turn checksum (SPEC-0024).
 | Basic orders, order queue (Shift) | done | known | SPEC-0019, 0031. |
 | Attacks, damage, armor, missiles | done | known | SPEC-0015, 0016. |
 | Target choice, calls for help, creep camps | done | known | SPEC-0019, 0030, 0048. |
-| Resource gathering | partial | unknown | Human gold and lumber match the game down to their internal objects (c-RXI-1, c-RYP-1). Orc peons, Undead acolytes on a haunted mine and Night Elf wisps on an entangled mine match on gold in the whole melee AI game c-SEA-1 (SPEC-0029: the gold-trip pace, waiting, standing by and being placed again at a delivery). Lumber of the other races is less covered. |
-| Building and training | partial | unknown | Human placement, construction start and training queue. The melee AI's buildings of three races (Crypt, Altar of Darkness, Altar of Storms, Orc Burrow, Altar of Elders, Moon Well, Ancient of War), its trained workers and its first heroes (Blademaster, Priestess of the Moon) match in c-SEA-1. The Undead blight is approximated by the area round its makers; Night Elf uprooting, repair, cancel, upgrades and research not started. |
+| Resource gathering | partial | unknown | Human gold and lumber match the game down to their internal objects (c-RXI-1, c-RYP-1). Orc peons, Undead acolytes on a haunted mine and Night Elf wisps on an entangled mine match on gold in the whole melee AI games c-SEA-1 and c-SEA-2 (SPEC-0029: the gold-trip pace, waiting, standing by and being placed again at a delivery). Lumber of the other races is less covered. |
+| Building and training | partial | unknown | Human placement, construction start and training queue. The melee AI's buildings of four races (Crypt, Altar of Darkness, Altar of Storms, Orc Burrow, Altar of Elders, Moon Well, Ancient of War, the Human ones of c-SEA-2), its trained workers and its first heroes (Blademaster, Priestess of the Moon, Blood Mage) match in c-SEA-1 and c-SEA-2. The Undead blight is approximated by the area round its makers; Night Elf uprooting, repair, cancel, upgrades and research not started. |
 | Fog of war | partial | known | What a unit reveals (SPEC-0032). Invisibility and detection not started. |
 | Regions and their events | done | known | SPEC-0049. |
 | Heroes: experience, levels, attributes, skills | done | known | SPEC-0033 to 0035. |
@@ -55,7 +55,7 @@ turn by turn, including the turn checksum (SPEC-0024).
 | Items: drops, use, shops, inventories | partial | unknown | Random item choice only (SPEC-0042). |
 | Flying, naval and amphibious movement | not started | unknown | |
 | Upkeep, food, victory and defeat (melee rules) | partial | unknown | Food is counted; upkeep and the melee end-of-game rules are not. |
-| Computer opponents (AI scripts) | partial | unknown | The standard melee AI scripts run, each computer player in a script VM of its own, with the natives they use in the opening (SPEC-0001). In c-SEA-1 (Orc, Undead, Night Elf, 180 s) every one of the 1794 turn checksums matches, with the AI's first heroes, their skill choice (`SetHeroLevels`) and its captain. No Human computer player has been checked yet; attacks, expansions and later build orders not reached yet; some build sites and timings are measured, not specified ([docs/fits.md](fits.md)). |
+| Computer opponents (AI scripts) | partial | unknown | The standard melee AI scripts run, each computer player in a script VM of its own, with the natives they use in the opening (SPEC-0001). In c-SEA-1 (Orc, Undead, Night Elf, 180 s) every one of the 1794 turn checksums matches, with the AI's first heroes, their skill choice (`SetHeroLevels`) and its captain; in c-SEA-2 (the four races, 180 s) all 1800, with the Human AI and the captains' group orders. Attacks, expansions and later build orders not reached yet; some build sites and timings are measured, not specified ([docs/fits.md](fits.md)). |
 
 ### Matching the game exactly
 
@@ -130,6 +130,13 @@ the game's order.
   their skill and the melee scroll, the units sent to the AI's captain,
   the order of the update batch, and the critters' wanders. The fits
   still standing in for rules are listed in [fits.md](fits.md).
+- The melee AI game c-SEA-2 (c-SEA-1 with a fourth computer player,
+  Human, 180 s): all 1800 turn checksums match the game. On the way: the
+  Human workers and buildings, the Blood Mage, the captains' range checks
+  and their group orders walked in formation, the pushes of workers
+  starting to wait at a mine, which cells gathering workers meet, and the
+  order of the queue events in a tick. Many of these rules are read on
+  one case each; they are listed in [fits.md](fits.md).
 
 **Scope unknown.** Each mechanic brings its own internal objects. We learn
 them one replay at a time, and only after a mechanic already moves right.
@@ -173,13 +180,13 @@ uncertainty down:
 2. **Unit abilities.** About 800 ability entries; the number of distinct
    mechanics behind them is not counted.
 3. **The other three races.** Their workers on gold, their first
-   buildings and heroes are matched in c-SEA-1; their lumber, building
-   rules (Undead blight, Night Elf uprooting) and the rest of their
-   economy are not sized yet.
+   buildings and heroes are matched in c-SEA-1 and c-SEA-2; their
+   lumber, building rules (Undead blight, Night Elf uprooting) and the
+   rest of their economy are not sized yet.
 4. **Computer opponents.** The first 180 s of the melee AI match in
-   c-SEA-1 for Orc, Undead and Night Elf. The Human AI, and what the
-   scripts do later (attacks, expansions, more heroes and items) and the
-   natives that needs, are not specified yet.
+   c-SEA-1 and c-SEA-2 for all four races. What the scripts do later
+   (attacks, expansions, more heroes and items) and the natives that
+   needs are not specified yet.
 5. **Network protocol** for games with the original client.
 6. **Interface parity** with the game (menus, tooltips, every command card
    state).

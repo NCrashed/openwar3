@@ -21,7 +21,7 @@ grep -rn "PROVISIONAL" crates/ow3-sim/src
 grep -rn "hub #" crates/ow3-sim/src
 ```
 
-State as of November 2026: 388 `PROVISIONAL` comments and about 300
+State as of December 2026: 425 `PROVISIONAL` comments and about 300
 `hub #` references in `ow3-sim`, most of them in the mechanics of the
 test maps, which match their replays.
 
@@ -79,3 +79,38 @@ game match; these fits hold that match up.
 | The end of the walk after a standby: arrived when the update's turn of 0.6 brings the worker within 0.2 of the mine | `follow::decide` (`Shared::standby`) | The arrival test of a walk that does not touch its target. |
 | A unit with a walk started does not count for a re-placement, its path found standing in for "started" | `widgets::placed_again` | Whether a gathering worker without a walk counts; whether the re-placement at a mine exit gives the same. |
 | The re-placement is made at a gold delivery only | `harvest::deliver` | SPEC-0029 says a mine exit too; no exit of c-SEA-1 needed it. |
+
+## The melee AI game c-SEA-2
+
+`c-SEA-2` is `c-SEA-1` with a fourth computer player, Human (180 s). All
+1800 turns match. The fits below came with its last 600 turns (from turn
+1189 on); each was read on one case or one group. The earlier ones of
+this game are marked `PROVISIONAL` in the code.
+
+### The captain and its group
+
+| Fit | Where | Question |
+| --- | --- | --- |
+| The captain's range is 800 plus 25 per member | `table::ai_captain_checks` | What sets a captain's range (read on the Human captain's 825 and 850 only). |
+| Only the last member of a group order takes a walk of its own | `table::ai_captain_reorders` | Read on one group of two (the Blood Mage and footman 11951 at 119.0). |
+| The captain's group pair is freed 41 ticks after the order for a Human group of one, 5 for a larger group | `table::ai_captain_reorders` | When the captain gives up its group walk. |
+| A Human first member takes one record at its arrival at the captain, the others seven; the group's kept object goes with the arrival of a member after the first | `table::ai_captain_arrived` | What decides one or seven (the race, the place in the group, or other). |
+| The late record of an arrival is freed at the start of its tick | `table::ai_captain_arrived`, `game.rs` | Which event frees it. |
+| Only a member's partial local path suspends the hold rule of a cluster | `movement::update_clusters` | The other member states that start the 66-update countdown (SPEC-0025, open question 2). |
+
+### Workers at the mine
+
+| Fit | Where | Question |
+| --- | --- | --- |
+| A worker put on another by a push pushes that one aside in turn, one step deep | `harvest::push_aside` | How deep the chain goes, and whether a second pushed unit sees the first one's new cells. |
+| A worker pushed off its mine is seen, while it stands out its 0.5 s, by the look-aheads of cycle workers | `follow::others` | Read on 12181 blocking 11329 at 123.805168. |
+| A pushed worker's walk back to its mine is a new movement, first among the units of an update | `harvest::pushed_off_walks` | Read on peon 10594 at 121.541412. |
+| A walk to a gold mine whose look-ahead meets one of the 8 x 8 cells around the mine's point has reached the mine | `follow::mine_entry_met` | The footprint and the cell kinds the game tests (SPEC-0022). |
+| A worker pushed in the tick it reached its mine stands by only if the push takes it out of the mine's reach; else it turns to the mine and waits, its facing set to the mine | `harvest::arrive_at_mine` | Whether the reach is what decides (11229 in c-SEA-1 stood by, 1939 at 166.762253 did not). |
+
+### Order of events in a tick
+
+| Fit | Where | Question |
+| --- | --- | --- |
+| A wait start due in a tick without an update waits for the update | `harvest::at_update`, `harvest::start_waiting` | Read on peasant 2395 at 131.725113. |
+| The critters' moves due before a worker's exit from its mine run first | `harvest::mines_left_before` | Read on nsea 9485 before peasant 10566 at 173.183899. |

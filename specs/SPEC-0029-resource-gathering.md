@@ -972,6 +972,59 @@ with `Aenc` (`DataA` 5) and pays with `Aegm` (`DataA` 10). Read in
    The wisp carries nothing and goes nowhere.
 3. The tree loses no life (both trees stayed at 50).
 
+**Undead: ghouls on trees.** Read in `c-SEA-4` for ghoul 42830
+(player 2, Necropolis 42703 at (8768, 4800)), 4.1 .. 60 s. The ghoul
+gathers wood with Ahrl, walking to the tree and back with its load, like
+a peasant. It does not enter the tree.
+- The order: the AI's wood order of 4.099941 names tree entry 20899 at
+  (9536, 4480) (smart, 851971; 20 records, see the turn tables).
+  - At 2.1 the same ghoul was given tree 20920 at (9536, 4608).
+  - Why the tree differs at 4.1 was not read: 20899 is the second of
+    the Undead list of 2.1.
+- Arrival:
+  - The ghoul stops at (9393.66, 4460.18) at 4.829888, 143.7 from the
+    tree's point, and turns to the tree.
+  - Its 4 records then: 45141 (freed at 4.859986, the next tick but one),
+    45142 and 45143 (freed in the deferred run of that tick), and 45144
+    (freed at once).
+  - It also searches a short walk: 45145, 45146 (cluster and path), freed
+    at its next movement update (4.889884).
+  - The same 6 records at every arrival: 21.957315 (47944 .. 47949),
+    39.056751 (50594 .. 50599), 45.388271 and 56.097385.
+- Work: it stands at the tree with no records and no search. A full
+  load takes 13.01 s from the arrival to the return order:
+  4.829888 -> 17.838007 and 21.957315 -> 34.968998.
+  - The lumber per trip, the hits and the tree's life were not read
+    (the probe read no player state).
+- Return: return order (852017) to the Necropolis, at 17.838007 and
+  34.968998, 16 records:
+  - 1 freed at once;
+  - 5 freed in the deferred run of the tick;
+  - 8 kept until the delivery;
+  - 2 (the walk) freed at the next movement update.
+  The walk back takes about 2.02 s.
+- Delivery: at 19.857668 and 36.987888 the ghoul gets its harvest order
+  (852018) back to the tree, with the tree's point (9536, 4480), 17
+  records:
+  - 1 freed at once;
+  - 5 freed in the deferred run;
+  - 8 kept until the next return order;
+  - 1 freed at the arrival;
+  - 2 (the walk) freed at the next movement update.
+  The walk to the tree takes about 2.10 s.
+- Another tree:
+  - At 45.318310, 6.26 s into the third stay, the ghoul is given a
+    harvest order on tree 20948 at (9472, 4352), from the same place.
+    It takes 17 records, as at a delivery, and has its arrival at
+    45.388271.
+  - It returns at 52.064602, 6.68 s later. The two stays add up to
+    12.94 s, about one load.
+  - So the first tree most likely ran out of wood after 2.5 loads; the
+    tree's life was not read. The next tree is the nearest one to the
+    ghoul, (9472, 4352) at 140.8 from it; that is a guess from one case.
+- Records of every stage, with creation numbers and free times, are in
+  `game-data/1.27b/replays/c-SEA-4.ghoul42830-wood.tsv`.
+
 **The melee AI's worker counts.** Each peon pass of the melee AI starts
 with ClearHarvestAI and then calls HarvestGold(town, n) and
 HarvestWood(town, n) in its script's order. The AI remembers for each

@@ -552,10 +552,23 @@ most 10 tries).
 - So the 3 records come with the moved worker's own wait start: in the
   same update when it moves itself, and one update later when it is
   pushed by another worker's wait start.
+- What schedules a wait start: a worker that stops at a busy mine
+  turns to face the mine, and its wait start comes in the update where
+  its own movement reports that this turn is done. The workers' movements
+  are handled one after the other in a tick, and a wait start is made
+  at once, so an earlier worker's wait start can push a later one.
+  A pushed worker gets a new place and a new heading to the mine, so it
+  does not report done in that tick. It turns again, and its wait start
+  comes when that turn is done.
+  - `c-SEA-4` 40.975697: 43549 and 43481 stop by a block, speed 0, each
+    turning to the mine.
+  - 41.005680: 43549 reports done first, starts to wait and pushes
+    43481. 43481's heading to the mine is now 0.09 rad from its new
+    place, and it does not report done.
+  - 41.035664: 43481 reports done, starts to wait, fails and retries.
 - Not read:
   - what the test checks (in the cases read it passes for a worker that
     stood where its walk ended, and fails for a moved one);
-  - why 43481's wait start comes one tick after 43549's;
   - when the third record is freed (what ends the retry).
 
 A worker that goes into the mine in the same tick is not pushed. It is

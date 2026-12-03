@@ -434,42 +434,90 @@ every look-ahead cell test near mine 700:
 **A worker that starts waiting pushes others aside.** A worker that
 reaches an occupied mine stands, and at its next update it starts to
 wait (its cells now block as those of a standing unit). At that moment
-every unit whose footprint overlaps the waiting worker's footprint is
+every unit too close to the waiting worker (see the test below) is
 moved to the nearest free place, found by the search of "Where a worker
 comes out" (rings around the moved unit's own cell, the centre of the
 first free cell). `c-RXI-1`: peasant 2 reached the occupied mine and
 stood (its last step in tick 1111), and at its update in tick 1117 it
 started to wait on cells x 350..351, y 384..385. Peasant 5 (in the
 gathering cycle, walking west with gold, cells x 349..351, y 384..385)
-overlapped it and was moved: from its cell (350, 385) the ring 1 cells
+was 16.26 from it and was moved: from its cell (350, 385) the ring 1 cells
 (350, 384), (351, 384), (351, 385) (peasant 2), (351, 386), (350, 386)
 (a worker waiting at x 350..351, y 386..387) were taken, (349, 386) was
 free, and peasant 5 went on from its centre (-1104, 80) (the log shows
 the new position in tick 1118). Other workers started waiting in ticks 871 (two),
 1075, 1105 and 1177 with nobody on their cells: nothing moved.
 
-The overlap test is made on cells, not on distances. Each unit's
-footprint is that of its size class (SPEC-0020) at the cell of its
-position (SPEC-0021, "Occupied cells"): for a worker (collision 16),
-the 2 x 2 cells x - 1 .. x, y - 1 .. y around the cell (x, y) of its
-position.
+The push test is made on distances between centres, not on cells.
+A unit is pushed when its centre is closer to the waiting worker's
+centre than the two collision sizes together plus 0.1 (32.1 for two
+workers of collision 16). Only units of the waiting worker's player are
+moved; hidden units (inside the mine) are not.
 
 - The waiting worker uses its position where it stands.
-- Every other unit uses the position of its last move. A unit walking
-  in this tick before or after the waiter's update still counts at its
-  previous update's place.
-- A unit is pushed when the two footprints share a cell, however far
-  apart the centres are.
+- Every other unit counts at the place it has at the moment of the
+  wait start. Within a tick:
+  - units that walk freely take their step first, so they count at
+    their place after this tick's step;
+  - the wait starts (with their pushes) come next;
+  - units whose look-ahead meets a block in this tick (they step to
+    the reached point, or retry) are handled after that, so they count
+    at their place before this tick's step.
+- `c-SEA-1` 25.046797: 11089 walks freely. Its step to
+  (9189.26, 9029.39) is made before 11159's wait start, so it counts
+  there (32.65).
+- `c-SEA-2` 166.283249: 1939 and 10444 both meet a block in this tick.
+  - 11189's wait start sees 1939 at (9087.55, 9129.62), 34.55 away,
+    and 10444 at (9111.63, 9133.77), 10.11 away.
+  - 10444 is pushed to (9072, 9168) before its own blocked step.
+  - 1939's step to (9092.86, 9131.68), 28.99 away, comes after the wait
+    start, so 1939 is not pushed.
+- This order rests on these two ticks (the order in which the
+  positions were written).
+- Sharing cells does not matter by itself: two workers 32.65 apart
+  whose footprints share two cells are not pushed (`c-SEA-1` 25.046797
+  below), and a worker 51 apart is not pushed either.
 
-Checks:
+Checks (more in `c-SEA-1.push-distance-checks.tsv`, where the split is
+between 31.80, pushed, and 32.65, not pushed):
 
-| case | waiter cells (x, y) | other cells | pushed? |
-|---|---|---|---|
-| `c-SEA-4` 1.019999, 42486 waits at (9126.88, 9095.91), peon 42556 at (9164.51, 9061.78), 51 apart | 668..669, 667..668 | 669..670, 666..667 | yes, shares (669, 667) |
-| `c-SEA-2` 166.283249, 11189 waits at (9121.62, 9135.34), peon 10444 last at (9111.63, 9133.77) | 668..669, 668..669 | 667..668, 668..669 | yes |
-| same, peon 1939 last at (9087.55, 9129.62), 34 apart | 668..669, 668..669 | 666..667, 668..669 | no |
-| `c-SEA-2` 123.745201, 12181 put at (9232, 9008), peon 11329 last at (9251.71, 9007.90) | 671..672, 664..665 | 672..673, 664..665 | yes |
-| `c-RXI-1` tick 1117 (above) | 350..351, 384..385 | 349..351, 384..385 | yes |
+| case | waiter at | other at | distance | pushed? |
+|---|---|---|---|---|
+| `c-RXI-1` tick 1117 (above), peasant 2 / peasant 5 walking | (-1050.50, 48.23) | (-1066.68, 46.62) | 16.26 | yes |
+| `c-SEA-2` 166.283249, 11189 / peon 10444 | (9121.62, 9135.34) | (9111.63, 9133.77) | 10.11 | yes |
+| same, peon 1939 (blocked this tick, before its step) | (9121.62, 9135.34) | (9087.55, 9129.62) | 34.55 | no |
+| `c-SEA-2` 123.745201, 12181 put / peon 11329 | (9232, 9008) | (9251.71, 9007.90) | 19.71 | yes |
+| `c-SEA-1` 95.425766, 11021 / peon 2276 walking | (9326.48, 9060.46) | (9323.32, 9028.82) | 31.80 | yes |
+| `c-SEA-1` 25.046797, 11159 / peon 11089 walking | (9198.83, 9060.61) | (9189.26, 9029.39) | 32.65 | no |
+| `c-SEA-4` 1.019999, 42486 / peon 42556 standing | (9126.88, 9095.91) | (9164.51, 9061.78) | 50.80 | no |
+
+`c-SEA-1` 25.046797 (tick 5011), mine 699:
+- peon 11159 reached the mine at 25.016802 and stood at
+  (9198.83, 9060.61), cells 670..671 x 666..667. The mine was busy.
+- peon 11089 had come out of the mine at about 24.93, put at
+  (9200, 9040), and walked away with its load (return order). At
+  25.046797 its step had already brought it to (9189.26, 9029.39),
+  cells 670..671 x 665..666. It is on the grid (its cells are marked
+  as a walking unit's).
+- 11159's update comes first in the tick. It starts to wait (one
+  record, 15278). 11089 shares (670, 666) and (671, 666) with it but
+  is 32.65 away, so it is not pushed and walks on: (9186.59, 9026.72)
+  at 25.076792.
+
+**A worker that starts to wait where a waiting worker stands moves
+itself.** If the cells of a worker that starts to wait meet the cells
+of a worker already waiting, it is put at the nearest free place
+itself, found by the search below (only waiting workers' cells
+count). `c-SEA-4` 1.019999, two start peons at the busy Orc mine:
+- 42486 starts to wait at (9126.88, 9095.91), cells 668..669 x
+  667..668. 42556, 50.80 away, is not pushed by it.
+- 42556, standing at (9164.51, 9061.78) (cells 669..670 x 666..667,
+  sharing (669, 667) with 42486), starts to wait later in the same
+  tick, at (9168, 9040): the centre of cell (670, 666), the first
+  free cell of ring 1 around its own cell (670, 667). Its wait start
+  makes 3 records.
+- Not read: whether only the cells of waiting workers move it (the
+  cases read are consistent with that); this is a guess from one case.
 
 A worker that goes into the mine in the same tick is not pushed. It is
 hidden from that moment and is no longer on the grid. `c-SEA-2`
@@ -482,10 +530,9 @@ hidden from that moment and is no longer on the grid. `c-SEA-2`
   is empty, so 11051 goes in: one record, 13127. It comes out at
   1.57 with its return order.
 - 11119 then starts to wait (one record, 13128). It shares (669, 667)
-  with 11051, but 11051 is going into the mine, so nothing is pushed.
-- In `c-SEA-4` at 1.019999 the same geometry gives a push, because the
-  mine was busy there: 42486 started to wait and 42556, standing, was
-  pushed.
+  with 11051, but 11051 is going into the mine, so nothing is pushed
+  (the two are 51 apart in any case), and 11119 does not move itself
+  either: 11051 is not a waiting worker.
 
 `c-SEA-2` 166.762253, two peons at mine 700:
 - peon 10444 reached the mine at 166.732315, its look-ahead meeting the

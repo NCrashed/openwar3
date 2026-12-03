@@ -1111,24 +1111,35 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
     exclusion test was not read, and no tree near these towns was
     excluded.
   - Each tree is ranked by a path value, an integer:
-    - The search runs on a grid of 64-unit cells: cell = (floor((x -
-      map left) / 64), floor((y - map bottom) / 64)); in `c-SEA-4` the
-      map's left and bottom are -12288.
-    - It goes from the cell of the hall's centre to the cell of the
-      tree's point (the movement class used was not mapped; most
-      likely ground). The hall's own pathing and the tree's own pathing
-      count as free for this search; other trees and buildings block.
-    - The value is the sum, over each two consecutive points of the
-      path found (corner points of the 64-unit grid, from the hall's
-      cell to the tree's cell), of floor(sqrt(4 * (dx^2 + dy^2))), with
-      dx and dy in cells: the length of the segment in units of 32,
-      rounded down per segment. A point of a special kind adds 2 in
-      place of its segment; none was seen here.
-    - Example: (8512, -5696), path (327, 95) -> (325, 99) -> (325, 103):
-      floor(sqrt(80)) + floor(sqrt(64)) = 8 + 8 = 16.
-    - A tree with no path (closed in by other trees) gets no value and
-      is not listed. The search has a limit of 32. Its unit was not
-      read: values up to 57 occur.
+    - The search is the high-level search of SPEC-0020 (blocks of 64,
+      the same block states, nodes, costs, estimate, heap and order of
+      equal keys) with the settings of a ground unit's search
+      (movement type 0, granularity 1), and these differences:
+      - it runs from the tree to the hall: the start is the tree's
+        point and the goal the hall's centre, both in blocks,
+        (x - map left) / 64 and (y - map bottom) / 64 (in `c-SEA-4` the
+        map's left and bottom are -12288);
+      - for this search the tree's own pathing and the hall's own
+        pathing are taken out of the map (each object's whole
+        footprint), and the block states are as without those two
+        objects. The 3 x 3 free blocks of a worker's search to a tree
+        do not apply;
+      - its iteration limit is 32, counted as the 5000 and 400 limits of
+        the unit searches;
+      - if the goal's node is not reached, there is no value (the
+        closest node is not used), and the tree is not listed.
+    - The value comes from the nodes of the result, not from a waypoint
+      list. Walking from the goal's node back to the start's node, it is
+      the sum over each two consecutive nodes of floor(sqrt(4 * (du^2 +
+      dv^2))), with (u, v) each node's position: the query block that
+      found it, an integer block. This is the length in units of 32,
+      rounded down per segment. A node of a special kind adds 2 in place
+      of its segment; none was seen here.
+      - Example (8512, -5696): nodes (327, 95) (325, 99) (325, 103):
+        floor(sqrt(80)) + floor(sqrt(64)) = 8 + 8 = 16.
+    - If the start and the goal are in the same node, or the start
+      block has no node, the value is floor(sqrt(4 * (du^2 + dv^2)))
+      between the two points directly. This was read, not seen.
   - The list is filled in the order the trees are visited:
     - The map is cut into buckets of 256 x 256: column floor((x - map
       left) / 256), row floor((y - map bottom) / 256), from the tree's

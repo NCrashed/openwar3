@@ -269,6 +269,10 @@ pub(super) fn can_deliver(state: &State, h: u32, building: u32) -> bool {
 /// else than `target` gives, or anything to a mine, it first takes that
 /// back (SPEC-0029, "New orders while carrying").
 pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
+    // A wisp on a tree comes out of it first (`wisp_order_given`).
+    if state.wisp_sat_from.contains_key(&h) {
+        wisp_order_given(state, h);
+    }
     if pays_for(state, h, target) {
         return order_paid(state, h, target);
     }
@@ -3110,6 +3114,10 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
         .map_or(8.0f32.to_bits(), |a| a.duration);
     let next = add(state.timers.time(), period);
     state.wisp_trees.insert(tree, (h, next));
+    if let Some(u) = state.unit(Some(h)) {
+        let from = [u.x, u.y];
+        state.wisp_sat_from.insert(h, from);
+    }
     // Its four records of the work in the tree, and the first of its
     // order's rest given up 0.0001 s later (c-SEA-4: wisp 43103 at
     // 1.049999, 44611 .. 44614, 44291 freed).
@@ -3165,6 +3173,18 @@ fn wisp_lumber(state: &mut State) {
 /// PROVISIONAL: whether `stop` keeps it on the tree is not read.
 fn wisp_order_given(state: &mut State, h: u32) {
     state.wisp_trees.retain(|_, &mut (w, _)| w != h);
+    // It comes out of the tree where it stood before it went in (c-SEA-4:
+    // wisp 43103 back at (8630.83, -5780.21) by its order of 1.099999).
+    // PROVISIONAL: read on this one.
+    if let Some(from) = state.wisp_sat_from.remove(&h) {
+        let min = [state.world_bounds[0], state.world_bounds[1]];
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            [u.x, u.y] = from;
+            if let Some(m) = u.movement.as_mut() {
+                m.origin = relative(from, min);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

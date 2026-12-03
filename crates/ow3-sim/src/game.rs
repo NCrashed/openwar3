@@ -1455,6 +1455,8 @@ pub struct State {
     /// The trees with a wisp on them: the wisp and its next lumber's queue
     /// time (SPEC-0029).
     wisp_trees: BTreeMap<u32, (u32, u32)>,
+    /// Where each wisp on a tree stood before it was put there.
+    wisp_sat_from: BTreeMap<u32, [u32; 2]>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1656,6 +1658,7 @@ impl State {
             mines: BTreeMap::new(),
             paying: BTreeMap::new(),
             wisp_trees: BTreeMap::new(),
+            wisp_sat_from: BTreeMap::new(),
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),

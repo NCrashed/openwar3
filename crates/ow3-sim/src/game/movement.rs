@@ -8593,7 +8593,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
 /// PROVISIONAL: used for the Human altar only; the other races' plans keep
 /// their measured delays.
 fn builder_at_site(state: &mut State, plan: &mut super::AiBuild) -> bool {
-    if !matches!(&plan.2.to_be_bytes(), b"halt" | b"hhou" | b"hbar") || !state.update_now {
+    if !state.update_now {
         return false;
     }
     let Some(u) = state.unit(Some(plan.1)) else {

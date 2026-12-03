@@ -990,6 +990,18 @@ of its workers the job it gave or counted in the previous pass.
   counts the same as a harvest order.
 - Not counted: a worker that builds or repairs, an idle one, and one
   that was on wood in the previous pass (even if it can gather gold).
+  The mark is the AI's, from its previous pass. What the worker does
+  now does not change it: a worker given wood in that pass that now
+  gathers gold (harvest order on the mine, or carrying gold back) is not
+  counted on gold, and is taken anew.
+- `c-SEA-1` 3.099971 (the Orc pass before it was at 0.1), HarvestGold(0, 4):
+  - counted: 11229 (walking to mine 699), 11159 (inside it, hidden) and
+    11089 (returning with gold, 852017 to the Great Hall 10978). All
+    three were given gold at 0.1.
+  - not counted: 11299, building the Orc Altar.
+  - 11021 (harvest 852018 on mine 699, at (8922.6, 8890.6) near the
+    hall) was given wood at 0.1. It is not counted, and is taken as
+    the one new gold worker: its order is replaced.
 - For each place still open, it then takes a new worker and gives it the
   gold order. Candidates are workers not yet counted in this pass that
   can gather gold and are idle or gathering. A worker on wood can be

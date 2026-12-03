@@ -34,6 +34,8 @@ const CELL: u32 = 0x3D00_0000;
 const WORLD: u32 = 0x4200_0000;
 const ARRIVAL: u32 = 0x3EFA_E148;
 /// Leg lengths of a segment, in blocks (10.0).
+/// A builder's reach in cells: 100 / 32.
+const BUILD_REACH: u32 = 0x4048_0000;
 const SEGMENT: f32 = 10.0;
 /// The distance in blocks at which a segment ends at its waypoint (0.49).
 const SEGMENT_END: u32 = 0x3EFA_E148;
@@ -130,6 +132,8 @@ pub struct Follow {
     /// Its first local leg after a moving melee-AI reassignment is taken
     /// without the ordinary unit-to-unit wait check.
     ai_reassigned: bool,
+    /// It walks to build (`decide`).
+    build_walk: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -867,6 +871,10 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     if !state.paths.contains_key(&walker.handle) && !priority {
         super::table::path_searched(state, walker.handle);
     }
+    let build_walk = state
+        .unit(Some(walker.handle))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| matches!(m.order, super::movement::Order::Build { .. }));
     let others = others(state, walker.handle);
     let grid = state.grid.as_ref().unwrap();
     let held = state.path_holds.remove(&walker.handle);
@@ -903,6 +911,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             from_entry,
             // A new path after a melee-AI reassignment (`ai_reassigned_fresh`).
             ai_reassigned: reassigned_fresh,
+            build_walk: false,
         };
         follow.take_segment(order_cells);
         follow
@@ -977,6 +986,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     } else {
         LOCAL_LIMIT
     };
+    follow.build_walk = build_walk;
     let decided = decide(&mut follow, grid, &others, &mut shared, walker, tick, limit);
     let events = shared.events;
     // An arrived unit searches a new path at its next update.
@@ -1005,6 +1015,19 @@ fn decide(
     tick: u64,
     limit: u32,
 ) -> Steer {
+    // A builder whose segment goal is a waypoint of its cluster's path, not
+    // its site, ends that walk within its reach of 3.125 cells (100) of it:
+    // it stands this update and searches anew at the next (SPEC-0020, "End
+    // of a walk within its reach distance"; c-SEA-4: peasant 43689 at
+    // 20.457567, 3.052 from W).
+    if follow.build_walk
+        && follow.final_goal
+        && follow.stop_at.is_some()
+        && super::movement::in_range(walker.here, to_world(follow.goal), BUILD_REACH)
+    {
+        follow.advance = true;
+        return Steer::Hold;
+    }
     if follow.at_w {
         follow.at_w = false;
         follow.advance = true;

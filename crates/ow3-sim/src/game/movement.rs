@@ -1367,9 +1367,10 @@ pub(super) fn ai_build_order(
         )
     } else if type_id == eaom {
         (
-            // Accepted at 31.595697 and started at 33.115017 in c-SEA-1
-            // (the newest wisp, at (8128, -6144)).
-            304,
+            // By the distance rule at its builder's visit (c-SEA-1: accepted
+            // at 31.595697, started at 33.115017; c-SEA-4: started at
+            // 33.744671, its wisp 95.97 from the site).
+            u64::MAX / 2,
             [
                 add(hall.x, (-512.0f32).to_bits()),
                 add(hall.y, 64.0f32.to_bits()),

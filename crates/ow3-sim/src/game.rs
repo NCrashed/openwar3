@@ -5272,7 +5272,11 @@ fn register_ai_natives(
                             && u.movement.is_some_and(|m| {
                                 matches!(m.order, movement::Order::Gather { target } if harvest::is_tree(&state, target))
                             });
-                        let idle = u.movement.is_none() && u.shown_order.is_none() || to_tree;
+                        // So is a worker walking on its training's order (SPEC-0027,
+                        // "End of training"; c-SEA-4: peon 33480, trained at 30.27,
+                        // sent to wood at 31.1).
+                        let trained = u.movement.is_some_and(|m| m.ai_worker_produced);
+                        let idle = u.movement.is_none() && u.shown_order.is_none() || to_tree || trained;
                         u.owner == player
                             && u.alive
                             && (!repeat || !harvest::is_wisp(&state, h) || idle)
@@ -5303,6 +5307,16 @@ fn register_ai_natives(
                             .filter(|&tree| harvest::can_harvest(&state, h, tree));
                         (h, tree)
                     })
+                })
+                // One walking on its training's order only with a tree to go to
+                // (c-SEA-1: peon 1049397 at 31.1, no tree near its town, left
+                // to gold).
+                .filter(|&(h, tree)| {
+                    tree.is_some()
+                        || !state
+                            .unit(Some(h))
+                            .and_then(|u| u.movement)
+                            .is_some_and(|m| m.ai_worker_produced)
                 })
                 .collect();
             // Those the previous pass had on wood come before new ones, but

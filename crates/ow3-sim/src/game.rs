@@ -4223,13 +4223,16 @@ fn ai_town_mine(state: &State, player: i32, town: i32) -> Option<u32> {
         .map(|(_, _, h)| h)
 }
 
-/// The melee AI's list of wood trees for the worker's town: the 8 nearest
-/// to its town hall, nearest first (SPEC-0029, "The melee AI's wood order";
-/// c-SEA-4: 43481 sent to (8064, -10048) at 0.1, not to the nearest tree to
-/// it).
-/// PROVISIONAL: ranked by the straight distance; the game ranks by the path
-/// length from the hall, which gives the same order in the cases read.
+/// The melee AI's list of wood trees for the worker's town (SPEC-0029,
+/// "The melee AI's wood order"; c-SEA-4: all four towns): the trees within
+/// 1200 of the town hall's centre, visited by buckets of 256 row by row
+/// from the south, west to east, the newest first in a bucket; each with
+/// its path value (`path::ai_tree_value`) takes the first place holding the
+/// largest value if its own is lower; the 8 places are then sorted by
+/// selection.
 fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
+    const RADIUS: f32 = 1200.0;
+    const BUCKET: f32 = 256.0;
     let Some(owner) = state.unit(Some(worker)).map(|u| u.owner) else {
         return Vec::new();
     };
@@ -4243,25 +4246,90 @@ fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
                 )
         })
     });
-    let Some(from) = state.unit(Some(hall.unwrap_or(worker))) else {
+    let Some(hall) = hall.and_then(|h| state.unit(Some(h))) else {
         return Vec::new();
     };
-    let mut trees: Vec<(f32, u32)> = state
+    let Some(grid) = state.grid.as_ref() else {
+        return Vec::new();
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let (hx, hy) = (f32::from_bits(hall.x), f32::from_bits(hall.y));
+    let (mx, my) = (f32::from_bits(min[0]), f32::from_bits(min[1]));
+    let bucket = |x: f32, y: f32| {
+        (
+            ((y - my) / BUCKET).floor() as i32,
+            ((x - mx) / BUCKET).floor() as i32,
+        )
+    };
+    let (low, high) = (
+        bucket(hx - RADIUS, hy - RADIUS),
+        bucket(hx + RADIUS, hy + RADIUS),
+    );
+    let mut visits: Vec<((i32, i32), std::cmp::Reverse<u32>, u32)> = state
         .objects
         .iter()
         .filter_map(|(&h, object)| match object {
             Object::Destructable(tree)
                 if tree.alive && state.data.trees.contains(&tree.type_id) =>
             {
-                let dx = f32::from_bits(tree.x) - f32::from_bits(from.x);
-                let dy = f32::from_bits(tree.y) - f32::from_bits(from.y);
-                Some((dx * dx + dy * dy, h))
+                let (x, y) = (f32::from_bits(tree.x), f32::from_bits(tree.y));
+                let b = bucket(x, y);
+                let inside = (low.0..=high.0).contains(&b.0) && (low.1..=high.1).contains(&b.1);
+                let (dx, dy) = (x - hx, y - hy);
+                (inside && dx * dx + dy * dy <= RADIUS * RADIUS).then_some((
+                    b,
+                    std::cmp::Reverse(h),
+                    h,
+                ))
             }
             _ => None,
         })
         .collect();
-    trees.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    trees.into_iter().take(8).map(|(_, h)| h).collect()
+    visits.sort();
+    let cells = |p: [u32; 2]| follow::to_cells(movement::relative(p, min));
+    let hall_cells = cells([hall.x, hall.y]);
+    let no_cells: &[(i32, i32)] = &[];
+    let (hall_red, hall_green) = hall
+        .footprint
+        .as_deref()
+        .map_or((no_cells, no_cells), |f| (f.red(), f.green()));
+    let mut grid = grid.clone();
+    grid.stamp(hall_red, hall_green, false);
+    let mut places: [(u32, Option<u32>); 8] = [(99_999, None); 8];
+    for (_, _, h) in visits {
+        let Some(Object::Destructable(tree)) = state.objects.get(&h) else {
+            continue;
+        };
+        let value = crate::path::ai_tree_value(
+            &mut grid,
+            cells([tree.x, tree.y]),
+            hall_cells,
+            (tree.footprint.red(), tree.footprint.green()),
+        );
+        let Some(value) = value else {
+            continue;
+        };
+        // The first place holding the largest value.
+        let mut worst = 0;
+        for i in 1..places.len() {
+            if places[i].0 > places[worst].0 {
+                worst = i;
+            }
+        }
+        if value < places[worst].0 {
+            places[worst] = (value, Some(h));
+        }
+    }
+    for i in 0..places.len() {
+        let mut least = i;
+        for j in i + 1..places.len() {
+            if places[j].0 < places[least].0 {
+                least = j;
+            }
+        }
+        places.swap(i, least);
+    }
+    places.iter().filter_map(|&(_, h)| h).collect()
 }
 
 /// The first tree of the worker's town list.
@@ -4676,6 +4744,12 @@ fn register_ai_natives(
                             .is_none_or(|u| u.owner == player);
                         if own {
                             table::ai_harvest_cleanup(&mut state, tick);
+                        }
+                        // A builder wisp's wood order goes after those (c-SEA-4:
+                        // wisp 41930's 49058 .. 49051 at the Ancient of War of
+                        // 31.595797).
+                        for entry in worker_cleanup {
+                            state.table.defer(entry, "AI build: old worker order");
                         }
                     }
                     for &entry in made[8..14].iter().rev() {
@@ -5256,6 +5330,8 @@ fn register_ai_natives(
                     .insert(h, harvest::Resource::Lumber);
             }
             let wanted = wanted - counted.len();
+            // The town's first tree, the same for all its workers.
+            let first_tree = std::cell::OnceCell::new();
             let workers: Vec<(u32, Option<u32>)> = state
                 .units
                 .iter()
@@ -5302,7 +5378,7 @@ fn register_ai_natives(
                             // site, it is given a tree again).
                             && harvest::ai_wood_gathering(&state, h);
                         let tree = (!retained)
-                            .then(|| ai_nearest_tree(&state, h))
+                            .then(|| *first_tree.get_or_init(|| ai_nearest_tree(&state, h)))
                             .flatten()
                             .filter(|&tree| harvest::can_harvest(&state, h, tree));
                         (h, tree)

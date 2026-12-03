@@ -1352,6 +1352,50 @@ pub fn blocks_to_cells(p: [u32; 2]) -> [u32; 2] {
     p.map(|c| mul(c, 0x4000_0000))
 }
 
+/// The melee AI's path value of a tree (SPEC-0029, "The melee AI's wood
+/// order"): the high-level search of SPEC-0020 from the tree's point `tree`
+/// to the hall's centre `hall` (cells), class 0 and limit 32, on `grid` (the
+/// hall's footprint off) without the tree's footprint (red, green) and with
+/// the 3 x 3 blocks round the tree's block free. The value is the sum
+/// over the nodes of its path of floor(sqrt(4 (du^2 + dv^2))), node
+/// positions in blocks; `None` when the hall is not reached.
+pub fn ai_tree_value(
+    grid: &mut Grid,
+    tree: [u32; 2],
+    hall: [u32; 2],
+    (red, green): (&[(i32, i32)], &[(i32, i32)]),
+) -> Option<u32> {
+    grid.stamp(red, green, false);
+    // The 3 x 3 blocks round the tree's block are free (c-SEA-4: NE (9664,
+    // -5952), blocks 342 .. 344 x 98 .. 100 free in the game's search).
+    let searched = grid.with_free_around(tree, |g| high_level_chain(g, tree, hall, 0, 32));
+    grid.stamp(red, green, true);
+    let (found, chain) = searched?;
+    if !found.reached {
+        return None;
+    }
+    let leg = |du: i64, dv: i64| {
+        let d = 4 * (du * du + dv * dv);
+        let mut r = 0i64;
+        while (r + 1) * (r + 1) <= d {
+            r += 1;
+        }
+        r as u32
+    };
+    // In one node: the two points themselves (blocks).
+    if chain.len() == 2 && chain[0].0 == chain[1].0 {
+        let block = |p: [u32; 2]| p.map(|c| (floor(c) >> 1) as i64);
+        let (a, b) = (block(tree), block(hall));
+        return Some(leg(b[0] - a[0], b[1] - a[1]));
+    }
+    let mut value = 0;
+    for w in chain.windows(2) {
+        let ((_, a), (_, b)) = (w[0], w[1]);
+        value += leg(i64::from(b.0 - a.0), i64::from(b.1 - a.1));
+    }
+    Some(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

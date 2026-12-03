@@ -458,7 +458,7 @@ impl Moving {
     }
 
     /// Commits the position at `clock`.
-    fn commit(&mut self, clock: u32) {
+    pub(super) fn commit(&mut self, clock: u32) {
         self.origin = self.position(clock);
         self.since = clock;
     }
@@ -1448,7 +1448,7 @@ pub(super) fn ai_build_order(
     };
     let hhou = human;
     let (worker_cleanup, worker_walk) =
-        if type_id == otrb || type_id == emow || type_id == uaod || hhou {
+        if type_id == otrb || type_id == emow || type_id == eaom || type_id == uaod || hhou {
             match state.objects.get_mut(&worker) {
                 Some(Object::Unit(unit)) => {
                     let mut cleanup = Vec::new();
@@ -1459,7 +1459,7 @@ pub(super) fn ai_build_order(
                     } else if type_id == otrb || hhou {
                         cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
                         cleanup.extend(std::mem::take(&mut unit.entries.order));
-                    } else if type_id == emow {
+                    } else if type_id == emow || type_id == eaom {
                         // A wisp's wood order goes too, the newest first (c-SEA-4:
                         // 41816's 46560 .. 46553 at the Moon Well of 15.598).
                         cleanup = std::mem::take(&mut unit.entries.order);
@@ -1558,6 +1558,18 @@ pub(super) fn ai_build_order(
         // order: its path sees the standing workers (SPEC-0020; c-SEA-1:
         // acolyte 10269 from 31.435724).
         super::harvest::paid_order_given(state, worker, false);
+        // A walking wisp stops where it is at the order (c-SEA-4: wisp 41930
+        // at 31.595697, its build search of 31.615694 from where the order
+        // cut its step).
+        if type_id == eaom {
+            let clock = state.move_clock;
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
+                && let Some(m) = u.movement.as_mut()
+            {
+                m.commit(clock);
+                m.velocity = [0, 0];
+            }
+        }
         order(state, worker, Order::Build { type_id }, type_id, site);
         // Its walk is the order's (`SetProduce`), not a new one.
         state.ai_path_priority.insert(worker);

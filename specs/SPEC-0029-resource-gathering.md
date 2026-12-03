@@ -972,6 +972,47 @@ with `Aenc` (`DataA` 5) and pays with `Aegm` (`DataA` 10). Read in
    The wisp carries nothing and goes nowhere.
 3. The tree loses no life (both trees stayed at 50).
 
+**The melee AI's worker counts.** Each peon pass of the melee AI starts
+with ClearHarvestAI and then calls HarvestGold(town, n) and
+HarvestWood(town, n) in its script's order. The AI remembers for each
+of its workers the job it gave or counted in the previous pass.
+- ClearHarvestAI: a worker that was on gold in this pass is marked as
+  "was on gold" (and likewise for wood); the other mark is cleared.
+- HarvestGold(town, n) first counts the workers already on gold, up to
+  n, in the AI's list order (newest first). A worker counts when all
+  of these hold:
+  - it belongs to that town;
+  - it was on gold in the previous pass;
+  - it can gather gold;
+  - it is gathering now, at any point of the trip: walking to the mine,
+    waiting, inside the mine (hidden), or returning with its load.
+  Its order kind is not checked beyond that: a return order with gold
+  counts the same as a harvest order.
+- Not counted: a worker that builds or repairs, an idle one, and one
+  that was on wood in the previous pass (even if it can gather gold).
+- For each place still open, it then takes a new worker and gives it the
+  gold order. Candidates are workers not yet counted in this pass that
+  can gather gold and are idle or gathering. A worker on wood can be
+  taken this way; a builder cannot.
+- HarvestWood(town, n) does the same for wood. It counts the workers
+  that were on wood, can gather wood and are gathering now. New ones get
+  the first tree of the town's list ("The melee AI's wood order", below).
+- `c-SEA-4` 2.099996, Orc HarvestGold(0, 4):
+  - peon 42626 builds (the Orc Altar, hidden): not counted;
+  - 42556 waits at mine 31997, 42486 is inside it (hidden), and 42416
+    returns with gold (order 852017 to the Great Hall). These 3 were on
+    gold at 1.1 and count.
+  - 42348 is on wood (tree order). It is not counted, then taken as the
+    one new gold worker (22 records).
+- `c-SEA-4` 2.099996, Human HarvestGold(0, 4):
+  - 43759 repairs the Altar (order 852024): not counted;
+  - 43689 is inside mine 32043, 43619 walks to it, and 43549 returns
+    with gold. These 3 count.
+  - 43481 (wood, tree 9755) is not counted and is taken as the new one.
+- `c-SEA-4` 2.099996, Undead HarvestGold(0, 5): acolytes 42903 and
+  42864, mining at the haunted mine, count. 42945, building, does not.
+  No acolyte is free to take.
+
 The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
 (12)IceCrown):
 

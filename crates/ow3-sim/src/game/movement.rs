@@ -1458,6 +1458,10 @@ pub(super) fn ai_build_order(
                     } else if type_id == otrb || hhou {
                         cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
                         cleanup.extend(std::mem::take(&mut unit.entries.order));
+                    } else if type_id == emow {
+                        // A wisp's wood order goes too, the newest first (c-SEA-4:
+                        // 41816's 46560 .. 46553 at the Moon Well of 15.598).
+                        cleanup = std::mem::take(&mut unit.entries.order);
                     }
                     if hhou {
                         // Its whole harvest order goes, the newest first (c-SEA-2:

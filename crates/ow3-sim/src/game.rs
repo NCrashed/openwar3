@@ -4658,6 +4658,9 @@ fn register_ai_natives(
                             state.table.defer(entry, "AI build: old worker order");
                         }
                     } else if type_id == i32::from_be_bytes(*b"emow") {
+                        for entry in worker_cleanup {
+                            state.table.defer(entry, "AI build: old worker order");
+                        }
                         // This boundary reuses the pending assignment state;
                         // its releases are the coincident critter lifecycle,
                         // not a second copy of the same entries.

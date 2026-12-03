@@ -202,6 +202,32 @@ fn gathering(state: &State, h: u32) -> Option<Gathering> {
     })
 }
 
+/// The numbers of a worker's work on trees: those of `Ahar`, or of a
+/// ghoul's `Ahrl` (`DataA` lumber per hit, `DataB` the load, `Dur` the
+/// time between hits; SPEC-0029, "Undead: ghouls on trees").
+fn lumber_numbers(state: &State, h: u32) -> Option<Gathering> {
+    gathering(state, h).or_else(|| {
+        let u = state.unit(Some(h))?;
+        let a = ability_of(state, u.type_id, code(b"Ahrl"))?;
+        let whole = |v: u32| f32::from_bits(v) as i32;
+        Some(Gathering {
+            gold: 0,
+            per_hit: whole(a.data[0]),
+            lumber: whole(a.data[1]),
+            period: (f64::from(f32::from_bits(a.duration)) * 200.0).round() as u64,
+            duration: a.duration,
+            reach: a.range,
+        })
+    })
+}
+
+/// Whether worker `h` works on trees with `Ahrl` (a ghoul).
+fn ghoul_lumber(state: &State, h: u32) -> bool {
+    state
+        .unit(Some(h))
+        .is_some_and(|u| ability_of(state, u.type_id, code(b"Ahrl")).is_some())
+}
+
 /// Whether `h` is a unit type the AI may assign to lumber. Ghouls carry
 /// `Ahar` even though their object-data worker flag is clear; wisps use
 /// their separate tree-harvest ability.
@@ -866,6 +892,11 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
             }
             if let Some(mut g) = get(s, h) {
                 g.ready = true;
+                // A ghoul's swing starts at its arrival (c-SEA-4: ghoul
+                // 42830's first hit at q 5.249989, 0.42 after it).
+                if passes && ghoul_lumber(s, h) {
+                    g.next_hit = Some(add(s.update_time, swing(s, h).0));
+                }
                 set(s, h, Some(g));
             }
         } else {
@@ -1737,7 +1768,7 @@ pub(super) fn trees_hit_before(
             let Some(g) = get(&s, h) else {
                 continue;
             };
-            (s.ticks, g, gathering(&s, h))
+            (s.ticks, g, lumber_numbers(&s, h))
         };
         let Some(numbers) = numbers else {
             continue;
@@ -1968,6 +1999,14 @@ fn due(state: &State, e: u32) -> bool {
 /// seconds: its second when only that one targets trees (SPEC-0029, "Orc:
 /// peons": the peon's `targs2` tree, `dmgpt2` 0.5).
 fn swing(state: &State, h: u32) -> (u32, u32) {
+    // A ghoul hits 0.42 after its swing starts and turns back 0.44 after
+    // its last hit (SPEC-0029, "Undead: ghouls on trees"; c-SEA-4: ghoul
+    // 42830 from 4.829989).
+    // PROVISIONAL: read on this one; why not its weapon's 0.433 and 0.433
+    // is open.
+    if ghoul_lumber(state, h) {
+        return (0.42f32.to_bits(), 0.44f32.to_bits());
+    }
     let t = state
         .unit(Some(h))
         .and_then(|u| state.data.units.get(&u.type_id));
@@ -1995,7 +2034,7 @@ pub(super) fn chopping(state: &State, h: u32) -> Option<(u64, u64, u64)> {
     let e = get(state, h)?.next_hit?;
     let left = f32::from_bits(e) - f32::from_bits(add(state.move_clock, crate::timers::TICK));
     let next = state.ticks + (left / 0.005).ceil().max(0.0) as u64;
-    let period = gathering(state, h)?.period;
+    let period = lumber_numbers(state, h)?.period;
     let point = state
         .unit(Some(h))
         .and_then(|u| state.data.units.get(&u.type_id))

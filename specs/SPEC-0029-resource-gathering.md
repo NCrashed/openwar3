@@ -1000,8 +1000,15 @@ a peasant. It does not enter the tree.
 - Work: it stands at the tree with no records and no search. A full
   load takes 13.01 s from the arrival to the return order:
   4.829888 -> 17.838007 and 21.957315 -> 34.968998.
-  - The lumber per trip, the hits and the tree's life were not read
-    (the probe read no player state).
+  - Hits (read on the tree's life, first load):
+    - The first hit is 0.42 after the arrival's queue time (q 4.829989 -> 5.249989).
+    - Then one hit every 1.35 (the tree weapon's cooldown): q 6.599988, 7.949987, 9.299985, 10.649983, 11.999982,
+      13.349980, 14.699979, 16.049976, 17.399973.
+    - Each hit takes 2 from the tree's life (50 -> 48 .. 30 after 10 hits). The load is 10 hits; 2 per hit and
+      20 per load match Ahrl's 2 and 20 (the lumber itself was not read).
+    - The return order comes 0.44 after the 10th hit (q 17.399973 -> 17.839972).
+    - The hits are made by the ghoul's own update chain, not by a draw or a script call.
+    - Why 0.42 and 0.44, against the weapon's damage point 0.433 and backswing 0.433, was not read.
 - Return: return order (852017) to the Necropolis, at 17.838007 and
   34.968998, 16 records:
   - 1 freed at once;

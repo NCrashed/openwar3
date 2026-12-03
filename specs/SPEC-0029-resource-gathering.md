@@ -531,6 +531,33 @@ count). `c-SEA-4` 1.019999, two start peons at the busy Orc mine:
 - Not read: whether only the cells of waiting workers move it (the
   cases read are consistent with that); this is a guess from one case.
 
+**A moved worker's wait start is retried.** In a tick, the wait starts
+of the workers at a mine come before the movement updates, in an order
+of their own. A worker's wait start tests whether it can wait where it
+stands. A worker that was moved (by itself as above, or pushed by
+another worker's wait start) fails that test. It then makes 3 records:
+one freed in the deferred run of the same tick, one freed 0.5 s later
+(a retry after 0.5 s), and one held longer. It also counts the try (at
+most 10 tries).
+- `c-SEA-4` 1.019999: 42486's wait start comes first. Then 42556's
+  wait start, already at (9168, 9040), fails and makes 44608 .. 44610
+  in the same update: 44610 is freed at 1.020099, 44609 at 1.520098,
+  and 44608 at 2.220093.
+- `c-SEA-4` 41.005680: Human peasants 43549 and 43481 both stood at
+  mine 32043 since 40.975697, 2.6 apart. 43549's wait start comes in
+  this tick and pushes 43481 to (9040, -10128) (no record).
+  - 43481's own wait start comes in its next update, 41.035664. It
+    fails and makes 50840 .. 50842: 50842 is freed at 41.035763, 50841
+    at 41.535488, and 50840 at 41.785351.
+- So the 3 records come with the moved worker's own wait start: in the
+  same update when it moves itself, and one update later when it is
+  pushed by another worker's wait start.
+- Not read:
+  - what the test checks (in the cases read it passes for a worker that
+    stood where its walk ended, and fails for a moved one);
+  - why 43481's wait start comes one tick after 43549's;
+  - when the third record is freed (what ends the retry).
+
 A worker that goes into the mine in the same tick is not pushed. It is
 hidden from that moment and is no longer on the grid. `c-SEA-2`
 0.569999, two start peons at the empty mine 700:

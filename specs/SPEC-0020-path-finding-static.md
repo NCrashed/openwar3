@@ -416,6 +416,26 @@ the high-level search from its position to the order point. Then:
      the segment ended, local search from there to the next segment
      goal (399.5, 401.5) in the same update, and the step of 5215 went
      on (read in the game).
+   - **End of a walk within its reach distance** (read in one case,
+     see below): each update also compares the tested position with
+     the segment goal against the unit's reach distance for its walk,
+     3.125 cells (100) for a build order. When it is within that
+     distance, the walk is done for this update: the unit gets speed 0
+     (it stands, with no step), asks for a new path, and searches at
+     its next update (high-level search to the order point, then the
+     local search). This holds even if the segment goal is a waypoint
+     and not the order point.
+     - `c-SEA-4` peasant 43689, build order 'hbar' at (8192, -9152):
+       segment goal W = (661.5, 89.5) cells, a waypoint at (8880, -9424).
+       - 20.427572: tested position (662.9039, 86.5908) cells, 3.230 from
+         W: it walks on.
+       - 20.457567: tested position (662.8264, 86.7512), 3.052 <= 3.125:
+         it stands.
+       - 20.487562: the new searches, to the site.
+     - Open: which reach distance other orders use, and why the
+       `c-SEA-2` builders of about 31.3 and 31.4 s (W 10 and 18 cells
+       short of their order points) walk on without such a stop. Their
+       checks were not read.
    - **Arrival at the target**: if the squared distance in cells from
      the unit to the target is at most `0.49 * 0.49` (engine
      arithmetic): if the target is not the last point of the local

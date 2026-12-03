@@ -5257,13 +5257,17 @@ fn register_ai_natives(
                     let worker = state.unit(Some(h)).is_some_and(|u| {
                         let data_worker =
                             state.data.units.get(&u.type_id).is_some_and(|t| t.worker);
+                        // A wisp still on its way to its tree is taken again (c-SEA-4:
+                        // 41816, trained at 14.1, re-ordered at 15.1).
+                        let to_tree = harvest::is_wisp(&state, h)
+                            && u.movement.is_some_and(|m| {
+                                matches!(m.order, movement::Order::Gather { target } if harvest::is_tree(&state, target))
+                            });
+                        let idle = u.movement.is_none() && u.shown_order.is_none() || to_tree;
                         u.owner == player
                             && u.alive
-                            && (!repeat
-                                || !harvest::is_wisp(&state, h)
-                                || u.movement.is_none() && u.shown_order.is_none())
-                            && (data_worker
-                                && (!repeat || u.movement.is_none() && u.shown_order.is_none())
+                            && (!repeat || !harvest::is_wisp(&state, h) || idle)
+                            && (data_worker && (!repeat || idle)
                                 || !data_worker
                                     && harvest::ai_wood_harvester(&state, h)
                                     && (u.movement.is_none() || repeat))

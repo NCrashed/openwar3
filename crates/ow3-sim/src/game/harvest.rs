@@ -2218,6 +2218,9 @@ pub(super) fn at_update(state: &mut State, h: u32) -> bool {
             .flatten()
     });
     if let Some(w) = on_waiter {
+        // The task its standby kept goes then too (c-SEA-4: peon 42348's
+        // 46345 at 15.328527, turned to its mine, no wait record).
+        standby_waits(state, h);
         push_these(state, w, vec![h]);
         // Its three records at once, at its update (c-SEA-4: 44608 .. 44610
         // right after 42486's wait start).
@@ -2250,6 +2253,9 @@ pub(super) fn at_update(state: &mut State, h: u32) -> bool {
         mine.inside = Some((h, tick, add(state.update_time, IN_MINE_TIME)));
         state.ai_mine_waiting.remove(&h);
         turn_started(state, h);
+        // The task its standby kept goes (c-SEA-4: peon 42348's 46345 at
+        // 15.328527).
+        standby_waits(state, h);
         super::table::harvest_entered(state, h);
         super::table::harvest_arrived(state, h);
         super::table::walk_dropped_at_update(state, h);

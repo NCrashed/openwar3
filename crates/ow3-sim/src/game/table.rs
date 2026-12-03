@@ -1663,6 +1663,21 @@ fn computer_tail(state: &mut super::State, h: u32, owner: i32, type_id: i32, bui
         ai_wisp_wood_tail(state, h, tree);
         return;
     }
+    // So is one trained once its AI has a list of trees: the cursor moves
+    // at its creation and again for its order, which names that tree
+    // (SPEC-0029, open question 8; c-SEA-4: wisp 41816 at 14.1, places 2
+    // and 3, 46407 .. 46452).
+    if is_worker
+        && state.table.training_made
+        && super::harvest::is_wisp(state, h)
+        && state.ai_tree_lists.contains_key(&owner)
+    {
+        let _ = super::ai_wood_tree(state, h);
+        if let Some(tree) = super::ai_wood_tree(state, h) {
+            ai_wisp_wood_tail(state, h, tree);
+            return;
+        }
+    }
     let growth = if is_worker {
         3 * super::harvest::idle_workers(state, owner)
     } else {

@@ -1111,10 +1111,35 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
   - The trees that count are living and not excluded by the AI. The
     exclusion test was not read, and no tree near these towns was
     excluded.
-  - Each tree is ranked by the length of the path from the hall to it,
-    in cells (the value of the engine's path search, an integer; it is
-    not the straight distance / 32, see the checks). The list holds the
-    8 shortest, in ascending order.
+  - Each tree is ranked by a path value, an integer:
+    - The search runs on a grid of 64-unit cells: cell = (floor((x -
+      map left) / 64), floor((y - map bottom) / 64)); in `c-SEA-4` the
+      map's left and bottom are -12288.
+    - It goes from the cell of the hall's centre to the cell of the
+      tree's point (the movement class used was not mapped; most
+      likely ground). The hall's own pathing and the tree's own pathing
+      count as free for this search; other trees and buildings block.
+    - The value is the sum, over each two consecutive points of the
+      path found (corner points of the 64-unit grid, from the hall's
+      cell to the tree's cell), of floor(sqrt(4 * (dx^2 + dy^2))), with
+      dx and dy in cells: the length of the segment in units of 32,
+      rounded down per segment. A point of a special kind adds 2 in
+      place of its segment; none was seen here.
+    - Example: (8512, -5696), path (327, 95) -> (325, 99) -> (325, 103):
+      floor(sqrt(80)) + floor(sqrt(64)) = 8 + 8 = 16.
+    - A tree with no path (closed in by other trees) gets no value and
+      is not listed. The search has a limit of 32. Its unit was not
+      read: values up to 57 occur.
+  - The list is filled in the order the trees are visited around the
+    hall. The rule of that order was not read; the `c-SEA-4` Night Elf
+    order is in the vector `c-SEA-4.ai-wood-tree-costs-ne.tsv`.
+    - The 8 places start empty, with the value 99999.
+    - A visited tree takes the first place that holds the largest value,
+      and only if its value is strictly lower. Of equal values, the ones
+      visited first stay.
+    - Then the 8 are sorted ascending: for each place from the first,
+      the first smallest value among it and the places after it is
+      swapped into it. Equal values can change order this way.
   - The list is made at the AI's first wood assignment of the game and
     then stays as it is (unchanged in `c-SEA-4` from 0.1 to 46 s).
   - The trees are handed out in turn. The AI keeps per player a cursor
@@ -1133,8 +1158,11 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
         unchanged between them.
     - The start wisps' orders made at load were not counted with the
       cursor (all 5 name (8512, -5696), the first tree).
-  - Ties: in the cases read, the shortest is unique. The order of equal
-    values was not read.
+  - Ties, `c-SEA-4` Night Elf: (8448, -5568) and (8768, -5440) also
+    have 24. They are visited after (9408, -6208), (8640, -5440) and
+    (8512, -5440) have filled the places with 24, so they do not enter.
+    (9408, -6208), visited second, ends 8th after the sort.
+    (8320, -5568) has no path.
 - Checks, `c-SEA-4` (tree's place, path length, straight distance from
   the hall):
   - Human player 4, town hall at (8576, -9664), list at 0.1:

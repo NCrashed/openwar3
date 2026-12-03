@@ -1121,9 +1121,11 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
         map's left and bottom are -12288);
       - for this search the tree's own pathing and the hall's own
         pathing are taken out of the map (each object's whole
-        footprint), and the block states are as without those two
-        objects. The 3 x 3 free blocks of a worker's search to a tree
-        do not apply;
+        footprint), and, as in a worker's search to a tree (SPEC-0020),
+        the 3 x 3 level-0 blocks centred on the tree's block count as
+        free. The larger squares follow from this changed level 0.
+        (With these, the values and lists of all four `c-SEA-4` towns
+        come out as the game's);
       - its iteration limit is 32, counted as the 5000 and 400 limits of
         the unit searches;
       - if the goal's node is not reached, there is no value (the

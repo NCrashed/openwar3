@@ -979,11 +979,17 @@ a peasant. It does not enter the tree.
 - The order: the AI's wood order of 4.099941 names tree entry 20899 at
   (9536, 4480) (smart, 851971; 20 records, see the turn tables).
   - At 2.1 the same ghoul was given tree 20920 at (9536, 4608).
-  - Why the tree differs at 4.1 was not read: 20899 is the second of
-    the Undead list of 2.1.
+  - The tree differs at 4.1 because the AI hands out the trees of its
+    list in turn: 20899 is the second of the Undead list. See "The
+    melee AI's wood order".
 - Arrival:
   - The ghoul stops at (9393.66, 4460.18) at 4.829888, 143.7 from the
     tree's point, and turns to the tree.
+  - Its walk's path (search of 4.109940) runs (9268.73, 4346.57),
+    (9296, 4368), (9328, 4400), (9360, 4432), (9392, 4464), (9424, 4464)
+    and ends at (9456, 4464). The stop is 62.5 short of that end, next
+    to the point (9392, 4464). The test that ends the walk there (a
+    reach distance to the tree) was not read.
   - Its 4 records then: 45141 (freed at 4.859986, the next tick but one),
     45142 and 45143 (freed in the deferred run of that tick), and 45144
     (freed at once).
@@ -1104,9 +1110,22 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
     8 shortest, in ascending order.
   - The list is made at the AI's first wood assignment of the game and
     then stays as it is (unchanged in `c-SEA-4` from 0.1 to 46 s).
-  - Every worker sent to wood gets the first tree of the list, the one
-    with the shortest path. Several workers get the same tree: the 5
-    start wisps.
+  - The trees are handed out in turn. The AI keeps per player a cursor
+    over the 8 places of the list, set before the first place at the
+    start.
+    - Each time a worker is sent to wood, the cursor moves one place on
+      (after the 8th it goes back to the first) and the worker gets
+      that place's tree.
+    - An empty place is skipped, and the cursor moves on (at most 8
+      times).
+    - The first worker sent to wood gets the first tree of the list.
+    - Checks:
+      - Human 43481 at 0.1: the first tree;
+      - Undead ghoul 42830: the first tree, 20920 at (9536, 4608), at
+        2.1, and the second, 20899 at (9536, 4480), at 4.1. The list is
+        unchanged between them.
+    - The start wisps' orders made at load were not counted with the
+      cursor (all 5 name (8512, -5696), the first tree).
   - Ties: in the cases read, the shortest is unique. The order of equal
     values was not read.
 - Checks, `c-SEA-4` (tree's place, path length, straight distance from

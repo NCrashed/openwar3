@@ -4820,7 +4820,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     // step (SPEC-0019, "Arrival at the member's place").
                     let arrive = match m.order {
                         Order::Gather { .. } if tree.is_some() => {
-                            Some((GATHER_REACH, m.heading, false))
+                            Some((super::harvest::tree_reach(state, h), m.heading, false))
                         }
                         // A mine counts with its reach once it is visible to
                         // the worker's player, before with 0.49; the place is
@@ -5132,6 +5132,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if let Some(target) = begin_attack {
             super::attack::begin(state, h, target, tick, m.order_id);
         }
+        super::harvest::tree_reached_at_update(state, h);
     }
     if let Some(p) = visited {
         attack_move_visited(state, p);
@@ -5288,9 +5289,6 @@ const FOLLOW_RANGE: u32 = 0x4396_0000;
 const FOLLOWER_FIRST_RENEWAL: u32 = 18;
 /// Updates from a follower's renewal to the next one, less one.
 const FOLLOWER_RENEWAL: u32 = 16;
-/// The reach of a gather order in cells: 132 / 32 (the gather range
-/// 116 of `Ahar` plus 16, read for a peasant; SPEC-0019).
-const GATHER_REACH: u32 = 0x4084_0000;
 /// The reach of the walk back with a load in cells: 192 / 32 (`c-RXD-1`,
 /// SPEC-0019).
 const HALL_REACH: u32 = 0x40C0_0000;

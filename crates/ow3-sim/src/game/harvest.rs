@@ -59,9 +59,6 @@ const UPDATE: u64 = 6;
 /// Ticks from a work start out of reach to the check that takes another
 /// tree (0.5 s), and from that check to the first hit on it.
 const SWITCH_CHECK: u64 = 100;
-/// The reach of the harvest of a tree, squared, in cells: (116 / 32 +
-/// 0.5) squared (SPEC-0029, "Arriving at the tree").
-const TREE_REACH_SQUARED: f32 = 17.015625;
 /// The radius round the current tree in which another is looked for
 /// (`Area1` of `Ahar`).
 const OTHER_TREES: f32 = 900.0;
@@ -806,54 +803,7 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         } else if wisp_tree(&s, h, target) {
             sit_on_tree(&mut s, h, target);
         } else if is_tree(&s, target) {
-            let tick = s.ticks;
-            super::table::tree_arrival_ended(&mut s, h);
-            // The check of the place: the range test or the touch test
-            // (SPEC-0029, "Arriving at the tree").
-            let passes = within_reach(&s, h, target) || touches_tree(&s, h, target);
-            if let Some(mut g) = get(&s, h)
-                && g.next_hit.is_none()
-            {
-                if passes && g.ready {
-                    // The swing starts; the first hit at its swing point
-                    // (c-RYP-1: peasant 0 at 1003 -> 1089, peasant 5 at
-                    // 1351 -> 1437).
-                    // After a tree that was gone, not before the end of the
-                    // pause (c-RYP-1: peasant 0, start 10125, swing 10129).
-                    let (point, _) = swing(&s, h);
-                    let start = match g.pause_end.take() {
-                        Some(p) if f32::from_bits(p) > f32::from_bits(s.update_time) => p,
-                        _ => s.update_time,
-                    };
-                    g.next_hit = Some(add(start, point));
-                    set(&mut s, h, Some(g));
-                } else if passes || g.retries > 0 {
-                    // The walk to the same tree again, with the search set
-                    // of a worker at its tree (c-RYP-1: peasant 0 at 997,
-                    // peasant 5 at 1309).
-                    if passes {
-                        g.retries = 2;
-                    } else {
-                        g.retries -= 1;
-                    }
-                    g.at_tree = true;
-                    set(&mut s, h, Some(g));
-                    walk_to_work(&mut s, h);
-                    if passes {
-                        super::table::tree_arrived(&mut s, h);
-                    }
-                    if let Some(mut g) = get(&s, h) {
-                        g.ready = true;
-                        set(&mut s, h, Some(g));
-                    }
-                } else {
-                    // The tree is dropped; another one 0.5 s later
-                    // (c-RYP-1: peasant 4 at 1243).
-                    g.switch_at = Some(tick + SWITCH_CHECK);
-                    set(&mut s, h, Some(g));
-                    super::table::tree_dropped(&mut s, h);
-                }
-            }
+            arrive_at_tree(&mut s, h, target);
         } else {
             drop(s);
         }
@@ -873,6 +823,82 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     // The rest of the work on trees; the hits are timers of the queue, in
     // order with the script's (`trees_hit_before`).
     trees_hit_before(vm, state, Some(0), false);
+}
+
+/// Worker `h` reaches tree `target`: the check of its place (SPEC-0029,
+/// "Arriving at the tree").
+pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
+    let tick = s.ticks;
+    super::table::tree_arrival_ended(s, h);
+    // The check of the place: the range test or the touch test
+    // (SPEC-0029, "Arriving at the tree").
+    let passes = within_reach(s, h, target) || touches_tree(s, h, target);
+    if let Some(mut g) = get(s, h)
+        && g.next_hit.is_none()
+    {
+        if passes && g.ready {
+            // The swing starts; the first hit at its swing point
+            // (c-RYP-1: peasant 0 at 1003 -> 1089, peasant 5 at
+            // 1351 -> 1437).
+            // After a tree that was gone, not before the end of the
+            // pause (c-RYP-1: peasant 0, start 10125, swing 10129).
+            let (point, _) = swing(s, h);
+            let start = match g.pause_end.take() {
+                Some(p) if f32::from_bits(p) > f32::from_bits(s.update_time) => p,
+                _ => s.update_time,
+            };
+            g.next_hit = Some(add(start, point));
+            set(s, h, Some(g));
+        } else if passes || g.retries > 0 {
+            // The walk to the same tree again, with the search set
+            // of a worker at its tree (c-RYP-1: peasant 0 at 997,
+            // peasant 5 at 1309).
+            if passes {
+                g.retries = 2;
+            } else {
+                g.retries -= 1;
+            }
+            g.at_tree = true;
+            set(s, h, Some(g));
+            walk_to_work(s, h);
+            if passes {
+                super::table::tree_arrived(s, h);
+            }
+            if let Some(mut g) = get(s, h) {
+                g.ready = true;
+                set(s, h, Some(g));
+            }
+        } else {
+            // The tree is dropped; another one 0.5 s later
+            // (c-RYP-1: peasant 4 at 1243).
+            g.switch_at = Some(tick + SWITCH_CHECK);
+            set(s, h, Some(g));
+            super::table::tree_dropped(s, h);
+        }
+    }
+}
+
+/// Worker `h` that reached its tree at its own update has its arrival
+/// there, among the updates of the tick (c-SEA-4: ghoul 42830's arrival
+/// records at 4.829888 before Human peasant 43481's wait at its mine,
+/// updated after it).
+pub(super) fn tree_reached_at_update(state: &mut State, h: u32) {
+    let Some(i) = state
+        .harvest_reached
+        .iter()
+        .position(|&(w, target, delivering)| {
+            w == h
+                && !delivering
+                && is_tree(state, target)
+                && !is_mine(state, target)
+                && !pays_for(state, h, target)
+                && !wisp_tree(state, h, target)
+        })
+    else {
+        return;
+    };
+    let (_, target, _) = state.harvest_reached.remove(i);
+    arrive_at_tree(state, h, target);
 }
 
 /// Initial melee-AI workers whose observed local path has reached an
@@ -1990,13 +2016,32 @@ fn touches_tree(state: &State, h: u32, tree: u32) -> bool {
 }
 
 /// Whether worker `h` is within the harvest's reach of tree `tree`.
+/// The reach of the harvest of a tree in cells, as bits: `Rng1` of the
+/// worker's lumber ability plus its collision, over 32 (SPEC-0029,
+/// "Arriving at the tree": 116 / 32 + 0.5 for a peasant; c-SEA-4: ghoul
+/// 42830, `Ahrl` 116 and collision 31, stops 143.7 from its tree).
+pub(super) fn tree_reach(state: &State, h: u32) -> u32 {
+    const PEASANT: u32 = 0x4084_0000;
+    let Some(u) = state.unit(Some(h)) else {
+        return PEASANT;
+    };
+    let ability = ability_of(state, u.type_id, code(b"Ahar"))
+        .filter(|a| f32::from_bits(a.range) > 0.0)
+        .or_else(|| ability_of(state, u.type_id, code(b"Ahrl")));
+    let (Some(a), Some(t)) = (ability, state.data.units.get(&u.type_id)) else {
+        return PEASANT;
+    };
+    ((f32::from_bits(a.range) + f32::from_bits(t.collision)) / 32.0).to_bits()
+}
+
 fn within_reach(state: &State, h: u32, tree: u32) -> bool {
     let (Some(u), Some([tx, ty])) = (state.unit(Some(h)), position(state, tree)) else {
         return false;
     };
     let d = |a: u32, b: u32| (f32::from_bits(a) - f32::from_bits(b)) / 32.0;
     let (dx, dy) = (d(u.x, tx), d(u.y, ty));
-    dx * dx + dy * dy <= TREE_REACH_SQUARED
+    let reach = f32::from_bits(tree_reach(state, h));
+    dx * dx + dy * dy <= reach * reach
 }
 
 /// Worker `h`, working out of reach of its tree, takes another: of the
@@ -3477,4 +3522,17 @@ pub(super) fn ai_gold_gathering(state: &State, h: u32) -> bool {
         && u.movement
             .is_some_and(|m| matches!(m.order, Order::Gather { target } if is_mine(state, target)));
     returning || at_mine || walking
+}
+
+/// Whether worker `h` gathers lumber now: walking to a tree, at it, or
+/// carrying lumber back (SPEC-0029, "The melee AI's worker counts").
+pub(super) fn ai_wood_gathering(state: &State, h: u32) -> bool {
+    let Some(u) = state.unit(Some(h)) else {
+        return false;
+    };
+    let carrying = get(state, h).is_some_and(|g| matches!(g.carry, Some((Resource::Lumber, _))));
+    let to_tree = u
+        .movement
+        .is_some_and(|m| matches!(m.order, Order::Gather { target } if is_tree(state, target)));
+    carrying || to_tree || at_tree(state, h)
 }

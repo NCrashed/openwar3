@@ -225,7 +225,23 @@ fn kind() {
             return;
         };
         eprintln!(
-            "type {code} hp {} mana {} start {} regen {} life regen {}",
+            "type {code} coll {} speed {} w1 {:?} w2 {:?} hp {} mana {} start {} regen {} life regen {}",
+            f32::from_bits(t.collision),
+            f32::from_bits(t.speed),
+            t.weapon.as_ref().map(|w| (
+                f32::from_bits(w.cooldown),
+                f32::from_bits(w.damage_point),
+                f32::from_bits(w.backswing),
+                w.damage,
+                &w.targets
+            )),
+            t.weapon2.as_ref().map(|w| (
+                f32::from_bits(w.cooldown),
+                f32::from_bits(w.damage_point),
+                f32::from_bits(w.backswing),
+                w.damage,
+                &w.targets
+            )),
             t.hp,
             f32::from_bits(t.max_mana),
             f32::from_bits(t.start_mana),
@@ -248,9 +264,12 @@ fn kind() {
                 })
                 .collect();
             eprintln!(
-                "ability {} code {} levels (cost, cooldown, duration) {levels:?}",
+                "ability {} code {} range {} data {:?} dur {} levels (cost, cooldown, duration) {levels:?}",
                 String::from_utf8_lossy(&a.to_be_bytes()),
-                String::from_utf8_lossy(&d.code.to_be_bytes())
+                String::from_utf8_lossy(&d.code.to_be_bytes()),
+                f32::from_bits(d.range),
+                d.data.map(f32::from_bits),
+                f32::from_bits(d.duration)
             );
         }
     });

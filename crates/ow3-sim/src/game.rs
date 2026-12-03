@@ -1457,6 +1457,9 @@ pub struct State {
     wisp_trees: BTreeMap<u32, (u32, u32)>,
     /// Where each wisp on a tree stood before it was put there.
     wisp_sat_from: BTreeMap<u32, [u32; 2]>,
+    /// The melee AI's wood trees per player and the place of the last one
+    /// handed out (SPEC-0029, "The melee AI's wood order").
+    ai_tree_lists: BTreeMap<i32, (Vec<u32>, usize)>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1659,6 +1662,7 @@ impl State {
             paying: BTreeMap::new(),
             wisp_trees: BTreeMap::new(),
             wisp_sat_from: BTreeMap::new(),
+            ai_tree_lists: BTreeMap::new(),
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),
@@ -4219,14 +4223,16 @@ fn ai_town_mine(state: &State, player: i32, town: i32) -> Option<u32> {
         .map(|(_, _, h)| h)
 }
 
-fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
-    // The first of its town's list: ranked from the town hall (SPEC-0029,
-    // "The melee AI's wood order"; c-SEA-4: 43481 sent to (8064, -10048)
-    // at 0.1, not to the nearest tree to it).
-    // PROVISIONAL: ranked by the straight distance; the game ranks by the
-    // path length from the hall, which gives the same first tree in the
-    // cases read.
-    let owner = state.unit(Some(worker))?.owner;
+/// The melee AI's list of wood trees for the worker's town: the 8 nearest
+/// to its town hall, nearest first (SPEC-0029, "The melee AI's wood order";
+/// c-SEA-4: 43481 sent to (8064, -10048) at 0.1, not to the nearest tree to
+/// it).
+/// PROVISIONAL: ranked by the straight distance; the game ranks by the path
+/// length from the hall, which gives the same order in the cases read.
+fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
+    let Some(owner) = state.unit(Some(worker)).map(|u| u.owner) else {
+        return Vec::new();
+    };
     let hall = state.units.iter().copied().find(|&h| {
         state.unit(Some(h)).is_some_and(|u| {
             u.owner == owner
@@ -4237,25 +4243,58 @@ fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
                 )
         })
     });
-    let worker = match hall {
-        Some(h) => state.unit(Some(h))?,
-        None => state.unit(Some(worker))?,
+    let Some(from) = state.unit(Some(hall.unwrap_or(worker))) else {
+        return Vec::new();
     };
-    state
+    let mut trees: Vec<(f32, u32)> = state
         .objects
         .iter()
         .filter_map(|(&h, object)| match object {
             Object::Destructable(tree)
                 if tree.alive && state.data.trees.contains(&tree.type_id) =>
             {
-                let dx = f32::from_bits(tree.x) - f32::from_bits(worker.x);
-                let dy = f32::from_bits(tree.y) - f32::from_bits(worker.y);
+                let dx = f32::from_bits(tree.x) - f32::from_bits(from.x);
+                let dy = f32::from_bits(tree.y) - f32::from_bits(from.y);
                 Some((dx * dx + dy * dy, h))
             }
             _ => None,
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
-        .map(|(_, h)| h)
+        .collect();
+    trees.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    trees.into_iter().take(8).map(|(_, h)| h).collect()
+}
+
+/// The first tree of the worker's town list.
+fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
+    let owner = state.unit(Some(worker))?.owner;
+    match state.ai_tree_lists.get(&owner) {
+        Some((list, _)) => list.first().copied(),
+        None => ai_tree_list(state, worker).first().copied(),
+    }
+}
+
+/// The tree the AI hands out to a worker it sends to wood: the next place
+/// of its town list, made at its first wood assignment and then kept. A
+/// place whose tree is gone is skipped (SPEC-0029, "The melee AI's wood
+/// order"; c-SEA-4: ghoul 42830 gets the first tree at 2.1, the second at
+/// 4.1).
+fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
+    let owner = state.unit(Some(worker))?.owner;
+    if !state.ai_tree_lists.contains_key(&owner) {
+        let list = ai_tree_list(state, worker);
+        state.ai_tree_lists.insert(owner, (list, usize::MAX));
+    }
+    let (list, cursor) = state.ai_tree_lists.get(&owner)?.clone();
+    let mut place = cursor;
+    for _ in 0..list.len() {
+        place = place.wrapping_add(1) % list.len();
+        let tree = list[place];
+        if matches!(state.objects.get(&tree), Some(Object::Destructable(t)) if t.alive) {
+            state.ai_tree_lists.insert(owner, (list, place));
+            return Some(tree);
+        }
+    }
+    None
 }
 
 /// Natives whose meaning belongs to a player-bound AI VM. The ordinary
@@ -5241,7 +5280,10 @@ fn register_ai_natives(
                             && harvest::ai_wood_harvester(&state, h)
                             // Only one the AI had on wood before (c-SEA-4: ghoul 42830's
                             // first wood assignment at 2.1 gives it a tree).
-                            && wood_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber);
+                            && wood_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber)
+                            // and gathering wood now (4.1: walking off the Ziggurat's
+                            // site, it is given a tree again).
+                            && harvest::ai_wood_gathering(&state, h);
                         let tree = (!retained)
                             .then(|| ai_nearest_tree(&state, h))
                             .flatten()
@@ -5261,6 +5303,7 @@ fn register_ai_natives(
             workers.truncate(wanted);
             let taken = workers.len();
             for (worker, tree) in workers {
+                let tree = tree.and_then(|_| ai_wood_tree(&mut state, worker));
                 match tree {
                     Some(tree) => {
                         // A wisp the pass finds on its order to a tree is given

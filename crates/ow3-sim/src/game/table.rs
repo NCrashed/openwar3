@@ -847,12 +847,22 @@ pub(super) fn ai_produce_followups_due(state: &mut super::State, limit: u32) {
                 super::Object::Unit(u) => {
                     u.owner == owner
                         && u.alive
+                        // Only one walking to its mine with nothing (c-SEA-1 and
+                        // c-SEA-2 at 3.99; c-SEA-4: none, the Orc peons there
+                        // return with gold).
+                        && super::harvest::carried(state, h).is_none()
+                        && u
+                            .movement
+                            .is_some_and(|m| matches!(m.order, super::movement::Order::Gather { .. }))
                         && u.entries.order.len() == 8
                         && state.data.units.get(&u.type_id).is_some_and(|t| t.worker)
                 }
                 _ => false,
             })
         });
+        if worker.is_none() {
+            continue;
+        }
         let cleanup = worker
             .and_then(|h| state.objects.get_mut(&h))
             .and_then(|object| match object {
@@ -3635,19 +3645,25 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
                         .collect();
                 }
             } else {
-                e.harvest_arrive = parts[kept_end - 2..kept_end]
+                // A worker sent to a tree gives up one part at its arrival
+                // (c-SEA-4: ghoul 42830's 45110 at 4.829888, 45109 kept to
+                // its return order).
+                let at_arrival = if tree && !no_world_target { 1 } else { 2 };
+                e.harvest_arrive = parts[kept_end - at_arrival..kept_end]
                     .iter()
                     .rev()
                     .copied()
                     .collect();
                 let order_start = first_temporary + 1;
-                e.order = parts[order_start..kept_end - 2]
+                e.order = parts[order_start..kept_end - at_arrival]
                     .iter()
                     .rev()
                     .copied()
                     .collect();
             }
-            if capture_cleanup {
+            // A worker sent to a tree keeps its records with its order
+            // (c-SEA-4: ghoul 42830 at 4.1, 45102 .. 45109 to its return).
+            if capture_cleanup && !tree {
                 e.ai_harvest_cycle = e.order.clone();
                 e.ai_harvest_cycle_before = before;
                 cleanup = std::mem::take(&mut e.harvest_arrive);

@@ -253,10 +253,8 @@ pub(super) fn life_rate(data: &UnitType, hero_part: u32, night: bool) -> u32 {
 /// `CreateUnit` and its kin: a unit that is not a building and whose
 /// footprint at the snapped point overlaps another unit's is moved to the
 /// centre of the first cell of a ring search round its own cell where it
-/// overlaps none (SPEC-0013, "Occupied ground").
-///
-/// PROVISIONAL: unpassable terrain and buildings are not tested; they do
-/// not move the unit here.
+/// overlaps none and the cells are passable for its move type (SPEC-0013,
+/// "Occupied ground").
 pub(super) fn create_unit_by_script(
     state: &mut State,
     owner: i32,
@@ -294,18 +292,42 @@ fn ring_place(state: &State, type_id: i32, at: [u32; 2], except: Option<u32>) ->
     let Some(t) = state.data.units.get(&type_id).filter(|t| !t.building) else {
         return (at[0], at[1]);
     };
-    ring_place_class(state, crate::path::size_class(t.collision), at, except)
+    // A new unit also needs passable cells for its move type (SPEC-0013,
+    // "Occupied ground"; c-SEA-4: sea turtle 40878 made at (-1931.9,
+    // 3610.8) with closed cells under its footprint, standing at (-1904,
+    // 3632)).
+    // PROVISIONAL: read for this amphibious one; flying and floating units
+    // are not tested.
+    let terrain = match t.move_type.as_str() {
+        _ if except.is_some() => None,
+        "amph" => state.amphibious.as_ref(),
+        "foot" | "horse" => state.grid.as_ref(),
+        _ => None,
+    };
+    ring_place_on(
+        state,
+        crate::path::size_class(t.collision),
+        at,
+        except,
+        terrain,
+    )
 }
 
 /// Where a melee AI's town marker stands: its point placed as a unit of
 /// size class 0 (SPEC-0021, "Town markers of the melee AI"; c-SEA-2: the
 /// Human mine marker off peasant 12064, (8896, -9888) -> (8944, -9840)).
 pub(super) fn marker_place(state: &State, at: [u32; 2]) -> [u32; 2] {
-    let (x, y) = ring_place_class(state, 0, at, None);
+    let (x, y) = ring_place_on(state, 0, at, None, None);
     [x, y]
 }
 
-fn ring_place_class(state: &State, class: u8, at: [u32; 2], except: Option<u32>) -> (u32, u32) {
+fn ring_place_on(
+    state: &State,
+    class: u8,
+    at: [u32; 2],
+    except: Option<u32>,
+    terrain: Option<&crate::path::Grid>,
+) -> (u32, u32) {
     use crate::path::{occupied_cells, size_class};
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let cells = |p: [u32; 2]| super::follow::to_cells(super::movement::relative(p, min));
@@ -326,7 +348,11 @@ fn ring_place_class(state: &State, class: u8, at: [u32; 2], except: Option<u32>)
         }
     }
 
-    let free = |c: [u32; 2]| occupied_cells(c, class).iter().all(|k| !taken.contains(k));
+    let free = |c: [u32; 2]| {
+        occupied_cells(c, class)
+            .iter()
+            .all(|k| !taken.contains(k) && terrain.is_none_or(|g| g.passable(k.0, k.1)))
+    };
     let here = cells(at);
     if free(here) {
         return (at[0], at[1]);

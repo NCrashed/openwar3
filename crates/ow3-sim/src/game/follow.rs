@@ -354,13 +354,23 @@ fn others(state: &State, h: u32) -> Others {
         // hiding its goal at 50.548485, hub #15).
         // So is a worker in its standby at its mine (c-SEA-1: peon 11229 at
         // (670.5, 665.5) in peon 2276's search of 116.814).
-        let standby: Vec<u32> = state.mine_standby.iter().map(|s| s.0).collect();
+        // Only from the tick after its standby starts (c-SEA-4: peon 42348,
+        // put by its mine at 13.888670 and on standby at 13.918665, first
+        // blocks peon 42556 at 13.948660).
+        let tick = state.ticks;
+        let counted = |s: &(u32, u8, u64, u32, u32)| s.1 >= 1 && u64::from(s.3) < tick;
+        let standby: Vec<u32> = state
+            .mine_standby
+            .iter()
+            .filter(|s| counted(s))
+            .map(|s| s.0)
+            .collect();
         for o in super::harvest::waiting(state)
             .chain(super::harvest::at_work_on_trees(state))
             .chain(standby)
         {
             if !super::harvest::standing_at_work(state, o)
-                && !state.mine_standby.iter().any(|s| s.0 == o)
+                && !state.mine_standby.iter().any(|s| s.0 == o && counted(s))
             {
                 continue;
             }

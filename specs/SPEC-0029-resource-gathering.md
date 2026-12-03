@@ -1218,8 +1218,14 @@ the timing of the lumber swing. Read in `c-SDE-1`.
 7. The gold trip speed bonus when the worker stops gathering, and its
    order against the other events of the entry tick.
 8. The tree of a newly trained wisp's first order (`c-SEA-4` 41816 at
-   14.128630, 33631 at 45.598156). It is not the AI's wood assignment
-   (see "The melee AI's wood order"), but most likely the rally point.
+   14.1, 33631 at 45.6). It comes from the AI's tree cursor, not from a
+   rally point.
+   - The AI gives a new worker with no job a wood order on a picked tree.
+     The Night Elf cursor moves twice for each trained wisp (14.1:
+     places 2 and 3; 45.596: places 8 and 1).
+   - 41816 gets place 3. 33631 gets place 2, which neither pick gave.
+   - The check that passes a picked tree over (most likely a tree a wisp
+     holds or is sent to) is open.
 
 ## Sources
 

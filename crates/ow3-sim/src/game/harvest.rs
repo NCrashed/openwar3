@@ -220,7 +220,7 @@ pub(super) fn is_mine(state: &State, h: u32) -> bool {
 }
 
 /// Whether `h` is a living tree.
-fn is_tree(state: &State, h: u32) -> bool {
+pub(super) fn is_tree(state: &State, h: u32) -> bool {
     matches!(state.objects.get(&h), Some(Object::Destructable(d))
         if d.alive && state.data.trees.contains(&d.type_id))
 }
@@ -892,13 +892,18 @@ pub(super) fn tree_reached_at_update(state: &mut State, h: u32) {
                 && is_tree(state, target)
                 && !is_mine(state, target)
                 && !pays_for(state, h, target)
-                && !wisp_tree(state, h, target)
         })
     else {
         return;
     };
     let (_, target, _) = state.harvest_reached.remove(i);
-    arrive_at_tree(state, h, target);
+    // A wisp goes into its tree there too (c-SEA-4: wisp 43103 at
+    // 1.049999, before the walks of the units updated after it).
+    if wisp_tree(state, h, target) {
+        sit_on_tree(state, h, target);
+    } else {
+        arrive_at_tree(state, h, target);
+    }
 }
 
 /// Initial melee-AI workers whose observed local path has reached an
@@ -3196,6 +3201,15 @@ fn wisp_lumber(state: &mut State) {
 /// PROVISIONAL: whether `stop` keeps it on the tree is not read.
 fn wisp_order_given(state: &mut State, h: u32) {
     state.wisp_trees.retain(|_, &mut (w, _)| w != h);
+    // Its four records of the tree go 5 s later (c-SEA-4: wisp 43103's
+    // 44613, 44614, 44612, 44611 at q 6.1 by its order of 1.1).
+    // PROVISIONAL: read on this one; what the 5 s are is not read.
+    if let Some(r) = state.table.wisp_tree_records.remove(&h) {
+        let q = add(state.timers.time(), 5.0f32.to_bits());
+        for i in [2, 3, 1, 0] {
+            state.table.free_at_q(q, r[i], "wisp: out of the tree");
+        }
+    }
     // It comes out of the tree where it stood before it went in (c-SEA-4:
     // wisp 43103 back at (8630.83, -5780.21) by its order of 1.099999).
     // PROVISIONAL: read on this one.

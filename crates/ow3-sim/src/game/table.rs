@@ -81,6 +81,9 @@ pub struct ObjectTable {
     /// (`movement::clear_site`), and those records once taken.
     pub site_moves: Vec<u32>,
     pub site_moved: Vec<(u32, Vec<u32>)>,
+    pub site_move_cleanup: Vec<u32>,
+    /// The four records of each wisp in a tree (`wisp_sat`).
+    pub wisp_tree_records: std::collections::BTreeMap<u32, Vec<u32>>,
     /// Start wisps whose AI wood order made their walk (`ai_wisp_wood_tail`).
     pub wood_walk_ready: std::collections::BTreeMap<u32, (Vec<u32>, Vec<(u64, u32)>, Vec<u32>)>,
     /// A gold mine had a worker inside (its object taken).
@@ -357,6 +360,8 @@ impl ObjectTable {
             map_destructables_done: false,
             site_moves: Vec::new(),
             site_moved: Vec::new(),
+            site_move_cleanup: Vec::new(),
+            wisp_tree_records: std::collections::BTreeMap::new(),
             wood_walk_ready: Default::default(),
             early: Vec::new(),
             cast_at_once: false,
@@ -563,6 +568,9 @@ impl ObjectTable {
                 self.defer(entry, "AI harvest: plan cleanup");
             }
             self.ai_harvest_cleanup_armed = false;
+        }
+        for entry in std::mem::take(&mut self.site_move_cleanup) {
+            self.defer(entry, "site move: old order");
         }
         for (_, records) in &moved {
             for &entry in records[8..14].iter().rev() {
@@ -1117,6 +1125,12 @@ pub struct UnitEntries {
     pub channel: Option<u32>,
     /// The object of a Blizzard wave's buff on it.
     pub blizzard_buff: Option<(u32, u32)>,
+    /// The kept records of its move off an AI building's site, the newest
+    /// first (SPEC-0026).
+    pub site_move: Vec<u32>,
+    /// The kept arrival records of its recycled guard position and the
+    /// queue time from which its visit frees them.
+    pub guard_retained: Option<(u32, Vec<u32>)>,
     /// The parts of a harvest order freed when the walk to the mine ends.
     pub harvest_arrive: Vec<u32>,
     /// A melee-AI assignment's retained order layout, released when that
@@ -2632,6 +2646,7 @@ pub(super) fn order_ended_with(state: &mut super::State, h: u32, swing_end: Opti
         );
         old.extend(std::mem::take(&mut e.acquisition));
         old.extend(std::mem::take(&mut e.order));
+        old.extend(std::mem::take(&mut e.site_move));
         old
     });
     // Those of an order lost with its target, still waiting for the
@@ -3552,8 +3567,25 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         state.table.defer(kept, "recycled guard: kept record");
     }
     let released = std::mem::take(&mut state.table.ai_builder_released);
+    // A unit moved off a site: its old order's records go first, then the
+    // record, then those of its move (c-SEA-4: ghoul 42830 at 4.1, 44893,
+    // 45100, 45020 .. 45015, 45013).
+    let site_move = entries(state, h)
+        .map(|e| std::mem::take(&mut e.site_move))
+        .unwrap_or_default();
+    if !site_move.is_empty() {
+        let old = entries(state, h)
+            .map(|e| std::mem::take(&mut e.order))
+            .unwrap_or_default();
+        for o in old {
+            state.table.defer(o, "order end");
+        }
+    }
     if !released {
         state.table.defer(record, "order record");
+    }
+    for o in site_move {
+        state.table.defer(o, "site move: kept");
     }
     let ai_reassignment = std::mem::take(&mut state.table.ai_harvest_reassigning);
     if ai_reassignment {
@@ -4128,11 +4160,13 @@ pub(super) fn recycled_guards_arrived(state: &mut super::State) {
                 }
             }
         }
+        // Its other two arrival records go at its first visit from 0.045 s
+        // on (c-SEA-4: ghoul 42830's 44588, 44587 at 1.049999, its update
+        // before wisp 43103's).
         let retained_at = ow3_math::add(state.update_time, 0.045f32.to_bits());
-        for &entry in arrival[1..].iter().rev() {
-            state
-                .table
-                .free_at_q(retained_at, entry, "recycled guard: retained");
+        let retained: Vec<u32> = arrival[1..].iter().rev().copied().collect();
+        if let Some(e) = entries(state, h) {
+            e.guard_retained = Some((retained_at, retained));
         }
         // Its late record and its new walk go with its next order: the record
         // among that order's deferred frees, the walk at its visit an update
@@ -9420,7 +9454,8 @@ pub(super) fn ai_wisp_wood_order(state: &mut super::State, h: u32, tree: u32) {
 /// wisp 43103 at 1.049999, 44611 .. 44614; 44291 freed at 1.050099).
 pub(super) fn wisp_sat(state: &mut super::State, h: u32) {
     let tick = state.table.now;
-    state.table.take_n(tick, 4, "wisp: in the tree");
+    let made = state.table.take_n(tick, 4, "wisp: in the tree");
+    state.table.wisp_tree_records.insert(h, made);
     let first = entries(state, h).and_then(|e| (!e.order.is_empty()).then(|| e.order.remove(0)));
     if let Some(e) = first {
         state.table.defer(e, "order end");
@@ -9442,6 +9477,28 @@ pub(super) fn site_moves_taken(state: &mut super::State) {
         if let Some(e) = entries(state, h) {
             e.walk = vec![records[16], records[15]];
             e.walk_ready = true;
+            e.site_move = records[2..8]
+                .iter()
+                .rev()
+                .copied()
+                .chain([records[0]])
+                .collect();
+        }
+    }
+}
+
+/// Unit `h`'s visit in the updates of a tick: the kept arrival records of
+/// its recycled guard position go once their time has come.
+pub(super) fn guard_retained_due(state: &mut super::State, h: u32) {
+    let now = state.update_time;
+    let due = entries(state, h).and_then(|e| {
+        e.guard_retained
+            .take_if(|(at, _)| f32::from_bits(*at) <= f32::from_bits(now))
+    });
+    if let Some((_, records)) = due {
+        let tick = state.table.now;
+        for entry in records {
+            state.table.free(tick, entry, "recycled guard: retained");
         }
     }
 }

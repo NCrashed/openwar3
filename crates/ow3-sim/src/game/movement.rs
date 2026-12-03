@@ -3717,6 +3717,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             continue;
         }
         visited = Some(h);
+        super::table::guard_retained_due(state, h);
         super::harvest::visit_steps(state, Some(h));
         // A builder's accepted plan starts at its own visit, among the
         // batch's walks (c-SEA-1: the Orc Altar at 1.499999 before peon
@@ -8838,6 +8839,17 @@ fn clear_site(state: &mut State, builder: u32, type_id: i32, site: [u32; 2]) {
             [x, y + oy]
         };
         order(state, h, Order::Point, ORDER_MOVE, point.map(f32::to_bits));
+        // Its harvest order's kept parts go with the plan's cleanup, the
+        // newest first; the order's own record stays (c-SEA-4: ghoul
+        // 42830's 44901 .. 44894 at 3.430063).
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            let mut old = std::mem::take(&mut u.entries.harvest_arrive);
+            let n = u.entries.order.len().saturating_sub(1);
+            old.extend(u.entries.order.drain(..n));
+            let table = &state.table;
+            old.sort_unstable_by_key(|&e| std::cmp::Reverse(table.creation_of(e)));
+            state.table.site_move_cleanup.extend(old);
+        }
         state.table.site_moves.push(h);
     }
 }

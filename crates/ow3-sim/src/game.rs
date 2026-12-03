@@ -4219,7 +4219,27 @@ fn ai_town_mine(state: &State, player: i32, town: i32) -> Option<u32> {
 }
 
 fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
-    let worker = state.unit(Some(worker))?;
+    // The first of its town's list: ranked from the town hall (SPEC-0029,
+    // "The melee AI's wood order"; c-SEA-4: 43481 sent to (8064, -10048)
+    // at 0.1, not to the nearest tree to it).
+    // PROVISIONAL: ranked by the straight distance; the game ranks by the
+    // path length from the hall, which gives the same first tree in the
+    // cases read.
+    let owner = state.unit(Some(worker))?.owner;
+    let hall = state.units.iter().copied().find(|&h| {
+        state.unit(Some(h)).is_some_and(|u| {
+            u.owner == owner
+                && u.alive
+                && matches!(
+                    &u.type_id.to_be_bytes(),
+                    b"htow" | b"ogre" | b"unpl" | b"etol"
+                )
+        })
+    });
+    let worker = match hall {
+        Some(h) => state.unit(Some(h))?,
+        None => state.unit(Some(worker))?,
+    };
     state
         .objects
         .iter()
@@ -4972,8 +4992,10 @@ fn register_ai_natives(
                                         && !u.movement.is_some_and(|m| {
                                             matches!(
                                                 m.order,
-                                                movement::Order::Gather { .. } | movement::Order::Build { .. }
-                                            )
+                                                movement::Order::Gather { target } if harvest::is_mine(&state, target)
+                                            ) || matches!(m.order, movement::Order::Build { .. })
+                                            // (one walking to a tree is taken: c-SEA-4, peasant
+                                            // 43481 at 2.1)
                                         })
                                         || !harvest::ai_gold_ordered(&state, h, mine)
                                             && (u.movement.is_none()
@@ -5222,7 +5244,10 @@ fn register_ai_natives(
                                 .unit(Some(h))
                                 .and_then(|u| state.data.units.get(&u.type_id))
                                 .is_some_and(|t| !t.worker)
-                            && harvest::ai_wood_harvester(&state, h);
+                            && harvest::ai_wood_harvester(&state, h)
+                            // Only one the AI had on wood before (c-SEA-4: ghoul 42830's
+                            // first wood assignment at 2.1 gives it a tree).
+                            && wood_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber);
                         let tree = (!retained)
                             .then(|| ai_nearest_tree(&state, h))
                             .flatten()

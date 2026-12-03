@@ -250,6 +250,11 @@ fn takes(state: &State, h: u32, owner: i32, resource: Resource) -> bool {
 /// Whether worker `h` can gather from `target` (a gold mine or a tree).
 pub(super) fn can_harvest(state: &State, h: u32, target: u32) -> bool {
     gathering(state, h).is_some() && (is_mine(state, target) || is_tree(state, target))
+        // A ghoul on lumber (`Ahrl`; c-SEA-4: ghoul 42830 at 2.1).
+        || is_tree(state, target)
+            && state
+                .unit(Some(h))
+                .is_some_and(|u| ability_of(state, u.type_id, code(b"Ahrl")).is_some())
         || pays_for(state, h, target)
         || wisp_tree(state, h, target)
 }

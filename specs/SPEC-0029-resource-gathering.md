@@ -431,6 +431,18 @@ every look-ahead cell test near mine 700:
   - What returns it to the cycle state, and why it came out without
     a load, was not read.
 
+A worker on a build order checks with the ground kind only, so it passes
+the cells of cycle workers as well; its own cells are ordinary.
+`c-SEA-4` 0.33 .. 0.45:
+- Human peasant 43759 walks to its Altar site (9120, -9632) and makes
+  look-ahead tests on cells (662, 73), (663, 73) and (664, 71 .. 73).
+- Start peasant 43619 (harvest, cycle-only cells, at (8915.41,
+  -9946.01) .. (8938.17, -9963.16)) is in (662, 73) at 0.33 .. 0.39
+  and is passed. The two come within 10.8 of each other at 0.45, and
+  neither waits.
+- 43619's own checks (gathering kind) pass 43759's ordinary cells as
+  well.
+
 **A worker that starts waiting pushes others aside.** A worker that
 reaches an occupied mine stands, and at its next update it starts to
 wait (its cells now block as those of a standing unit). At that moment

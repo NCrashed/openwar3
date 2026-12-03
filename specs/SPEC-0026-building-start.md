@@ -520,6 +520,59 @@ other searches the first free site passes. The classes of every point
 for the farm of 47.762 are in
 `game-data/1.27b/replays/c-SEA-2.buildsite-47.762-classes.tsv`.
 
+
+**Units on the site are moved away.** When a builder gets the order to
+build at a site (read for a computer player's `SetProduce`; the order
+is given at once, before the builder walks), the engine sends the units
+standing on the site to points just outside it, with a move order
+(851986).
+- When:
+  - in the order, after the builder's first 2 records and before its
+    other 16;
+  - not at the builder's arrival.
+- Which units: those near the site are visited in turn. The builder and
+  hidden units are skipped. A unit whose place is on the building's
+  footprint is moved; the others are left alone.
+  - `c-SEA-4` 3.429963: acolytes 42864 (8913.79, 4173.80) and 42903
+    (9104.00, 4312.00) are visited and left. Ghoul 42830 at (9256.91,
+    4505.40) is moved.
+  - Which units count as near, which owners are moved, and whether a
+    unit that is not on the footprint but blocks it counts were not
+    read: one case, own units only.
+- The footprint is the building's square at the site:
+  - for the ziggurat (9312, 4576), x 9216 .. 9408 and y 4480 .. 4672;
+  - its distances from the unit's place `(x, y)` are `dL = x - left`,
+    `dR = right - x`, `dB = y - bottom` and `dT = top - y`.
+- The point, with two draws `r1`, `r2` from the script generator
+  (uniform in [0, 1), the same draws as GetRandomReal(0, 1); E changes),
+  made in this order:
+  - `ox = 32 r1`, `oy = 32 r2`;
+  - `dx = min(dL, dR)`, `dy = min(dB, dT)`;
+  - `m = c + 128`, with `c` the moved unit's type value (31 for the
+    ghoul; most likely its collision size, not checked against the
+    unit data);
+  - if `dy <= dx`, it leaves through the bottom or the top:
+    `x' = x + ox`, and `y' = top + m + oy` if `dy` equals `dT`,
+    otherwise `y' = bottom - m - oy`;
+  - otherwise it leaves through the left or the right:
+    `y' = y + oy`, and `x' = right + m + ox` if `dx` equals `dR`,
+    otherwise `x' = left - m - ox`. This branch is read from the same
+    routine and was not met in a case.
+- Check, `c-SEA-4` 3.429963:
+  - dL 40.91, dR 151.09, dB 25.40, dT 166.60;
+  - r1 0.483531, r2 0.860842, so ox 15.473 and oy 27.547;
+  - m = 31 + 128 = 159;
+  - point (9256.91 + 15.473, 4480 - 159 - 27.547) = (9272.38, 4293.45),
+    as the ghoul's order.
+- Records of the move order (ghoul 42830):
+  - after the two draws, 45013(33567), then 45014 .. 45029 (16);
+  - 45027(41917) is freed at once;
+  - in the deferred run (q 3.434963), 45014 and 45026 .. 45021 are
+    freed;
+  - 45013, 45015 .. 45020, 45028 and 45029 are kept.
+  - The ghoul searches to the point at its next movement update
+    (3.449962) and walks from 3.509961.
+
 ## Edge cases
 
 - In one test five of twenty script build orders were not executed at

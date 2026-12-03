@@ -77,6 +77,10 @@ pub struct ObjectTable {
     pub destructable_paths: std::collections::BTreeMap<u32, Vec<u32>>,
     /// The map file's destructables have taken their objects.
     pub map_destructables_done: bool,
+    /// Units moved off a building's site whose records the build order takes
+    /// (`movement::clear_site`), and those records once taken.
+    pub site_moves: Vec<u32>,
+    pub site_moved: Vec<(u32, Vec<u32>)>,
     /// Start wisps whose AI wood order made their walk (`ai_wisp_wood_tail`).
     pub wood_walk_ready: std::collections::BTreeMap<u32, (Vec<u32>, Vec<(u64, u32)>, Vec<u32>)>,
     /// A gold mine had a worker inside (its object taken).
@@ -351,6 +355,8 @@ impl ObjectTable {
             recycled_guards: Vec::new(),
             destructable_paths: std::collections::BTreeMap::new(),
             map_destructables_done: false,
+            site_moves: Vec::new(),
+            site_moved: Vec::new(),
             wood_walk_ready: Default::default(),
             early: Vec::new(),
             cast_at_once: false,
@@ -532,10 +538,25 @@ impl ObjectTable {
     }
 
     fn ai_produce(&mut self, tick: u64) {
-        let made = self.take_n(tick, 17, "SetProduce");
+        // The builder's first two, then for each unit moved off the site
+        // one kept and 16 (the 14th freed at once), then the rest (SPEC-0026,
+        // "Units on the site are moved away"; c-SEA-4: ghoul 42830's 45013 ..
+        // 45029 between the acolyte's 45012 and 45030).
+        let mut made = self.take_n(tick, 2, "SetProduce");
+        let mut moved = Vec::new();
+        for h in std::mem::take(&mut self.site_moves) {
+            let mut records = vec![self.take(tick, "site move")];
+            records.extend(self.take_n(tick, 16, "site move"));
+            self.free(tick, records[14], "site move");
+            moved.push((h, records));
+        }
+        made.extend(self.take_n(tick, 15, "SetProduce"));
         self.free(tick, made[14], "SetProduce");
         let final_record = self.take(tick, "SetProduce");
         self.defer(made[1], "SetProduce");
+        for (_, records) in &moved {
+            self.defer(records[1], "site move");
+        }
         // The order frees its builder's previous order records only.
         if !std::mem::take(&mut self.ai_produce_keeps_cleanup) {
             for entry in std::mem::take(&mut self.ai_harvest_cleanup) {
@@ -543,9 +564,15 @@ impl ObjectTable {
             }
             self.ai_harvest_cleanup_armed = false;
         }
+        for (_, records) in &moved {
+            for &entry in records[8..14].iter().rev() {
+                self.defer(entry, "site move");
+            }
+        }
         for &entry in made[8..14].iter().rev() {
             self.defer(entry, "SetProduce");
         }
+        self.site_moved.extend(moved);
         self.ai_supply_records = vec![
             made[7],
             made[16],
@@ -3508,6 +3535,12 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     // and gives up one more part (c-SEA-1: peon 11299 at 61.499996, 19520
     // kept, 19534 .. 19530 freed). PROVISIONAL: read on this one; which
     // records keep what is not read.
+    // A kept record of its computer tail goes with its next order, first
+    // (c-SEA-4: ghoul 42830's 43926 at its wood order of 2.1, as at
+    // `ai_wood_without_target`).
+    if let Some(kept) = entries(state, h).and_then(|e| e.guard_kept.take()) {
+        state.table.defer(kept, "recycled guard: kept record");
+    }
     let released = std::mem::take(&mut state.table.ai_builder_released);
     if !released {
         state.table.defer(record, "order record");
@@ -9323,6 +9356,12 @@ pub(super) fn ai_wisp_wood_order(state: &mut super::State, h: u32, tree: u32) {
     let made = state.table.take_n(tick, 3, "AI wood assignment");
     let run = state.table.take_n(tick, 16, "AI wood order");
     state.table.free(tick, run[13], "AI wood order: helper");
+    // The rest of its old wood order goes after the new order's target
+    // (c-SEA-4: 43103's 44282, then 43181 .. 43174, then 44283, 44281 at
+    // 0.100100).
+    let old = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
     let Some(at) = (match state.objects.get(&tree) {
         Some(super::Object::Destructable(d)) => Some([d.x, d.y]),
         _ => None,
@@ -9337,8 +9376,10 @@ pub(super) fn ai_wisp_wood_order(state: &mut super::State, h: u32, tree: u32) {
         at,
     );
     let order = |i: usize| run[1 + i];
-    for e in [made[1], made[2], made[0]]
+    for e in [made[1]]
         .into_iter()
+        .chain(old)
+        .chain([made[2], made[0]])
         .chain((7..12).rev().map(order))
     {
         state.table.defer(e, "AI wood order");
@@ -9367,5 +9408,24 @@ pub(super) fn wisp_sat(state: &mut super::State, h: u32) {
     let first = entries(state, h).and_then(|e| (!e.order.is_empty()).then(|| e.order.remove(0)));
     if let Some(e) = first {
         state.table.defer(e, "order end");
+    }
+}
+
+/// The units moved off a building's site walk on the walk of their move's
+/// records, the last two (`movement::clear_site`).
+pub(super) fn site_moves_taken(state: &mut super::State) {
+    for (h, records) in std::mem::take(&mut state.table.site_moved) {
+        let given = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .map(|m| m.given);
+        if let Some(given) = given {
+            state.table.walk_key.insert(records[16], given);
+            state.table.walk_key.insert(records[15], given);
+        }
+        if let Some(e) = entries(state, h) {
+            e.walk = vec![records[16], records[15]];
+            e.walk_ready = true;
+        }
     }
 }

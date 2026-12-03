@@ -3054,6 +3054,7 @@ pub(super) fn ai_supply_orders_due(state: &mut State, limit: u32) {
             .or_default() -= lumber;
         ai_reassigned(state, worker, false);
         set_attack_move(state, worker, None);
+        clear_site(state, worker, type_id, site);
 
         // The retained harvest agent is committed at this boundary. Its
         // observed pose is offset from the Ziggurat site; the general layout
@@ -8767,4 +8768,78 @@ pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Opt
         }
     }
     fallback.iter().rev().find_map(|f| *f)
+}
+
+/// The units standing on the square of a building ordered at `site` are
+/// sent just outside it with a move order (SPEC-0026, "Units on the site
+/// are moved away"): two script draws each, the side nearest to it, the
+/// type's collision size plus 128 out. Their records come in the build
+/// order's (`table::ObjectTable::ai_produce`).
+/// PROVISIONAL: read on one unit (c-SEA-4: ghoul 42830 at 3.429963); which
+/// units count as near and which owners move are not read.
+fn clear_site(state: &mut State, builder: u32, type_id: i32, site: [u32; 2]) {
+    let facing = super::facing::from_degrees(270f32.to_bits());
+    let Some((x0, x1, y0, y1)) =
+        super::obstacles::texture_rect(state, type_id, site[0], site[1], facing)
+    else {
+        return;
+    };
+    let min = [
+        real_of(state.world_bounds[0]),
+        real_of(state.world_bounds[1]),
+    ];
+    let (left, right) = (min[0] + 32.0 * x0 as f32, min[0] + 32.0 * (x1 + 1) as f32);
+    let (bottom, top) = (min[1] + 32.0 * y0 as f32, min[1] + 32.0 * (y1 + 1) as f32);
+    let on: Vec<u32> = state
+        .units
+        .iter()
+        .copied()
+        .filter(|&h| h != builder)
+        .filter(|&h| {
+            state.unit(Some(h)).is_some_and(|u| {
+                let (x, y) = (real_of(u.x), real_of(u.y));
+                u.alive
+                    && !u.hidden
+                    && !state.data.units.get(&u.type_id).is_some_and(|t| t.building)
+                    && left <= x
+                    && x <= right
+                    && bottom <= y
+                    && y <= top
+            })
+        })
+        .collect();
+    for h in on {
+        let Some((x, y, size)) = state.unit(Some(h)).map(|u| {
+            let size = state
+                .data
+                .units
+                .get(&u.type_id)
+                .map_or(0.0, |t| real_of(t.collision));
+            (real_of(u.x), real_of(u.y), size)
+        }) else {
+            continue;
+        };
+        let ox = 32.0 * real_of(state.random.fraction());
+        let oy = 32.0 * real_of(state.random.fraction());
+        let m = size + 128.0;
+        let (dl, dr, db, dt) = (x - left, right - x, y - bottom, top - y);
+        let (dx, dy) = (dl.min(dr), db.min(dt));
+        let point = if dy <= dx {
+            let y = if dy == dt {
+                top + m + oy
+            } else {
+                bottom - m - oy
+            };
+            [x + ox, y]
+        } else {
+            let x = if dx == dr {
+                right + m + ox
+            } else {
+                left - m - ox
+            };
+            [x, y + oy]
+        };
+        order(state, h, Order::Point, ORDER_MOVE, point.map(f32::to_bits));
+        state.table.site_moves.push(h);
+    }
 }

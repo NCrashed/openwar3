@@ -1813,6 +1813,7 @@ impl State {
         movement::ai_supply_orders_due(self, clock);
         table::ai_produce_followups_due(self, clock);
         self.table.flush_clock(tick, clock);
+        table::site_moves_taken(self);
         let next = f32::from_bits(add(self.move_clock, crate::timers::TICK));
         let before = self.object_ticks.len() + self.object_timers.len();
         self.object_ticks.retain(|&t| t != tick);
@@ -4913,8 +4914,14 @@ fn register_ai_natives(
                             u.owner == player
                                 && u.alive
                                 && !u.movement.is_some_and(|m| m.ai_worker_produced)
-                        }) && harvest::ai_gold_assigned(&state, h, mine, settled)
-                            && !gold_workers.borrow().contains(&h)
+                        }) && !gold_workers.borrow().contains(&h)
+                            // On gold in the previous pass and gathering gold now,
+                            // at any point of its trip (SPEC-0029, "The melee AI's
+                            // worker counts"; c-SEA-4: the Orc and Human counts of
+                            // 2.1), or a paid worker at its mine.
+                            && (gold_memory.borrow().get(&h) == Some(&harvest::Resource::Gold)
+                                && harvest::ai_gold_gathering(&state, h)
+                                || harvest::ai_gold_assigned(&state, h, mine, settled)
                             // A worker that does not pay for its gold counts
                             // only when the previous pass had it on gold, or,
                             // in a settled pass, when the previous one had it on
@@ -4931,7 +4938,7 @@ fn register_ai_natives(
                                     && !harvest::builder_released(&state, h)
                                     && state.unit(Some(h)).and_then(|u| u.movement).is_some_and(
                                         |m| matches!(m.order, movement::Order::Gather { target } if target == mine),
-                                    ))
+                                    )))
                     })
                     .take(wanted)
                     .collect()
@@ -4973,8 +4980,9 @@ fn register_ai_natives(
                         // start (c-SEA-1: acolyte 10269 to 38.547031).
                         u.owner == player
                             && u.alive
-                            && (!repeat
-                                || !u.hidden
+                            && (
+                                !repeat
+                                    || !u.hidden
                                     && !state.released.iter().any(|&(w, _)| w == h)
                                     && !builds(&state, h)
                                     // nor one walking to build (c-SEA-2: peasant
@@ -4982,25 +4990,11 @@ fn register_ai_natives(
                                     && !u.movement.is_some_and(|m| {
                                         matches!(m.order, movement::Order::Build { .. })
                                     })
-                                    // A worker the previous pass had on wood is a new
-                                    // one, though on its way to or at this mine
-                                    // (c-SEA-2: Orc peon 11051 and Human peasant 12064
-                                    // at 2.1, taken by HarvestWood at 0.1), but for one
-                                    // walking to the mine or to a site (c-SEA-1: 11051 at
-                                    // 3.1, the burrow builder at 32.1).
-                                    && (gold_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber)
-                                        && !u.movement.is_some_and(|m| {
-                                            matches!(
-                                                m.order,
-                                                movement::Order::Gather { target } if harvest::is_mine(&state, target)
-                                            ) || matches!(m.order, movement::Order::Build { .. })
-                                            // (one walking to a tree is taken: c-SEA-4, peasant
-                                            // 43481 at 2.1)
-                                        })
-                                        || !harvest::ai_gold_ordered(&state, h, mine)
-                                            && (u.movement.is_none()
-                                                || harvest::carried(&state, h).is_some()
-                                                || harvest::builder_released(&state, h))))
+                                // Any other that can gather gold is a candidate,
+                                // one on wood too, whatever it does now (SPEC-0029,
+                                // "The melee AI's worker counts"; c-SEA-1: 11021 at
+                                // 3.1, given wood at 0.1, re-ordered on its way back).
+                            )
                     }) && harvest::can_harvest(&state, h, mine)
                 })
                 .collect();

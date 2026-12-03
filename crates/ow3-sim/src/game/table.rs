@@ -77,6 +77,8 @@ pub struct ObjectTable {
     pub destructable_paths: std::collections::BTreeMap<u32, Vec<u32>>,
     /// The map file's destructables have taken their objects.
     pub map_destructables_done: bool,
+    /// Start wisps whose AI wood order made their walk (`ai_wisp_wood_tail`).
+    pub wood_walk_ready: std::collections::BTreeMap<u32, (Vec<u32>, Vec<(u64, u32)>)>,
     /// A gold mine had a worker inside (its object taken).
     pub mine_used: std::collections::BTreeSet<u32>,
     /// The idle workers of the computer whose new worker's harvest order is
@@ -349,6 +351,7 @@ impl ObjectTable {
             recycled_guards: Vec::new(),
             destructable_paths: std::collections::BTreeMap::new(),
             map_destructables_done: false,
+            wood_walk_ready: Default::default(),
             early: Vec::new(),
             cast_at_once: false,
             at_fade: false,
@@ -1598,6 +1601,17 @@ fn computer_tail(state: &mut super::State, h: u32, owner: i32, type_id: i32, bui
     if is_worker && super::harvest::computer_mine(state, h).is_some() {
         return;
     }
+    // A wisp the AI sends to a tree at once: its 3-record order, a run of
+    // 16 for the order to the tree, the nine, and the run again (c-SEA-4:
+    // the five start wisps, 43122 .. 43189 for the first).
+    if is_worker
+        && !state.table.training_made
+        && super::harvest::is_wisp(state, h)
+        && let Some(tree) = super::harvest::nearest_tree(state, h)
+    {
+        ai_wisp_wood_tail(state, h, tree);
+        return;
+    }
     let growth = if is_worker {
         3 * super::harvest::idle_workers(state, owner)
     } else {
@@ -2146,6 +2160,19 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
             id: Some(id),
             death,
             computer_kept: std::mem::take(&mut state.table.computer_kept),
+            walk_ready: state.table.wood_walk_ready.contains_key(&h),
+            walk: state
+                .table
+                .wood_walk_ready
+                .get(&h)
+                .map(|w| w.0.clone())
+                .unwrap_or_default(),
+            stale: state
+                .table
+                .wood_walk_ready
+                .remove(&h)
+                .map(|w| w.1)
+                .unwrap_or_default(),
             finish_effect: if building.is_some()
                 && (state.table.ai_other_constructing
                     || state.table.ai_wisp_constructing
@@ -9191,5 +9218,72 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
                 state.table.ai_captain_moves.push((at, h));
             }
         }
+    }
+}
+
+/// The computer tail of a start wisp the melee AI sends to a tree at once
+/// (`computer_tail`; c-SEA-4, wisp 43103 at load, 43122 .. 43189): two kept,
+/// the AI's 3-record order, a run of 16 (the AI's wood decision, the 12 of
+/// the order to the tree, a search helper freed at once, the walk's cluster
+/// and path), the nine of the AI's second pass, and a second run of 16.
+/// Their frees: the deferred run after the load in the game's order; the
+/// first run's walk, given up, at the wisp's first update; the second
+/// run's decision and first seven of its order at 0.1001; its walk is the
+/// wisp's.
+/// PROVISIONAL: read on the start wisps of c-SEA-4 only; the 0.1001 frees
+/// by time, not tied to their event.
+fn ai_wisp_wood_tail(state: &mut super::State, h: u32, tree: u32) {
+    let tick = state.table.now;
+    let kept = state.table.take_n(tick, 2, "computer unit");
+    let first = state.table.take_n(tick, 3, "computer unit");
+    let run1 = state.table.take_n(tick, 16, "AI wood order");
+    state.table.free(tick, run1[13], "AI wood order: helper");
+    let nine = state.table.take_n(tick, 9, "computer unit");
+    let run2 = state.table.take_n(tick, 16, "AI wood order");
+    state.table.free(tick, run2[13], "AI wood order: helper");
+    // The 12 of an order are a run's 1 .. 12.
+    let order = |run: &[u32], i: usize| run[1 + i];
+    let mut deferred = vec![first[1], first[2], first[0]];
+    deferred.extend((7..12).rev().map(|i| order(&run1, i)));
+    deferred.push(nine[1]);
+    deferred.extend((0..7).rev().map(|i| order(&run1, i)));
+    deferred.push(run1[0]);
+    deferred.extend([6, 5, 4, 3, 2, 0, 8, 7].map(|k| nine[k]));
+    deferred.extend((7..12).rev().map(|i| order(&run2, i)));
+    for e in deferred {
+        state.table.defer(e, "AI wood order");
+    }
+    for e in (0..7).rev().map(|i| order(&run2, i)).chain([run2[0]]) {
+        state.table.defer_at(tick + 21, e, "AI wood order");
+    }
+    state.table.computer_kept = kept;
+    if let Some(super::Object::Destructable(d)) = state.objects.get(&tree) {
+        let at = [d.x, d.y];
+        super::movement::harvest_order(
+            state,
+            h,
+            super::movement::Order::Gather { target: tree },
+            851_971,
+            at,
+        );
+        // Its walk is the second run's, its first search takes none; the
+        // first run's walk is given up, freed at its first update (set with
+        // its entries in `unit_made`).
+        if let Some(given) = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .map(|m| m.given)
+        {
+            for e in [run1[15], run1[14], run2[15], run2[14]] {
+                state.table.walk_key.insert(e, given);
+            }
+        }
+        state.table.wood_walk_ready.insert(
+            h,
+            (
+                vec![run2[15], run2[14]],
+                vec![(tick, run1[15]), (tick, run1[14])],
+            ),
+        );
     }
 }

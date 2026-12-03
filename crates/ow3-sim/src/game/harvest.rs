@@ -3375,3 +3375,27 @@ fn pushed_off_walks(state: &mut State) {
 pub(super) fn pushed_walk(state: &State, h: u32) -> bool {
     get(state, h).is_some_and(|g| g.pushed_walk)
 }
+
+/// The living tree nearest to unit `h` (squared distance, ties to the
+/// lower handle), for the melee AI's wood order to a wisp (SPEC-0029,
+/// "Night Elf: wisps on trees"; c-SEA-4: the start wisps' tree (8512,
+/// -5696)).
+/// PROVISIONAL: the rule is open (SPEC-0029, question 8); the nearest tree
+/// to the wisp holds in two of the three cases read.
+pub(super) fn nearest_tree(state: &State, h: u32) -> Option<u32> {
+    let here = position(state, h)?;
+    let mut best: Option<(f32, u32)> = None;
+    for &t in &state.destructables {
+        if !is_tree(state, t) {
+            continue;
+        }
+        let Some(p) = position(state, t) else {
+            continue;
+        };
+        let d = squared(here, p);
+        if best.is_none_or(|(b, bt)| d < b || (d == b && t < bt)) {
+            best = Some((d, t));
+        }
+    }
+    best.map(|(_, t)| t)
+}

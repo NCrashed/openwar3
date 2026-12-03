@@ -471,6 +471,22 @@ Checks:
 | `c-SEA-2` 123.745201, 12181 put at (9232, 9008), peon 11329 last at (9251.71, 9007.90) | 671..672, 664..665 | 672..673, 664..665 | yes |
 | `c-RXI-1` tick 1117 (above) | 350..351, 384..385 | 349..351, 384..385 | yes |
 
+A worker that goes into the mine in the same tick is not pushed. It is
+hidden from that moment and is no longer on the grid. `c-SEA-2`
+0.569999, two start peons at the empty mine 700:
+
+- 11051 stood at (9125.96, 9094.76), cells 668..669 x 667..668;
+  11119 at (9162.82, 9059.16), cells 669..670 x 666..667. Both
+  reached the mine at 0.539999.
+- At 0.569999 (queue 0.570000) 11051's arrival comes first. The mine
+  is empty, so 11051 goes in: one record, 13127. It comes out at
+  1.57 with its return order.
+- 11119 then starts to wait (one record, 13128). It shares (669, 667)
+  with 11051, but 11051 is going into the mine, so nothing is pushed.
+- In `c-SEA-4` at 1.019999 the same geometry gives a push, because the
+  mine was busy there: 42486 started to wait and 42556, standing, was
+  pushed.
+
 `c-SEA-2` 166.762253, two peons at mine 700:
 - peon 10444 reached the mine at 166.732315, its look-ahead meeting the
   mine's cells. It stood, already facing the mine.

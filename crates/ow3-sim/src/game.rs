@@ -5359,10 +5359,11 @@ fn register_ai_natives(
                         // With no tree on the map the engine still records a
                         // worker's wood assignment, but gives no world order.
                         // One at work on its tree keeps it with nothing made
-                        // (c-SEA-4: ghoul 42830 at 7.1).
+                        // (c-SEA-4: ghoul 42830 at 7.1), as one carrying its
+                        // lumber back (19.1) or walking to its tree (20.1).
                         let working = state.unit(Some(worker)).and_then(|u| u.movement).is_some_and(|m| {
                             matches!(m.order, movement::Order::Work { target } if harvest::is_tree(&state, target))
-                        });
+                        }) || harvest::ai_wood_gathering(&state, worker);
                         if working {
                         } else if repeat && harvest::ai_wood_harvester(&state, worker) {
                             table::ai_wood_without_target(&mut state, worker);

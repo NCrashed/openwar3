@@ -9357,3 +9357,15 @@ pub(super) fn ai_wisp_wood_order(state: &mut super::State, h: u32, tree: u32) {
         e.walk_ready = true;
     }
 }
+
+/// Wisp `h` is put on its tree (`harvest::sit_on_tree`): four records, kept,
+/// and the first record of its order's rest goes 0.0001 s later (c-SEA-4:
+/// wisp 43103 at 1.049999, 44611 .. 44614; 44291 freed at 1.050099).
+pub(super) fn wisp_sat(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    state.table.take_n(tick, 4, "wisp: in the tree");
+    let first = entries(state, h).and_then(|e| (!e.order.is_empty()).then(|| e.order.remove(0)));
+    if let Some(e) = first {
+        state.table.defer(e, "order end");
+    }
+}

@@ -1273,7 +1273,6 @@ fn overlaps(state: &State, a: u32, b: u32) -> bool {
 /// unit: the units on them are put at the nearest free place by the
 /// search of a worker coming out of a mine (SPEC-0029).
 fn push_aside(state: &mut State, h: u32) {
-    let min = [state.world_bounds[0], state.world_bounds[1]];
     let on: Vec<u32> = state
         .units
         .iter()
@@ -1293,6 +1292,12 @@ fn push_aside(state: &mut State, h: u32) {
         // state the game tests after it is taken as always set.
         .filter(|&o| overlaps(state, h, o))
         .collect();
+    push_these(state, h, on);
+}
+
+/// Units `on` are moved aside for worker `h` starting to wait (`push_aside`).
+fn push_these(state: &mut State, h: u32, on: Vec<u32>) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
     // It walks on from there at its velocity: its next update does not
     // count the time before the push (c-SEA-1: peon 11229 put at (9200,
     // 9040) at 65.996941, at 9044.67 north of it one update later).
@@ -2138,6 +2143,33 @@ pub(super) fn at_update(state: &mut State, h: u32) -> bool {
             .values()
             .any(|m| m.starting.contains(&(h, tick)))
     {
+        return false;
+    }
+    // One that would start to wait on the cells of a worker already
+    // waiting at its busy mine moves itself instead, as one pushed aside
+    // (SPEC-0029; c-SEA-4: peon 42556 at 1.019999 on 42486's cells, put at
+    // (9168, 9040) with three records). PROVISIONAL: read on this one.
+    let on_waiter = state.mines.values().find_map(|m| {
+        (m.waiting.contains(&h) && m.inside.is_some())
+            .then(|| {
+                m.waiting.iter().copied().find(|&w| {
+                    w != h && !m.starting.iter().any(|&(s, _)| s == w) && cells_shared(state, w, h)
+                })
+            })
+            .flatten()
+    });
+    if let Some(w) = on_waiter {
+        push_these(state, w, vec![h]);
+        // Its three records at once, at its update (c-SEA-4: 44608 .. 44610
+        // right after 42486's wait start).
+        if state.pushed_off.get(&h) == Some(&(tick + 100)) {
+            let parts = state.table.take_n(tick, 3, "moved itself: search");
+            state.table.pushed_held.insert(h, parts[0]);
+            state.table.defer(parts[2], "moved itself: search");
+            state
+                .table
+                .defer_at(tick + 100, parts[1], "moved itself: search");
+        }
         return false;
     }
     let starting_order = state
@@ -3078,6 +3110,13 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
         .map_or(8.0f32.to_bits(), |a| a.duration);
     let next = add(state.timers.time(), period);
     state.wisp_trees.insert(tree, (h, next));
+    // Its four records of the work in the tree, and the first of its
+    // order's rest given up 0.0001 s later (c-SEA-4: wisp 43103 at
+    // 1.049999, 44611 .. 44614, 44291 freed).
+    // PROVISIONAL: read on this one; what the four are and when they go is
+    // not read, and its draw of a generator outside the checksum is not
+    // made.
+    super::table::wisp_sat(state, h);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.x = at[0];
         u.y = at[1];
@@ -3335,6 +3374,7 @@ fn pushed_off_walks(state: &mut State) {
         .pushed_off
         .iter()
         .filter(|&(_, &until)| until == tick + 100)
+        .filter(|&(o, _)| !state.table.pushed_held.contains_key(o))
         .map(|(&o, _)| o)
         .collect();
     for o in pushed_now {
@@ -3398,4 +3438,21 @@ pub(super) fn nearest_tree(state: &State, h: u32) -> Option<u32> {
         }
     }
     best.map(|(_, t)| t)
+}
+
+/// Whether the cells of workers `a` and `b`, where they stand, share a cell
+/// (SPEC-0029, "A worker that starts to wait where a waiting worker stands
+/// moves itself").
+fn cells_shared(state: &State, a: u32, b: u32) -> bool {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let cells = |k: u32| {
+        let Some(u) = state.unit(Some(k)) else {
+            return Vec::new();
+        };
+        let class =
+            crate::path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
+        crate::path::occupied_cells(super::follow::to_cells(relative([u.x, u.y], min)), class)
+    };
+    let own = cells(a);
+    cells(b).iter().any(|c| own.contains(c))
 }

@@ -1106,8 +1106,7 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
 - The tree of the AI's wood assignment (the HarvestWood of the AI's
   peon pass, any race) is chosen from the town, not from the worker:
   - The AI keeps, per player, a list of 8 trees found around its town
-    hall (the trees within a fixed radius of the hall; the radius was not
-    read).
+    hall: the trees whose centre is within 1200 of the hall's centre.
   - The trees that count are living and not excluded by the AI. The
     exclusion test was not read, and no tree near these towns was
     excluded.
@@ -1130,9 +1129,20 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
     - A tree with no path (closed in by other trees) gets no value and
       is not listed. The search has a limit of 32. Its unit was not
       read: values up to 57 occur.
-  - The list is filled in the order the trees are visited around the
-    hall. The rule of that order was not read; the `c-SEA-4` Night Elf
-    order is in the vector `c-SEA-4.ai-wood-tree-costs-ne.tsv`.
+  - The list is filled in the order the trees are visited:
+    - The map is cut into buckets of 256 x 256: column floor((x - map
+      left) / 256), row floor((y - map bottom) / 256), from the tree's
+      centre.
+    - The buckets that cover the circle's bounding box are visited
+      row by row (row ascending, so south to north), and in a row
+      column by column (west to east).
+    - Inside a bucket the newest tree comes first. For the trees placed
+      with the map this is the reverse of their order in war3map.doo.
+    - Each tree in a visited bucket is kept only if its centre is
+      within 1200 of the hall's centre.
+    - Checked in `c-SEA-4` for all four towns (Orc 80, Night Elf 77 and
+      Human 62 trees at 0.1, Undead 39 at 2.1): the order is the game's
+      tree for tree. The vector is `c-SEA-4.ai-wood-tree-visits.tsv`.
     - The 8 places start empty, with the value 99999.
     - A visited tree takes the first place that holds the largest value,
       and only if its value is strictly lower. Of equal values, the ones

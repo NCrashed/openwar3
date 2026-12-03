@@ -984,11 +984,47 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
   | 14.128630 | 41816 | (8192, -5824) |
   | 45.598156 | 33631 | (8384, -5696) |
 
-- (8512, -5696) is the nearest tree to every start wisp and to the Tree
-  of Life (8640, -6208). (8192, -5824) is the nearest to 41816's place
-  (8528, -6416). The tree of 45.598 is not the nearest to that same
-  place; it is the second nearest to the Tree of Life. The rule is open
-  (question 8).
+- The tree of the AI's wood assignment (the HarvestWood of the AI's
+  peon pass, any race) is chosen from the town, not from the worker:
+  - The AI keeps, per player, a list of 8 trees found around its town
+    hall (the trees within a fixed radius of the hall; the radius was not
+    read).
+  - The trees that count are living and not excluded by the AI. The
+    exclusion test was not read, and no tree near these towns was
+    excluded.
+  - Each tree is ranked by the length of the path from the hall to it,
+    in cells (the value of the engine's path search, an integer; it is
+    not the straight distance / 32, see the checks). The list holds the
+    8 shortest, in ascending order.
+  - The list is made at the AI's first wood assignment of the game and
+    then stays as it is (unchanged in `c-SEA-4` from 0.1 to 46 s).
+  - Every worker sent to wood gets the first tree of the list, the one
+    with the shortest path. Several workers get the same tree: the 5
+    start wisps.
+  - Ties: in the cases read, the shortest is unique. The order of equal
+    values was not read.
+- Checks, `c-SEA-4` (tree's place, path length, straight distance from
+  the hall):
+  - Human player 4, town hall at (8576, -9664), list at 0.1:
+    (8064, -10048) 20 (640.0), (8320, -10304) 21 (689.3),
+    (7872, -9920) 23 (749.1), (8192, -10304) 23 (746.4),
+    (7936, -10048) 24 (746.4), (8384, -10432) 24 (791.6),
+    (8000, -10176) 25 (770.7), (7808, -10048) 26 (858.7).
+    Peasant 43481 at (8950.56, -9877.41) gets (8064, -10048) at 0.1.
+    That tree is not the nearest one to the peasant: (8896, -10432)
+    is 557 from it. Its path, to its search's end at (8304, -9872),
+    runs west.
+  - Night Elf player 3, Tree of Life at (8640, -6208), list at 0.1:
+    (8512, -5696) 16 (527.8), (8384, -5696) 18 (572.4),
+    (8192, -5824) 19 (590.1), (8256, -5696) 19 (640.0),
+    (8064, -5824) 23 (692.3), (8640, -5440) 24 (768.0),
+    (8512, -5440) 24 (778.6), (9408, -6208) 24 (768.0).
+    The start wisps' orders at load name (8512, -5696), its first tree.
+- The orders of 41816 (14.128630) and 33631 (45.598156) do not come
+  from this assignment. They fall at the wisps' training, between the
+  AI's passes, and name the third and the second tree of the list.
+  Where they come from (most likely the Tree of Life's rally point) is
+  open (question 8).
 - 41930's order of 29.606031 searched to (8624, -5712), which is not a
   tree's point.
 - Most of these orders are replaced by the AI before the wisp reaches
@@ -1056,8 +1092,9 @@ the timing of the lumber swing. Read in `c-SDE-1`.
    which nodes count 2.
 7. The gold trip speed bonus when the worker stops gathering, and its
    order against the other events of the entry tick.
-8. Night Elf wisps on trees: the tree chosen by the melee AI's wood
-   order (the nearest tree to the wisp in two cases, not in a third).
+8. The tree of a newly trained wisp's first order (`c-SEA-4` 41816 at
+   14.128630, 33631 at 45.598156). It is not the AI's wood assignment
+   (see "The melee AI's wood order"), but most likely the rally point.
 
 ## Sources
 

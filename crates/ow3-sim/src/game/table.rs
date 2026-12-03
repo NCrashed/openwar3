@@ -78,7 +78,7 @@ pub struct ObjectTable {
     /// The map file's destructables have taken their objects.
     pub map_destructables_done: bool,
     /// Start wisps whose AI wood order made their walk (`ai_wisp_wood_tail`).
-    pub wood_walk_ready: std::collections::BTreeMap<u32, (Vec<u32>, Vec<(u64, u32)>)>,
+    pub wood_walk_ready: std::collections::BTreeMap<u32, (Vec<u32>, Vec<(u64, u32)>, Vec<u32>)>,
     /// A gold mine had a worker inside (its object taken).
     pub mine_used: std::collections::BTreeSet<u32>,
     /// The idle workers of the computer whose new worker's harvest order is
@@ -2170,8 +2170,14 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
             stale: state
                 .table
                 .wood_walk_ready
+                .get(&h)
+                .map(|w| w.1.clone())
+                .unwrap_or_default(),
+            order: state
+                .table
+                .wood_walk_ready
                 .remove(&h)
-                .map(|w| w.1)
+                .map(|w| w.2)
                 .unwrap_or_default(),
             finish_effect: if building.is_some()
                 && (state.table.ai_other_constructing
@@ -4053,11 +4059,25 @@ pub(super) fn recycled_guards_arrived(state: &mut super::State) {
             state.table.defer(entry, "recycled guard: end");
         }
 
-        let path_at = ow3_math::add(state.update_time, 0.015f32.to_bits());
-        for entry in walk.into_iter().rev() {
-            state
-                .table
-                .free_at_q(path_at, entry, "RecycleGuardPosition: walk");
+        // Its old walk goes at its next movement update, the one that
+        // searches its new walk (c-SEA-1: 12079, 12078 at 1.019999; c-SEA-4:
+        // ghoul 42830's 43944, 43943 after the peons of that update).
+        let given = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .map(|m| m.given);
+        if let Some(e) = entries(state, h) {
+            e.stale.extend(walk.iter().rev().map(|&w| (tick, w)));
+        }
+        for &w in &walk {
+            match given {
+                Some(g) => {
+                    state.table.walk_key.insert(w, g);
+                }
+                None => {
+                    state.table.walk_key.remove(&w);
+                }
+            }
         }
         let retained_at = ow3_math::add(state.update_time, 0.045f32.to_bits());
         for &entry in arrival[1..].iter().rev() {
@@ -9227,11 +9247,10 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
 /// the order to the tree, a search helper freed at once, the walk's cluster
 /// and path), the nine of the AI's second pass, and a second run of 16.
 /// Their frees: the deferred run after the load in the game's order; the
-/// first run's walk, given up, at the wisp's first update; the second
-/// run's decision and first seven of its order at 0.1001; its walk is the
-/// wisp's.
-/// PROVISIONAL: read on the start wisps of c-SEA-4 only; the 0.1001 frees
-/// by time, not tied to their event.
+/// first walk at 0.03; the second run's decision and first eight of its
+/// order at 0.1001; its walk at 0.12.
+/// PROVISIONAL: read on the start wisps of c-SEA-4 only; the frees by time,
+/// not tied to their events.
 fn ai_wisp_wood_tail(state: &mut super::State, h: u32, tree: u32) {
     let tick = state.table.now;
     let kept = state.table.take_n(tick, 2, "computer unit");
@@ -9253,9 +9272,13 @@ fn ai_wisp_wood_tail(state: &mut super::State, h: u32, tree: u32) {
     for e in deferred {
         state.table.defer(e, "AI wood order");
     }
-    for e in (0..7).rev().map(|i| order(&run2, i)).chain([run2[0]]) {
-        state.table.defer_at(tick + 21, e, "AI wood order");
-    }
+    // The rest of the second order stays with the wisp's order, freed by
+    // the next (c-SEA-4: at the AI's re-orders of 0.1, the last wisp first).
+    let rest: Vec<u32> = (0..7)
+        .rev()
+        .map(|i| order(&run2, i))
+        .chain([run2[0]])
+        .collect();
     state.table.computer_kept = kept;
     if let Some(super::Object::Destructable(d)) = state.objects.get(&tree) {
         let at = [d.x, d.y];
@@ -9283,7 +9306,54 @@ fn ai_wisp_wood_tail(state: &mut super::State, h: u32, tree: u32) {
             (
                 vec![run2[15], run2[14]],
                 vec![(tick, run1[15]), (tick, run1[14])],
+                rest,
             ),
         );
+    }
+}
+
+/// The melee AI's wood pass finds wisp `h` on its order to a tree and gives
+/// it again (c-SEA-4: wisp 43103 at 0.1, 44281 .. 44299): the AI's 3-record
+/// order, then the 16 of the order to the tree (`ai_wisp_wood_tail`); its
+/// three and five of the twelve go 0.0001 s later, the rest stays with its
+/// order, its walk is the run's and the old one goes at its next update.
+/// PROVISIONAL: read on this one.
+pub(super) fn ai_wisp_wood_order(state: &mut super::State, h: u32, tree: u32) {
+    let tick = state.table.now;
+    let made = state.table.take_n(tick, 3, "AI wood assignment");
+    let run = state.table.take_n(tick, 16, "AI wood order");
+    state.table.free(tick, run[13], "AI wood order: helper");
+    let Some(at) = (match state.objects.get(&tree) {
+        Some(super::Object::Destructable(d)) => Some([d.x, d.y]),
+        _ => None,
+    }) else {
+        return;
+    };
+    super::movement::harvest_order(
+        state,
+        h,
+        super::movement::Order::Gather { target: tree },
+        851_971,
+        at,
+    );
+    let order = |i: usize| run[1 + i];
+    for e in [made[1], made[2], made[0]]
+        .into_iter()
+        .chain((7..12).rev().map(order))
+    {
+        state.table.defer(e, "AI wood order");
+    }
+    let given = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .map(|m| m.given);
+    if let Some(given) = given {
+        state.table.walk_key.insert(run[15], given);
+        state.table.walk_key.insert(run[14], given);
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = (0..7).rev().map(order).chain([run[0]]).collect();
+        e.walk = vec![run[15], run[14]];
+        e.walk_ready = true;
     }
 }

@@ -5241,8 +5241,23 @@ fn register_ai_natives(
             for (worker, tree) in workers {
                 match tree {
                     Some(tree) => {
+                        // A wisp the pass finds on its order to a tree is given
+                        // it again (c-SEA-4: 43103 at 0.1).
+                        if harvest::wisp_tree(&state, worker, tree)
+                            && state
+                                .unit(Some(worker))
+                                .and_then(|u| u.movement)
+                                .is_some_and(|m| matches!(m.order, movement::Order::Gather { .. }))
+                        {
+                            table::ai_wisp_wood_order(&mut state, worker, tree);
+                            wood_workers.borrow_mut().insert(worker);
+                            wood_values
+                                .borrow_mut()
+                                .insert(worker, harvest::Resource::Lumber);
+                            continue;
+                        }
                         state.table.ai_harvest_extra =
-                            usize::from(!harvest::wisp_tree(&state, worker, tree)) * 7;
+                            usize::from(!harvest::wisp_tree(&state, worker, tree)) * 3;
                         table::ai_harvest_reassigning(&mut state, worker);
                         if harvest::order_harvest(&mut state, worker, tree) {
                             if repeat {

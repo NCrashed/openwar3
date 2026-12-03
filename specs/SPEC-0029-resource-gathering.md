@@ -447,6 +447,30 @@ overlapped it and was moved: from its cell (350, 385) the ring 1 cells
 free, and peasant 5 went on from its centre (-1104, 80) (the log shows
 the new position in tick 1118). Other workers started waiting in ticks 871 (two),
 1075, 1105 and 1177 with nobody on their cells: nothing moved.
+
+The overlap test is made on cells, not on distances. Each unit's
+footprint is that of its size class (SPEC-0020) at the cell of its
+position (SPEC-0021, "Occupied cells"): for a worker (collision 16),
+the 2 x 2 cells x - 1 .. x, y - 1 .. y around the cell (x, y) of its
+position.
+
+- The waiting worker uses its position where it stands.
+- Every other unit uses the position of its last move. A unit walking
+  in this tick before or after the waiter's update still counts at its
+  previous update's place.
+- A unit is pushed when the two footprints share a cell, however far
+  apart the centres are.
+
+Checks:
+
+| case | waiter cells (x, y) | other cells | pushed? |
+|---|---|---|---|
+| `c-SEA-4` 1.019999, 42486 waits at (9126.88, 9095.91), peon 42556 at (9164.51, 9061.78), 51 apart | 668..669, 667..668 | 669..670, 666..667 | yes, shares (669, 667) |
+| `c-SEA-2` 166.283249, 11189 waits at (9121.62, 9135.34), peon 10444 last at (9111.63, 9133.77) | 668..669, 668..669 | 667..668, 668..669 | yes |
+| same, peon 1939 last at (9087.55, 9129.62), 34 apart | 668..669, 668..669 | 666..667, 668..669 | no |
+| `c-SEA-2` 123.745201, 12181 put at (9232, 9008), peon 11329 last at (9251.71, 9007.90) | 671..672, 664..665 | 672..673, 664..665 | yes |
+| `c-RXI-1` tick 1117 (above) | 350..351, 384..385 | 349..351, 384..385 | yes |
+
 `c-SEA-2` 166.762253, two peons at mine 700:
 - peon 10444 reached the mine at 166.732315, its look-ahead meeting the
   mine's cells. It stood, already facing the mine.

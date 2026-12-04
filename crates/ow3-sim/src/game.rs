@@ -5309,13 +5309,13 @@ fn register_ai_natives(
                 .filter(|h| !wood_workers.borrow().contains(h))
                 .filter(|&h| {
                     wood_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber)
-                        // A wisp only on its way to its tree (c-SEA-4: the wisp sent
-                        // at 30.1 is not sent again at 31.1; c-SEA-1: wisp 2219, in
-                        // its tree, taken as new at 62.1).
+                        // A wisp on its way to its tree or in it (c-SEA-4: the wisp
+                        // sent at 30.1 is not sent again at 31.1, nor 33631 in its
+                        // tree at 48.1).
                         && (!harvest::is_wisp(&state, h)
                             || state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
                                 matches!(m.order, movement::Order::Gather { target } if harvest::is_tree(&state, target))
-                            }))
+                            }) || state.wisp_trees.values().any(|&(w, _)| w == h))
                         && state.unit(Some(h)).is_some_and(|u| {
                             u.owner == player
                                 && u.alive

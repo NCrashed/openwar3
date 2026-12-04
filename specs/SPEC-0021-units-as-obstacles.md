@@ -70,6 +70,34 @@ standing.
 A local search that met an occupied cell counts as having met an
 unpassable cell (SPEC-0020, step 2).
 
+### Buildings in the occupied cells
+
+Every building (any owner, finished or under construction, placed on the
+map or built later) and every gold mine also occupies cells in the same
+way as a standing unit. It holds three standing entries in every cell of
+a full square round its centre:
+- a building-only entry, a gathering-only entry, and a ground entry;
+- the waygate holds the building-only entry only.
+
+The square's side is the building's pathing texture size in cells:
+town hall and gold mine 16 (also the haunted and entangled mines),
+barracks, crypt, Ancient of War and the neutral buildings of that size 12,
+altar 10, ziggurat, burrow and moon well 6, farm 4. For a side of 2m
+cells it covers cells (cx - m) .. (cx + m - 1) in x and in y, with
+(cx, cy) the cell of the building's centre. Example: town hall 43438 at
+(8576, -9664) covers cells 644 .. 659 x 74 .. 89. The square is full,
+whatever corners its pathing texture leaves open. A check meets these
+entries by its kind set (SPEC-0029, "Which cells a gathering worker's
+checks meet"). A walk to a tree or a mine meets the gathering entry, so
+the whole square is closed for it.
+
+Read in the game: `c-SEA-4` at 89.27, all 66 structures; table in
+`game-data/1.27b/replays/c-SEA-4.building-occupancy-89.27.tsv`. In the
+same replay ghoul 42830 (to a tree) is blocked at 89.274147 at cell
+(672, 524), the corner cell of Ziggurat 42128's square, while the static
+pathing test of that block passes. When the entries are added during
+construction was not read.
+
 ### Town markers of the melee AI
 
 When a computer player's melee AI starts (`StartMeleeAI`, during map

@@ -1672,9 +1672,11 @@ pub(super) fn place_allowed(state: &State, owner: i32, type_id: i32, target: [u3
 /// PROVISIONAL: in c-RTI-1 two buildings were started before the timers
 /// of their tick; what decides is SPEC-0026 open question 6.
 pub(super) fn start_buildings(state: &mut State) {
+    // The released Human AI builders whose timers come due in this tick's
+    // step (`finish_construction`).
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_human_returns)
         .into_iter()
-        .partition(|&(at, _, _)| at <= state.ticks);
+        .partition(|&(at, _, _)| f32::from_bits(at) <= f32::from_bits(state.step_end));
     state.ai_human_returns = later;
     for (_, h, owner) in due {
         if let Some(mine) = super::ai_town_mine(state, owner, 0) {

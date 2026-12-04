@@ -649,11 +649,13 @@ pub(super) fn finish_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, h: u3
         }
         let q = s.event_time.unwrap_or_else(|| s.timers.time());
         let released = table::construction_finished(s, h, c.builder, q);
-        // A Human AI builder standing at it goes back to its town's mine in
-        // the next tick (c-SEA-2: peasant 10566 at 51.869709 after the farm of
-        // 51.858368).
+        // A Human AI builder standing at it goes back to its town's mine by a
+        // timer of 0.01 started here, in the tick whose step reaches it
+        // (c-SEA-4: peasant 41459, due 51.869713, two ticks after its farm;
+        // c-SEA-2: due 85.736092, one tick after).
         if c.ai_standing {
-            s.ai_human_returns.push((s.ticks + 1, c.builder, owner));
+            s.ai_human_returns
+                .push((add(s.timers.time(), 0.01f32.to_bits()), c.builder, owner));
         }
         // A wisp or a peon inside comes out at (-80, -112) from the
         // building, alive, and stands (SPEC-0026, "Other races").
@@ -687,6 +689,13 @@ pub(super) fn finish_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, h: u3
                 {
                     m.ai_restart = true;
                 }
+            }
+            // An AI's wisp with a tree for it gets a wood order (c-SEA-4: wisp
+            // 43365 from the Altar of Elders at 61.499996).
+            if s.table.wisp_wood.take() == Some(w)
+                && let Some(tree) = ai_wood_tree(s, w)
+            {
+                table::ai_wisp_released_wood(s, w, tree);
             }
         }
         // The work on it ends two ticks later (c-SBZ-1: 25.801769 after
@@ -1416,9 +1425,12 @@ pub struct State {
     /// The kept records of a carrying worker's order that ends at its
     /// drop-off without a delivery (`harvest::no_delivery`).
     pub(super) no_deliver_kept: BTreeMap<u32, Vec<u32>>,
-    /// Human AI builders going back to their mines: the tick, the builder
+    /// Human AI builders going back to their mines: the due time, the builder
     /// and its player (`finish_construction`).
-    pub(super) ai_human_returns: Vec<(u64, u32, i32)>,
+    pub(super) ai_human_returns: Vec<(u32, u32, i32)>,
+    /// The end of this tick's step of the timer queue: what comes due up to it
+    /// fires in the tick.
+    pub(super) step_end: u32,
     /// Workers pushed aside, with the tick (`harvest::push_aside`).
     pub(super) pushed: BTreeMap<u32, u64>,
     /// Workers pushed off their mine, standing to the tick given
@@ -1656,6 +1668,7 @@ impl State {
             ai_heroes_held: BTreeSet::new(),
             no_deliver_kept: BTreeMap::new(),
             ai_human_returns: Vec::new(),
+            step_end: 0,
             pushed: BTreeMap::new(),
             pushed_off: BTreeMap::new(),
             wait_fails: Vec::new(),
@@ -2549,6 +2562,7 @@ impl<'a> Game<'a> {
             let end = add(state.timers.time(), crate::timers::TICK);
             (end, movement::coming_update_time(&state))
         };
+        self.state.borrow_mut().step_end = step_end;
         let in_step = move |expiry: u32| f32::from_bits(expiry) <= f32::from_bits(step_end);
         if elapsed > 0 {
             self.state.borrow_mut().table.flush(elapsed);
@@ -4343,6 +4357,11 @@ fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
     places.iter().filter_map(|&(_, h)| h).collect()
 }
 
+/// Whether the worker has a tree of its town list it can harvest.
+fn ai_wisp_has_tree(state: &State, worker: u32) -> bool {
+    ai_nearest_tree(state, worker).is_some_and(|t| harvest::can_harvest(state, worker, t))
+}
+
 /// The first tree of the worker's town list.
 fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
     let owner = state.unit(Some(worker))?.owner;
@@ -4620,6 +4639,26 @@ fn register_ai_natives(
                         state
                             .unit(Some(*builder))
                             .is_some_and(|unit| unit.owner == player)
+                    })
+                // Busy while a worker of the player is on a build order it
+                // has not started, or an acolyte keeps its build order after
+                // its start (c-SEA-4: uzig refused at 0.1 and 1.43, accepted
+                // at 3.43 and 61.429455).
+                || building
+                    && state.units.iter().any(|&w| {
+                        state.unit(Some(w)).is_some_and(|u| {
+                            u.owner == player
+                                && u.alive
+                                && u.movement.is_some_and(|m| {
+                                    matches!(m.order, movement::Order::Build { .. })
+                                })
+                        })
+                    })
+                || building
+                    && state.released.iter().any(|&(w, _)| {
+                        state
+                            .unit(Some(w))
+                            .is_some_and(|u| u.owner == player && u.alive)
                     });
             // A building is refused while an earlier plan of the player has
             // not started; once it has, the script may ask for another
@@ -4634,7 +4673,9 @@ fn register_ai_natives(
                 && (worker && qty == 1
                     || building
                         && !building_pending
-                        && (!supply || *production_builder_available.borrow()));
+                        && (!supply
+                            || *production_builder_available.borrow()
+                            || !state.ai_pending_supply.contains_key(&player)));
             let temporary = !accepted && worker && qty > 1;
             let later_temporary_worker = worker
                 && qty == 1

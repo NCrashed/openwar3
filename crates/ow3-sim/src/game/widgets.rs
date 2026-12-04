@@ -295,11 +295,11 @@ fn ring_place(state: &State, type_id: i32, at: [u32; 2], except: Option<u32>) ->
     // A new unit also needs passable cells for its move type (SPEC-0013,
     // "Occupied ground"; c-SEA-4: sea turtle 40878 made at (-1931.9,
     // 3610.8) with closed cells under its footprint, standing at (-1904,
-    // 3632)).
+    // 3632)), and so does a worker placed again (c-SEA-4: peasant 43481 at
+    // 49.346096, ring cell (657, 76) closed by its town hall).
     // PROVISIONAL: read for this amphibious one; flying and floating units
     // are not tested.
     let terrain = match t.move_type.as_str() {
-        _ if except.is_some() => None,
         "amph" => state.amphibious.as_ref(),
         "foot" | "horse" => state.grid.as_ref(),
         _ => None,

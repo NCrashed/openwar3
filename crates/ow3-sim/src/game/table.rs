@@ -103,6 +103,9 @@ pub struct ObjectTable {
     /// The harvest order of an AI builder released by its finished
     /// building (`construction_finished`).
     pub ai_builder_released: bool,
+    /// A wisp an AI building finished with a tree for it, to get its wood
+    /// order once out (`game::finish_construction`).
+    pub wisp_wood: Option<u32>,
     /// The next AI harvest order is a new wood worker's that found no place
     /// for it: one more record, 852660, after the first part
     /// (`harvest_ordered`).
@@ -328,6 +331,7 @@ impl ObjectTable {
             ai_harvest_fewer: 0,
             ai_harvest_reassigning: false,
             ai_builder_released: false,
+            wisp_wood: None,
             ai_harvest_no_place: false,
             ai_harvest_cleanup_armed: false,
             ai_harvest_cleanup: Vec::new(),
@@ -8814,7 +8818,18 @@ pub(super) fn construction_finished(
             // as 19540, 19541, 19539, 19543, 19544, 19542; the Moon Well at
             // 67.907997 with three). PROVISIONAL: what the triples are is
             // not read.
-            let idle = if wisp { idle_wisps(state, builder) } else { 0 };
+            // With a tree for it the wisp gets a wood order instead, and no
+            // triples are taken (c-SEA-4: wisp 43365 from the Altar of Elders
+            // at 61.499996; `game::finish_construction`).
+            let wood = wisp && super::ai_wisp_has_tree(state, builder);
+            if wood {
+                state.table.wisp_wood = Some(builder);
+            }
+            let idle = if wisp && !wood {
+                idle_wisps(state, builder)
+            } else {
+                0
+            };
             let extra = state
                 .table
                 .take_n(tick, 3 * idle, "AI construction: finished");
@@ -9529,5 +9544,49 @@ pub(super) fn guard_retained_due(state: &mut super::State, h: u32) {
         for entry in records {
             state.table.free(tick, entry, "recycled guard: retained");
         }
+    }
+}
+
+/// The wood order of an AI's wisp out of the building it finished, with a
+/// tree for it (c-SEA-4: wisp 43365 from the Altar of Elders at 61.499996,
+/// 53849 .. 53864): a run of 16 as at the AI's wood pass, its helper freed
+/// at once, the last five of its twelve 0.0001 s later; the rest stays with
+/// its order. The building's own record before it is the order's first.
+/// PROVISIONAL: read on this one.
+pub(super) fn ai_wisp_released_wood(state: &mut super::State, h: u32, tree: u32) {
+    let tick = state.table.now;
+    let Some(at) = (match state.objects.get(&tree) {
+        Some(super::Object::Destructable(d)) => Some([d.x, d.y]),
+        _ => None,
+    }) else {
+        return;
+    };
+    let run = state.table.take_n(tick, 16, "AI wood order");
+    state.table.free(tick, run[13], "AI wood order: helper");
+    super::movement::harvest_order(
+        state,
+        h,
+        super::movement::Order::Gather { target: tree },
+        851_971,
+        at,
+    );
+    let order = |i: usize| run[1 + i];
+    for e in (7..12).rev().map(order) {
+        state.table.defer(e, "AI wood order");
+    }
+    let given = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .map(|m| m.given);
+    if let Some(given) = given {
+        state.table.walk_key.insert(run[15], given);
+        state.table.walk_key.insert(run[14], given);
+    }
+    if let Some(e) = entries(state, h) {
+        let mut kept = std::mem::take(&mut e.order);
+        kept.extend((0..7).rev().map(order).chain([run[0]]));
+        e.order = kept;
+        e.walk = vec![run[15], run[14]];
+        e.walk_ready = true;
     }
 }

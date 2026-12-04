@@ -1034,10 +1034,11 @@ fn decide(
         let w = to_world(follow.goal);
         let (dx, dy) = (sub(w[0], walker.here[0]), sub(w[1], walker.here[1]));
         let off = super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
-        if real(off).abs() > 0.2 {
+        if real(off).abs() > 0.2 && !follow.at_w {
             follow.at_w = true;
             return Steer::Stand(w);
         }
+        follow.at_w = false;
         follow.advance = true;
         return Steer::Hold;
     }

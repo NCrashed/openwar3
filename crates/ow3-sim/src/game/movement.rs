@@ -8540,11 +8540,20 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
     );
     let wisp = type_id == i32::from_be_bytes(*b"emow");
     state.table.ai_constructing = undead;
+    // An Undead supply building starts as the first Ziggurat does (c-SEA-4:
+    // the second, at 66.776512, its work order with three parts).
+    state.table.ai_supply_constructing = undead
+        && state
+            .data
+            .units
+            .get(&type_id)
+            .is_some_and(|t| t.food_made > 0);
     state.table.ai_other_constructing = other;
     state.table.ai_wisp_constructing = wisp;
     state.table.ai_ancient_constructing = type_id == i32::from_be_bytes(*b"eaom");
     let building = start_construction(state, worker, type_id, site);
     state.table.ai_constructing = false;
+    state.table.ai_supply_constructing = false;
     if let Some(b) = building
         && state
             .data

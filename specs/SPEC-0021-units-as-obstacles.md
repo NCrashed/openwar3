@@ -74,29 +74,36 @@ unpassable cell (SPEC-0020, step 2).
 
 Every building (any owner, finished or under construction, placed on the
 map or built later) and every gold mine also occupies cells in the same
-way as a standing unit. It holds three standing entries in every cell of
-a full square round its centre:
-- a building-only entry, a gathering-only entry, and a ground entry;
-- the waygate holds the building-only entry only.
+way as a standing unit. It holds standing entries on the square of its
+pathing texture (side in cells: town hall and gold mine 16, also the
+haunted and entangled mines; barracks, crypt, Tree of Life, Ancient of
+War 12; altar 10; ziggurat, burrow and moon well 6; farm 4), round its
+centre. For a side of 2m cells the square covers cells (cx - m) ..
+(cx + m - 1) in x and in y, with (cx, cy) the cell of the building's
+centre.
+- On the texture's closed cells: three entries, a building-only, a
+  gathering-only and a ground entry.
+- On the texture's open cells of the square: a building-only entry only.
+- The waygate holds building-only entries only.
 
-The square's side is the building's pathing texture size in cells:
-town hall and gold mine 16 (also the haunted and entangled mines),
-barracks, crypt, Ancient of War and the neutral buildings of that size 12,
-altar 10, ziggurat, burrow and moon well 6, farm 4. For a side of 2m
-cells it covers cells (cx - m) .. (cx + m - 1) in x and in y, with
-(cx, cy) the cell of the building's centre. Example: town hall 43438 at
-(8576, -9664) covers cells 644 .. 659 x 74 .. 89. The square is full,
-whatever corners its pathing texture leaves open. A check meets these
-entries by its kind set (SPEC-0029, "Which cells a gathering worker's
-checks meet"). A walk to a tree or a mine meets the gathering entry, so
-the whole square is closed for it.
-
-Read in the game: `c-SEA-4` at 89.27, all 66 structures; table in
-`game-data/1.27b/replays/c-SEA-4.building-occupancy-89.27.tsv`. In the
-same replay ghoul 42830 (to a tree) is blocked at 89.274147 at cell
-(672, 524), the corner cell of Ziggurat 42128's square, while the static
-pathing test of that block passes. When the entries are added during
-construction was not read.
+So a walk with the ground or the gathering kind (SPEC-0029, "Which cells
+a gathering worker's checks meet") meets the building exactly on its
+closed cells, and the open margin of the square stays open for it.
+Read in the game, `c-SEA-4` at 89.27 (closed square / texture square):
+- town hall 43438 at (8576, -9664): 646 .. 657 x 76 .. 87 of
+  644 .. 659 x 74 .. 89;
+- gold mine 32043: 668 .. 675 x 64 .. 71 of 664 .. 679 x 60 .. 75; the
+  haunted and entangled mines likewise 8 x 8 of 16 x 16;
+- barracks 33409, Tree of Life 43000: 8 x 8 of 12 x 12; altar 43891:
+  6 x 6 of 10 x 10;
+- farm 43607 (4 x 4) and ziggurat 42128 (6 x 6): all cells closed.
+The table of all 66 structures (texture squares) is in
+`game-data/1.27b/replays/c-SEA-4.building-occupancy-89.27.tsv`.
+Ghoul 42830 (to a tree) is blocked at 89.274147 at cell (672, 524), a
+closed cell of ziggurat 42128, while the static pathing test of that
+block passes. The starting workers' look-ahead tests at the town hall
+and mine edges (0.12 s) meet only building-only entries there and pass.
+When the entries are added during construction was not read.
 
 ### Town markers of the melee AI
 

@@ -1880,7 +1880,8 @@ pub(super) fn blighted_mine_made(state: &mut super::State, h: u32) {
 }
 
 /// The destructables of the map file take their objects once, in the
-/// file's order, before the first unit of the map is made: 7 each, as a
+/// file's order, after the slots are filled (or before the first unit of
+/// the map is made): 7 each, as a
 /// script's (`destructable_made`), all kept (SPEC-0022, "Records of a
 /// destructable"; c-SEA-4: the 4471 trees of (12)IceCrown).
 /// PROVISIONAL: the order of the 7 in the block is taken as a script's.
@@ -9204,6 +9205,9 @@ pub(super) fn players_loaded(state: &mut super::State) {
         .count();
     let tick = state.table.now;
     state.table.take_n(tick, players, "players in the game");
+    // Then the map file's destructables, before the map script's main
+    // (c-SEA-4: from entry 669, before the main's timer).
+    map_destructables_made(state);
 }
 
 /// The recycled guard's move to its AI's captain ends before another

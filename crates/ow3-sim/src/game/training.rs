@@ -211,6 +211,17 @@ fn finish_ai_worker(
                 movement.ai_worker_produced = true;
             }
         }
+        // A wisp sent to wood at its training too: its first update drops the
+        // walk of its first run (c-SEA-4: wisp 33631, trained at 45.595695,
+        // 51556 and 51555 freed at 45.598156).
+        if super::harvest::is_wisp_type(&s, type_id) {
+            let tick = s.ticks;
+            if let Some(super::Object::Unit(wisp)) = s.objects.get_mut(&unit)
+                && let Some(movement) = wisp.movement.as_mut()
+            {
+                movement.next_update = tick;
+            }
+        }
         let food = s.data.units.get(&type_id).map_or(0, |unit| unit.food_used);
         *s.setup.player_states.entry((owner, FOOD_USED)).or_default() -= food;
         super::widgets::type_record(&mut s, owner, type_id, |record| {
@@ -257,8 +268,10 @@ fn finish_ai_worker(
         }
         // The walk its first order gave up is freed at that first update,
         // even in the tick of the training's end (c-SEA-1: 15966, 15967 at
-        // 30.269310).
-        if matches!(&type_id.to_be_bytes(), b"opeo" | b"hpea") {
+        // 30.269310; c-SEA-4: wisp 33631's 51556, 51555 at 45.598156).
+        if matches!(&type_id.to_be_bytes(), b"opeo" | b"hpea")
+            || super::harvest::is_wisp_type(&s, type_id)
+        {
             let earlier = s.ticks.saturating_sub(1);
             if let Some(super::Object::Unit(u)) = s.objects.get_mut(&unit) {
                 for (at, _) in &mut u.entries.stale {

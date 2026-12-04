@@ -872,10 +872,13 @@ fn died(vm: &mut Vm, state: &Rc<RefCell<State>>, widget: u32, killer: Option<u32
         // A dead destructable blocks by its texture of death, a dead
         // building no more (SPEC-0022).
         super::obstacles::died(&mut state, widget);
-        // A destructable's pathing parts go (c-RYP-1: tree 2 at 50.03).
+        // A destructable's pathing parts go at once (c-RYP-1: tree 2 at
+        // 50.03; c-SEA-4: tree 20899's 20903 .. 20905 at the ghoul's hit of
+        // 44.878551, before the deferred run).
         if let Some(parts) = state.table.destructable_paths.remove(&widget) {
             for e in parts {
-                state.table.defer(e, "destructable: pathing");
+                let tick = state.table.now;
+                state.table.free(tick, e, "destructable: pathing");
             }
         }
         // The heroes near a dying unit take its experience (SPEC-0033).

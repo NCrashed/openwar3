@@ -153,6 +153,9 @@ pub struct Harvest {
     /// wait start or its going in at its next update (SPEC-0029, "Speed
     /// on gold trips"; c-SEA-1: peon 11229 at 119.512527).
     pace_at_wait: Option<u32>,
+    /// Its pace before the one made at its arrival at a free mine, undone
+    /// if its wait start there fails (`wait_failed`).
+    pace_before: Option<(u32, u32, u32, u32)>,
 }
 
 /// Who is inside a mine, until when, and who waits at it.
@@ -746,6 +749,7 @@ pub(super) fn deliveries(state: &mut State) {
 /// What the workers that reached their mines, trees and drop-offs at the
 /// updates of this tick do, then the trees of this tick.
 pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
+    wait_fails_due(&mut state.borrow_mut());
     pushed_off_walks(&mut state.borrow_mut());
     starting_mine_arrivals(&mut state.borrow_mut());
     ai_mine_waits(&mut state.borrow_mut());
@@ -1156,8 +1160,15 @@ fn arrive_at_mine(state: &mut State, h: u32, mine: u32, reached_at: Option<u32>)
         .mines
         .get(&mine)
         .is_none_or(|entry| entry.inside.is_none());
-    // One that waits has its pace at its wait start (SPEC-0029).
+    // One that waits has its pace at its wait start (SPEC-0029). One that
+    // finds the mine free has it now, undone if its wait start fails
+    // (`wait_failed`; c-SEA-4: peasant 43481, its pace at 41.785 alone, not
+    // at its arrival of 40.976).
     if free {
+        if let Some(mut g) = get(state, h) {
+            g.pace_before = Some((g.bonus, g.last_trip, g.last_bonus, g.pace_timer));
+            set(state, h, Some(g));
+        }
         pace_at(state, h, reached_at.unwrap_or_else(|| state.timers.time()));
     } else if let Some(mut g) = get(state, h) {
         g.pace_at_wait = Some(reached_at.unwrap_or_else(|| state.timers.time()));
@@ -1456,28 +1467,45 @@ fn push_these(state: &mut State, h: u32, on: Vec<u32>) {
             waiting.push((o, mine));
             continue;
         }
-        for m in state.mines.values_mut() {
-            m.starting.retain(|&(w, _)| w != o);
-            m.waiting.retain(|&w| w != o);
+        // Its wait start, which fails, comes when its turn to the mine from
+        // its new place is done: at once within 0.2, else 0.6 an update
+        // (SPEC-0029, "A moved worker's wait start is retried"; c-SEA-4:
+        // peasant 43481, 0.43 off at 41.005680, failing at 41.035664).
+        // PROVISIONAL: the turn's tolerance and rate those of 1939 below.
+        let off = state
+            .unit(Some(o))
+            .zip(state.unit(Some(mine)))
+            .map_or(0.0, |(u, b)| {
+                let to = movement::angle(sub(b.x, u.x), sub(b.y, u.y));
+                let heading = u.movement.map_or(u.facing, |m| m.heading);
+                f32::from_bits(super::facing::angle_difference(to, heading)).abs()
+            });
+        if off > 0.2 {
+            let updates = ((off - 0.2) / 0.6).ceil() as u64;
+            for m in state.mines.values_mut() {
+                for s in &mut m.starting {
+                    if s.0 == o {
+                        s.1 = u64::MAX;
+                    }
+                }
+            }
+            // At its own updates (c-SEA-4: 43481's of 41.035664).
+            let next = state
+                .unit(Some(o))
+                .and_then(|u| u.movement)
+                .map_or(tick + UPDATE, |m| {
+                    if m.next_update > tick {
+                        m.next_update
+                    } else {
+                        m.next_update + UPDATE
+                    }
+                });
+            state
+                .wait_fails
+                .push((o, mine, next + (updates - 1) * UPDATE));
+            continue;
         }
-        state.paths.remove(&o);
-        super::table::walk_dropped(state, o);
-        // Its arrival records go as at a wait start (c-SEA-2: 11119's 31065,
-        // 31064 after its pusher's 31175, 31174 at 115.434769).
-        super::table::harvest_arrived(state, o);
-        if let Some(Object::Unit(u)) = state.objects.get_mut(&o)
-            && let Some(m) = u.movement.as_mut()
-        {
-            m.velocity = [0, 0];
-            m.next_update = tick + 100;
-            m.order = movement::Order::Gather { target: mine };
-            m.arrived = false;
-        }
-        if !state.moving.contains(&o) {
-            state.moving.push(o);
-        }
-        state.pushed_off.retain(|_, &mut until| until > tick);
-        state.pushed_off.insert(o, tick + 100);
+        wait_failed(state, o, mine, false);
     }
     for (o, mine) in waiting {
         let centre = state.unit(Some(mine)).map(|b| [b.x, b.y]);
@@ -1490,6 +1518,74 @@ fn push_these(state: &mut State, h: u32, on: Vec<u32>) {
                 m.heading = a;
             }
         }
+    }
+}
+
+/// Worker `h`, moved off its place at mine `mine`, fails its wait start
+/// there: it leaves the mine's queue and walks again 0.5 s later, with
+/// the 3 records of the retry (`pushed_off_walks`; SPEC-0029, "A moved
+/// worker's wait start is retried").
+fn wait_failed(state: &mut State, o: u32, mine: u32, own_update: bool) {
+    let tick = state.ticks;
+    // At its own update it has turned to the mine (c-SEA-4: 43481, heading
+    // 0.598 at its failed start of 41.035664).
+    let centre = state
+        .unit(Some(mine))
+        .map(|b| [b.x, b.y])
+        .filter(|_| own_update);
+    if let Some([x, y]) = centre
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&o)
+    {
+        let a = movement::angle(sub(x, u.x), sub(y, u.y));
+        u.facing = a;
+        if let Some(m) = u.movement.as_mut() {
+            m.heading = a;
+        }
+    }
+    if let Some(mut g) = get(state, o) {
+        g.pace_at_wait = None;
+        if let Some((bonus, last_trip, last_bonus, timer)) = g.pace_before.take() {
+            (g.bonus, g.last_trip, g.last_bonus, g.pace_timer) =
+                (bonus, last_trip, last_bonus, timer);
+        }
+        set(state, o, Some(g));
+    }
+    for m in state.mines.values_mut() {
+        m.starting.retain(|&(w, _)| w != o);
+        m.waiting.retain(|&w| w != o);
+    }
+    state.paths.remove(&o);
+    super::table::walk_dropped(state, o);
+    // Its arrival records go as at a wait start (c-SEA-2: 11119's 31065,
+    // 31064 after its pusher's 31175, 31174 at 115.434769).
+    super::table::harvest_arrived(state, o);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&o)
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.velocity = [0, 0];
+        // Its search at its first update after the retry (c-SEA-4: 43481's
+        // retry at 41.535389, its search at 41.545383).
+        m.next_update = if own_update { tick + 102 } else { tick + 100 };
+        m.order = movement::Order::Gather { target: mine };
+        m.arrived = false;
+    }
+    if !state.moving.contains(&o) {
+        state.moving.push(o);
+    }
+    state.pushed_off.retain(|_, &mut until| until > tick);
+    state.pushed_off.insert(o, tick + 100);
+}
+
+/// The moved workers whose turn to their mine ends in this tick fail
+/// their wait starts (`push_these`).
+fn wait_fails_due(state: &mut State) {
+    let tick = state.ticks;
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.wait_fails)
+        .into_iter()
+        .partition(|&(_, _, at)| at <= tick);
+    state.wait_fails = later;
+    for (o, mine, _) in due {
+        wait_failed(state, o, mine, true);
     }
 }
 
@@ -3401,6 +3497,10 @@ pub(super) fn standby(state: &mut State) {
 /// Worker `h` starts its turn at a mine it reached busy, waiting or going
 /// in: its pace now (`Harvest::pace_at_wait`).
 fn turn_started(state: &mut State, h: u32) {
+    if let Some(mut g) = get(state, h).filter(|g| g.pace_before.is_some()) {
+        g.pace_before = None;
+        set(state, h, Some(g));
+    }
     if let Some(mut g) = get(state, h).filter(|g| g.pushed_walk) {
         g.pushed_walk = false;
         set(state, h, Some(g));

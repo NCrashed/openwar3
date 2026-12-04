@@ -1294,7 +1294,7 @@ pub(super) fn ai_build_order(
     let eaom = i32::from_be_bytes(*b"eaom");
     let (delay, site) = if type_id == usep {
         (
-            250,
+            u64::MAX / 2,
             [
                 add(hall.x, (-192.0f32).to_bits()),
                 add(hall.y, (-576.0f32).to_bits()),
@@ -1322,7 +1322,7 @@ pub(super) fn ai_build_order(
         (
             // The Human altar starts by the distance rule at its builder's visit
             // (`start_ai_build_at_visit`).
-            if type_id == oalt { 280 } else { u64::MAX / 2 },
+            u64::MAX / 2,
             [
                 add(hall.x, 544.0f32.to_bits()),
                 add(hall.y, 32.0f32.to_bits()),
@@ -1330,7 +1330,7 @@ pub(super) fn ai_build_order(
         )
     } else if type_id == eate {
         (
-            298,
+            u64::MAX / 2,
             [
                 add(hall.x, 480.0f32.to_bits()),
                 add(hall.y, (-96.0f32).to_bits()),
@@ -1338,7 +1338,7 @@ pub(super) fn ai_build_order(
         )
     } else if type_id == emow {
         (
-            461,
+            u64::MAX / 2,
             [
                 add(hall.x, (-224.0f32).to_bits()),
                 add(hall.y, 480.0f32.to_bits()),
@@ -1357,9 +1357,9 @@ pub(super) fn ai_build_order(
             .filter(|u| u.owner == owner && u.alive && u.type_id == otrb)
             .count();
         let (delay, dx, dy) = if built == 0 {
-            (787, -32.0f32, 544.0f32)
+            (u64::MAX / 2, -32.0f32, 544.0f32)
         } else {
-            (1007, -352.0, 928.0)
+            (u64::MAX / 2, -352.0, 928.0)
         };
         (
             delay,
@@ -1378,9 +1378,10 @@ pub(super) fn ai_build_order(
         )
     } else if type_id == uaod {
         (
-            // Accepted at 31.430725 and started at 37.527592 in c-SEA-1
-            // (SPEC-0026, "Buildings ordered by a computer player").
-            1220,
+            // By the distance rule at its builder's visit (SPEC-0026; c-SEA-1:
+            // accepted at 31.430725, started at 37.527592; c-SEA-4: started at
+            // 37.587559, its acolyte 97 from the site).
+            u64::MAX / 2,
             [
                 add(hall.x, 544.0f32.to_bits()),
                 add(hall.y, 352.0f32.to_bits()),
@@ -8855,6 +8856,10 @@ fn clear_site(state: &mut State, builder: u32, type_id: i32, site: [u32; 2]) {
             };
             [x, y + oy]
         };
+        // A walking unit stops where the order finds it (c-SEA-4: ghoul 42830
+        // at 3.43).
+        let at = state.move_clock;
+        stop_at(state, h, at);
         order(state, h, Order::Point, ORDER_MOVE, point.map(f32::to_bits));
         // Its harvest order's kept parts go with the plan's cleanup, the
         // newest first; the order's own record stays (c-SEA-4: ghoul

@@ -536,9 +536,14 @@ standing on the site to points just outside it, with a move order
   - `c-SEA-4` 3.429963: acolytes 42864 (8913.79, 4173.80) and 42903
     (9104.00, 4312.00) are visited and left. Ghoul 42830 at (9256.91,
     4505.40) is moved.
-  - Which units count as near, which owners are moved, and whether a
-    unit that is not on the footprint but blocks it counts were not
-    read: one case, own units only.
+  - `c-SEA-4` 81.263550, Orc barracks at (8192, 8512) (square x 8000
+    .. 8384, y 8320 .. 8704): peon 42149 at (8243.465, 8719.574), 15.57
+    above the square's top, is moved (to (8247.537, 8853.959), with
+    `c` = 16). So a unit whose place lies just outside the square, within
+    its own size of it, counts.
+  - Which units count as near, which owners are moved, and how far
+    outside the square a unit still counts were not read: two cases,
+    own units only.
 - The footprint is the building's square at the site:
   - for the ziggurat (9312, 4576), x 9216 .. 9408 and y 4480 .. 4672;
   - its distances from the unit's place `(x, y)` are `dL = x - left`,

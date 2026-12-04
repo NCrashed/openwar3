@@ -1483,6 +1483,9 @@ pub struct State {
     /// The tree of its AI list each worker was last named for
     /// (`ai_wood_tree`).
     ai_tree_holders: BTreeMap<u32, u32>,
+    /// Acolytes that came within reach of their haunted mine turned to it
+    /// (`harvest::tick`).
+    paid_walking: BTreeSet<u32>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1691,6 +1694,7 @@ impl State {
             wisp_sat_from: BTreeMap::new(),
             ai_tree_lists: BTreeMap::new(),
             ai_tree_holders: BTreeMap::new(),
+            paid_walking: BTreeSet::new(),
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),
@@ -4723,7 +4727,9 @@ fn register_ai_natives(
                 used + food <= cap
             };
             let mut hero_waits = false;
-            if building && supply && qty > 0 {
+            // (One accepted here is ordered at once, not left pending: c-SEA-4,
+            // the acolyte of the Ziggurat of 61.429 sent to its mine at 70.1.)
+            if building && supply && qty > 0 && !accepted {
                 state.ai_pending_supply.entry(player).or_insert(type_id);
             }
             if repeated_single_worker {

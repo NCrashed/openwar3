@@ -285,6 +285,8 @@ pub struct Moving {
     pub(super) ai_restart: bool,
     /// That restart walks on by the turn window (`ai_reassigned`).
     pub(super) ai_restart_walks: bool,
+    /// It walks only once turned straight at its target (`table::ai_wisp_released_wood`).
+    pub(super) exact_turn: bool,
     /// Its last update's turn was cut to its turn rate.
     pub(super) turn_clamped: bool,
     /// A reserved Undead AI builder keeps its outward order but stands at
@@ -691,6 +693,7 @@ fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2
             restart: false,
             skip: false,
             ai_standing: false,
+            exact_turn: false,
             ai_restart: false,
             ai_restart_walks: false,
             turn_clamped: false,
@@ -4064,6 +4067,22 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 super::harvest::reached(state, h, here, target)
             }
         {
+            // Turned to the mine's centre within 0.2 it is put on its place at
+            // once; else it stops and turns first (c-SEA-4: acolyte 33563 at
+            // 73.582771, 0.099 off; acolyte 42945 at 10.199289, 0.433 off,
+            // placed at 10.229284).
+            // PROVISIONAL: the limit lies in 0.099 .. 0.426; 0.2 is taken.
+            if super::harvest::reaches_by_distance(state, h, target)
+                && let Some(b) = state.unit(Some(target))
+            {
+                let min = [state.world_bounds[0], state.world_bounds[1]];
+                let centre = relative([b.x, b.y], min);
+                let to = angle(sub(centre[0], here[0]), sub(centre[1], here[1]));
+                let off = super::facing::angle_difference(to, m.heading);
+                if real_of(off).abs() <= 0.2 {
+                    state.paid_walking.insert(h);
+                }
+            }
             let delivering = matches!(m.order, Order::Return { .. });
             state.harvest_reached.push((h, target, delivering));
             m.order = Order::Work { target };
@@ -4977,6 +4996,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             } else {
                                 window
                             };
+                            // Its window is one turn: it steps once its turn brings it
+                            // straight at its way.
+                            let window = if m.exact_turn { turn_rate } else { window };
                             motion(
                                 &mut m,
                                 to,
@@ -4986,6 +5008,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                                 turn_rate,
                                 window,
                             );
+                            if m.velocity != [0, 0] {
+                                m.exact_turn = false;
+                            }
                         }
                         // No motion, but the heading turns (SPEC-0020).
                         follow::Steer::Stand(to) => {

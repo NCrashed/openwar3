@@ -815,9 +815,12 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             // 11537 stops at 1.05 and is placed at 1.08). PROVISIONAL: read
             // from these three acolytes only; the turn to the mine may be
             // the rule behind it.
-            let produced = s
-                .unit(Some(h))
-                .is_some_and(|u| !u.entries.ai_paid_arrival.is_empty());
+            // So is one that came within its reach turned to the mine
+            // (`movement::updates`; c-SEA-4: acolyte 33563 at 73.582771).
+            let within = s.paid_walking.remove(&h);
+            let produced = within
+                || s.unit(Some(h))
+                    .is_some_and(|u| !u.entries.ai_paid_arrival.is_empty());
             if produced {
                 arrive_paid(&mut s, h, target);
             } else {

@@ -1745,7 +1745,6 @@ pub(super) fn place_allowed(state: &State, owner: i32, type_id: i32, target: [u3
 /// PROVISIONAL: in c-RTI-1 two buildings were started before the timers
 /// of their tick; what decides is SPEC-0026 open question 6.
 pub(super) fn start_buildings(state: &mut State) {
-    ai_build_checks_due(state);
     // The released Human AI builders whose timers come due in this tick's
     // step (`finish_construction`).
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_human_returns)
@@ -5252,6 +5251,20 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if let Some(target) = begin_attack {
             super::attack::begin(state, h, target, tick, m.order_id);
         }
+        // A worker moved off a site goes back to its gathering in the update
+        // that ends its move (`clear_site`; c-SEA-4: peon 42149 at
+        // 81.923187, before a waiting mark of the tick).
+        if state.site_resume.contains_key(&h)
+            && state.unit(Some(h)).is_some_and(|u| {
+                u.movement
+                    .is_none_or(|m| m.arrived || m.order != Order::Point)
+            })
+            && let Some(t) = state.site_resume.remove(&h)
+        {
+            state.table.site_resuming = true;
+            super::harvest::order_harvest(state, h, t);
+            state.table.site_resuming = false;
+        }
         super::harvest::tree_reached_at_update(state, h);
     }
     if let Some(p) = visited {
@@ -8607,7 +8620,12 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         (u.x, u.y, u.facing) = (start[0], start[1], start[2]);
         u.movement = None;
         u.harvest = super::harvest::kept_at_build(u.harvest);
-        u.entries.build_order = vec![build_order];
+        // (One its start check gave up already has none: `ai_build_checks_due`.)
+        u.entries.build_order = if build_order == u32::MAX {
+            Vec::new()
+        } else {
+            vec![build_order]
+        };
     }
     let undead = state
         .unit(Some(worker))
@@ -9001,6 +9019,12 @@ fn clear_site_of(
         };
         // A walking unit stops where the order finds it (c-SEA-4: ghoul 42830
         // at 3.43).
+        // A worker in its gathering cycle goes back to it at the move's end
+        // (c-SEA-4: peon 42149 at 81.923187).
+        let target = super::harvest::target_of(state, h);
+        if let Some(t) = target.filter(|_| super::harvest::cycling(state, h)) {
+            state.site_resume.insert(h, t);
+        }
         let at = state.move_clock;
         stop_at(state, h, at);
         order(state, h, Order::Point, ORDER_MOVE, point.map(f32::to_bits));
@@ -9040,6 +9064,15 @@ pub(super) fn ai_build_checks_due(state: &mut State) {
             .unwrap_or_default();
         if near.is_empty() {
             let plan = state.ai_builds.remove(i);
+            // The failed checks' records go first in the start's run (c-SEA-4:
+            // 57792 at 81.883308).
+            for e in state
+                .ai_build_check_records
+                .remove(&worker)
+                .unwrap_or_default()
+            {
+                state.table.defer(e, "AI build: start check");
+            }
             start_ai_build(state, plan);
             continue;
         }
@@ -9048,7 +9081,24 @@ pub(super) fn ai_build_checks_due(state: &mut State) {
             state.random.fraction();
         }
         let tick = state.table.now;
-        state.table.take(tick, "AI build: start check");
+        let record = state.table.take(tick, "AI build: start check");
+        state
+            .ai_build_check_records
+            .entry(worker)
+            .or_default()
+            .push(record);
+        // At the first, its build order's record goes 0.0001 s later and
+        // the last two at its next update (c-SEA-4: 57756 at 81.383583,
+        // 57765, 57764 at 81.413467).
+        let plan = &mut state.ai_builds[i];
+        if plan.5 != u32::MAX {
+            let (order, followup) = (plan.5, std::mem::take(&mut plan.6));
+            plan.5 = u32::MAX;
+            state.table.defer(order, "build order");
+            state
+                .ai_build_followups
+                .push((state.ticks + UPDATE, followup));
+        }
         state
             .ai_build_checks
             .push((add(at, 0.5f32.to_bits()), worker));

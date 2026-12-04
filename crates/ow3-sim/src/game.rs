@@ -1383,6 +1383,12 @@ pub struct State {
     /// The start checks of AI plans whose builder stands within reach of
     /// its site: queue time and builder (`movement::ai_build_checks_due`).
     ai_build_checks: Vec<(u32, u32)>,
+    /// The records the failed start checks took, by builder.
+    ai_build_check_records: BTreeMap<u32, Vec<u32>>,
+    /// Workers moved off a building's site, with the target of the
+    /// gathering they go back to at the end of the move
+    /// (`movement::clear_site`).
+    site_resume: BTreeMap<u32, u32>,
     /// Retained production records released by later build updates.
     ai_build_followups: Vec<(u64, Vec<u32>)>,
     /// Compact engine records due after a later check of a pending worker
@@ -1662,6 +1668,8 @@ impl State {
             starting: Vec::new(),
             ai_builds: Vec::new(),
             ai_build_checks: Vec::new(),
+            ai_build_check_records: BTreeMap::new(),
+            site_resume: BTreeMap::new(),
             ai_build_followups: Vec::new(),
             ai_worker_updates: Vec::new(),
             ai_produce_followups: Vec::new(),
@@ -2748,6 +2756,10 @@ impl<'a> Game<'a> {
             self.ai.borrow_mut().resume_due(&self.state, before_update);
         }
         table::work_ends_due(&mut self.state.borrow_mut());
+        // The start checks of AI plans, timers of the queue before the units'
+        // visits (c-SEA-4: the Orc barracks' of q 81.387230 before the walks
+        // freed at 81.383484).
+        movement::ai_build_checks_due(&mut self.state.borrow_mut());
         self.park();
         // The unit updates come at the time `U` of the update cycle among
         // the script's timers of the tick (SPEC-0018, "Order within an

@@ -124,6 +124,9 @@ pub struct ObjectTable {
     /// The builder's old records go before those of the units moved off
     /// the site (`ai_produce`; c-SEA-4: the Orc barracks of 81.263550).
     pub ai_produce_builder_first: bool,
+    /// The next harvest order is a worker's going back to its gathering
+    /// after a move off a building's site (`harvest_ordered`).
+    pub site_resuming: bool,
     /// The worker whose repeated assignment left those records.
     pub ai_harvest_cleanup_owner: Option<u32>,
     /// Non-transient completion records of AI-produced workers, by player,
@@ -341,6 +344,7 @@ impl ObjectTable {
             ai_harvest_cleanup_worker: None,
             ai_produce_keeps_cleanup: false,
             ai_produce_builder_first: false,
+            site_resuming: false,
             ai_harvest_cleanup_owner: None,
             ai_worker_completion_retained: std::collections::BTreeMap::new(),
             retained_harvest_cleanup: None,
@@ -3594,7 +3598,15 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     }
     let tick = state.table.now;
     let order = state.table.take(tick, "script target order");
-    let record = state.table.take(tick, "order record");
+    // A worker moved off a site going back to its gathering takes no
+    // record and keeps its old order's; five of its parts go (c-SEA-4: peon
+    // 42149 at 81.923187, 57898 .. 57913, 57910 .. 57906 freed).
+    let resuming = std::mem::take(&mut state.table.site_resuming);
+    let record = if resuming {
+        u32::MAX
+    } else {
+        state.table.take(tick, "order record")
+    };
     // A builder released by its finished building keeps the order record
     // and gives up one more part (c-SEA-1: peon 11299 at 61.499996, 19520
     // kept, 19534 .. 19530 freed). PROVISIONAL: read on this one; which
@@ -3612,7 +3624,7 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     let site_move = entries(state, h)
         .map(|e| std::mem::take(&mut e.site_move))
         .unwrap_or_default();
-    if !site_move.is_empty() {
+    if !site_move.is_empty() && !resuming {
         let old = entries(state, h)
             .map(|e| std::mem::take(&mut e.order))
             .unwrap_or_default();
@@ -3639,7 +3651,7 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     for &o in &own[..front] {
         state.table.defer(o, "AI captain: given up");
     }
-    if !released {
+    if !released && !resuming {
         state.table.defer(record, "order record");
     }
     for &o in &own[front..] {
@@ -3683,7 +3695,14 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
             e.computer_harvest = true;
         }
     }
-    order_ended(state, h);
+    let old_order = if resuming {
+        entries(state, h)
+            .map(|e| std::mem::take(&mut e.order))
+            .unwrap_or_default()
+    } else {
+        order_ended(state, h);
+        Vec::new()
+    };
     // On a tree 12 parts, the last 4 freed at once (c-RYP-1 at 1.5 s).
     // PROVISIONAL: the tree's kept parts' ends are taken as the mine's.
     // A new wood worker's order that found no place for it has the record
@@ -3817,7 +3836,7 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         }
         return;
     } else {
-        let freed = if released { 5 } else { 4 };
+        let freed = if released || resuming { 5 } else { 4 };
         for &entry in parts[n - freed..].iter().rev() {
             state.table.defer(entry, "harvest: order start");
         }
@@ -3826,7 +3845,11 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         // 23785, 23784 at its wait of 71.87).
         if let Some(e) = entries(state, h) {
             // At the tree only its k 7 goes at the arrival (c-RYP-1: 1265).
-            let kept = if tree {
+            let kept = if tree && resuming {
+                // (Its 7th goes at its arrival: c-SEA-4, peon 42149's 57905 at
+                // 82.672874.)
+                n - 6
+            } else if tree {
                 n - 5
             } else if released {
                 n - 7
@@ -3839,6 +3862,9 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
                 .copied()
                 .collect();
             e.order = parts[..kept].iter().rev().copied().chain([order]).collect();
+            if resuming {
+                e.order.extend(old_order.iter().copied());
+            }
             // The kept record goes before the order (c-SEA-1: 19520, then 19519
             // at 62.099998).
             if released {

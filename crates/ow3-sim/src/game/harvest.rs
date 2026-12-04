@@ -3769,3 +3769,8 @@ pub(super) fn first_turn_back(state: &State) -> Option<u32> {
         .filter(|&e| due(state, e))
         .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
 }
+
+/// Whether worker `h` is in its gathering cycle (past its first work).
+pub(super) fn cycling(state: &State, h: u32) -> bool {
+    get(state, h).is_some_and(|g| g.cycling)
+}

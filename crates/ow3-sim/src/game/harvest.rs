@@ -460,7 +460,8 @@ fn exit_place(state: &State, h: u32, push: bool) -> Option<[u32; 2]> {
             .any(|m| m.waiting.contains(&o) && !m.starting.iter().any(|&(s, _)| s == o));
         let cycling = w.harvest.is_some_and(|g| g.cycling) && !waits;
         let left_out = if push { moving } else { cycling };
-        if o == h || !w.alive || left_out || w.hidden {
+        let hidden_now = state.chain_push && state.going_in == Some(o);
+        if o == h || !w.alive || left_out || w.hidden || hidden_now {
             continue;
         }
         // Its cells at its last commit.
@@ -1444,6 +1445,9 @@ fn push_these(state: &mut State, h: u32, on: Vec<u32>) {
             }
         }
     }
+    // (The worker going in that made the first push is hidden for these:
+    // c-SEA-4, 42348 put by 42416 at 49.046261 with 42486 in the mine.)
+    state.chain_push = true;
     for o in next {
         moved.push(o);
         if let Some(at) = exit_place(state, o, true)
@@ -1455,6 +1459,7 @@ fn push_these(state: &mut State, h: u32, on: Vec<u32>) {
             }
         }
     }
+    state.chain_push = false;
     // One that cannot reach the mine from there does not wait: its walk goes
     // with three records of a search (the third freed now, the second at its
     // next walk, the first kept), and it searches again 0.5 s later (c-SEA-2:
@@ -2409,7 +2414,12 @@ pub(super) fn at_update(state: &mut State, h: u32) -> bool {
                 worker.movement = None;
             }
         }
+        // Going in, it is hidden from that moment: off the grid for the
+        // searches of the units it pushes (c-SEA-4: 42486 at 49.046261, not
+        // closing 42348's place).
+        state.going_in = Some(h);
         push_aside(state, h);
+        state.going_in = None;
         hide(state, h, true);
         if let Some(mut g) = get(state, h) {
             g.starting_mine_reached = None;

@@ -1427,6 +1427,11 @@ pub struct State {
     /// Moved workers whose failing wait start waits for their turn to the
     /// mine: worker, mine, tick (`harvest::push_these`).
     pub(super) wait_fails: Vec<(u32, u32, u64)>,
+    /// The worker going into its mine whose push is being made: hidden
+    /// already for the searches of the units it pushes.
+    pub(super) going_in: Option<u32>,
+    /// A push of a pushed unit in turn is being made (`harvest::push_these`).
+    pub(super) chain_push: bool,
     /// Where each computer player's melee AI keeps its captain: its mine
     /// marker (c-SEA-1: the Undead's at (8928, 4448)).
     pub(super) ai_captains: BTreeMap<i32, [u32; 2]>,
@@ -1654,6 +1659,8 @@ impl State {
             pushed: BTreeMap::new(),
             pushed_off: BTreeMap::new(),
             wait_fails: Vec::new(),
+            going_in: None,
+            chain_push: false,
             ai_captains: BTreeMap::new(),
             ai_mine_waiting: BTreeSet::new(),
             marked: std::collections::BTreeSet::new(),

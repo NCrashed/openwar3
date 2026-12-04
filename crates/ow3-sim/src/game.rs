@@ -1492,6 +1492,8 @@ pub struct State {
     /// The tree of its AI list each worker was last named for
     /// (`ai_wood_tree`).
     ai_tree_holders: BTreeMap<u32, u32>,
+    /// The values of the trees of each AI list, in its order.
+    ai_tree_values: BTreeMap<i32, Vec<u32>>,
     /// Acolytes that came within reach of their haunted mine while walking
     /// (`harvest::tick`).
     paid_walking: BTreeSet<u32>,
@@ -1706,6 +1708,7 @@ impl State {
             wisp_sat_from: BTreeMap::new(),
             ai_tree_lists: BTreeMap::new(),
             ai_tree_holders: BTreeMap::new(),
+            ai_tree_values: BTreeMap::new(),
             paid_walking: BTreeSet::new(),
             released: Vec::new(),
             entangling: Vec::new(),
@@ -4306,7 +4309,18 @@ fn ai_town_mine(state: &State, player: i32, town: i32) -> Option<u32> {
 /// its path value (`path::ai_tree_value`) takes the first place holding the
 /// largest value if its own is lower; the 8 places are then sorted by
 /// selection.
+/// The trees of the list (`ai_tree_list_held`).
 fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
+    ai_tree_list_held(state, worker, &[])
+        .into_iter()
+        .map(|(_, h)| h)
+        .collect()
+}
+
+/// The list with the values, starting from `held` (value, tree): those keep
+/// their places and values, the others are searched for the rest (c-SEA-4:
+/// the Undead list at 81.098640, 20948 kept at 26, 20906 in at 30).
+fn ai_tree_list_held(state: &State, worker: u32, held: &[(u32, Option<u32>)]) -> Vec<(u32, u32)> {
     const RADIUS: f32 = 1200.0;
     const BUCKET: f32 = 256.0;
     let Some(owner) = state.unit(Some(worker)).map(|u| u.owner) else {
@@ -4372,7 +4386,13 @@ fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
     let mut grid = grid.clone();
     grid.stamp(hall_red, hall_green, false);
     let mut places: [(u32, Option<u32>); 8] = [(99_999, None); 8];
+    for (i, &slot) in held.iter().take(8).enumerate() {
+        places[i] = slot;
+    }
     for (_, _, h) in visits {
+        if held.iter().any(|&(_, t)| t == Some(h)) {
+            continue;
+        }
         let Some(Object::Destructable(tree)) = state.objects.get(&h) else {
             continue;
         };
@@ -4405,7 +4425,10 @@ fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
         }
         places.swap(i, least);
     }
-    places.iter().filter_map(|&(_, h)| h).collect()
+    places
+        .iter()
+        .filter_map(|&(v, h)| h.map(|h| (v, h)))
+        .collect()
 }
 
 /// Whether the worker has a tree of its town list it can harvest.
@@ -4435,8 +4458,50 @@ fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
 fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
     let owner = state.unit(Some(worker))?.owner;
     if !state.ai_tree_lists.contains_key(&owner) {
-        let list = ai_tree_list(state, worker);
+        let made = ai_tree_list_held(state, worker, &[]);
+        state
+            .ai_tree_values
+            .insert(owner, made.iter().map(|&(v, _)| v).collect());
+        let list = made.into_iter().map(|(_, h)| h).collect();
         state.ai_tree_lists.insert(owner, (list, usize::MAX));
+    }
+    // A list with a tree gone is filled again at a pick, its cursor kept:
+    // the gone trees' places empty, the others with their values, then the
+    // search fills the empty ones and the list is sorted again (c-SEA-4: the
+    // Undead list at 81.098640 without 20899, with 20906 in at 30, the
+    // others keeping the values of 2.1).
+    // PROVISIONAL: that a pick is what makes it again is not read.
+    let gone = state.ai_tree_lists.get(&owner).is_some_and(|(list, _)| {
+        list.iter()
+            .any(|t| !matches!(state.objects.get(t), Some(Object::Destructable(d)) if d.alive))
+    });
+    if gone {
+        let held: Vec<(u32, Option<u32>)> = {
+            let (list, _) = &state.ai_tree_lists[&owner];
+            let values = state
+                .ai_tree_values
+                .get(&owner)
+                .cloned()
+                .unwrap_or_default();
+            list.iter()
+                .enumerate()
+                .map(|(i, &t)| {
+                    let alive =
+                        matches!(state.objects.get(&t), Some(Object::Destructable(d)) if d.alive);
+                    match (alive, values.get(i)) {
+                        (true, Some(&v)) => (v, Some(t)),
+                        _ => (99_999, None),
+                    }
+                })
+                .collect()
+        };
+        let made = ai_tree_list_held(state, worker, &held);
+        state
+            .ai_tree_values
+            .insert(owner, made.iter().map(|&(v, _)| v).collect());
+        if let Some(entry) = state.ai_tree_lists.get_mut(&owner) {
+            entry.0 = made.into_iter().map(|(_, h)| h).collect();
+        }
     }
     let (list, cursor) = state.ai_tree_lists.get(&owner)?.clone();
     let mut place = cursor;

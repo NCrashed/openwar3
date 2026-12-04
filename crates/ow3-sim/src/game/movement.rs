@@ -3043,6 +3043,10 @@ pub(super) fn ai_reassigned(state: &mut State, h: u32, repeated: bool) {
         .is_some_and(|m| m.ai_worker_produced);
     let at = if produced {
         add(state.last_move_clock, crate::timers::TICK)
+    } else if std::mem::take(&mut state.table.captain_given_up) {
+        // One on a move stops where the tick's step left it (c-SEA-4: ghoul
+        // 43414 on its captain's move, at (8751.85, 4155.40) at 81.098640).
+        state.move_clock
     } else {
         state.timers.time()
     };

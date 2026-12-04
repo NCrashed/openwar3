@@ -336,6 +336,8 @@ fn others(state: &State, h: u32) -> Others {
     let gathering = gathering
         && (super::harvest::passes_through(state, h)
             || !super::harvest::starting_computer_harvest(state, h));
+    let to_tree = gathering
+        && super::harvest::target_of(state, h).is_some_and(|t| super::harvest::is_tree(state, t));
     if !gathering {
         others.markers.extend(state.town_markers.iter().copied());
         others.standing.extend(state.town_markers.iter().copied());
@@ -475,6 +477,10 @@ fn others(state: &State, h: u32) -> Others {
             || (super::harvest::passes_through(state, o)
                 && !super::harvest::standing_at_work(state, o))
             || super::harvest::gone_in_now(state, o)
+            // For a gathering walk an acolyte on its place at a haunted mine
+            // has no cell of the gathering kind (SPEC-0029; c-SEA-4: 42903 at
+            // (9104, 4312) passed by ghoul 43414's line test at 81.203583).
+            || to_tree && super::harvest::paid_working(state, o) && !super::harvest::is_wisp(state, o)
         {
             continue;
         }

@@ -2858,9 +2858,16 @@ fn arrive_paid(state: &mut State, h: u32, mine: u32) {
         .unit(Some(h))
         .and_then(|u| u.movement)
         .map(|m| m.next_update);
+    // It faces the mine from its place (c-SEA-4: acolyte 33563 on place 2,
+    // facing 54 degrees at its build order of 61.429455).
+    let facing = mul(
+        (((270 + 72 * k as u32) % 360) as f32).to_bits(),
+        (std::f32::consts::PI / 180.0).to_bits(),
+    );
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.x = points[k][0];
         u.y = points[k][1];
+        u.facing = facing;
         u.movement = None;
     }
     if retained_builder {

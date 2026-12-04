@@ -1292,6 +1292,7 @@ pub(super) fn ai_build_order(
     let otrb = i32::from_be_bytes(*b"otrb");
     let uaod = i32::from_be_bytes(*b"uaod");
     let eaom = i32::from_be_bytes(*b"eaom");
+    let uzig = i32::from_be_bytes(*b"uzig");
     let (delay, site) = if type_id == usep {
         (
             u64::MAX / 2,
@@ -1387,6 +1388,17 @@ pub(super) fn ai_build_order(
                 add(hall.y, 352.0f32.to_bits()),
             ],
         )
+    } else if type_id == uzig {
+        (
+            // A second Ziggurat by the distance rule (c-SEA-4: accepted at
+            // 61.429455, started at 66.776512 at (8224, 4704)).
+            // PROVISIONAL: the site of this one only.
+            u64::MAX / 2,
+            [
+                add(hall.x, (-544.0f32).to_bits()),
+                add(hall.y, (-96.0f32).to_bits()),
+            ],
+        )
     } else {
         return Vec::new();
     };
@@ -1448,36 +1460,41 @@ pub(super) fn ai_build_order(
         return Vec::new();
     };
     let hhou = human;
-    let (worker_cleanup, worker_walk) =
-        if type_id == otrb || type_id == emow || type_id == eaom || type_id == uaod || hhou {
-            match state.objects.get_mut(&worker) {
-                Some(Object::Unit(unit)) => {
-                    let mut cleanup = Vec::new();
-                    if type_id == uaod {
-                        // The kept records of its harvest order go with it, the
-                        // last made first (SPEC-0024).
-                        cleanup = std::mem::take(&mut unit.entries.order);
-                    } else if type_id == otrb || hhou {
-                        cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
-                        cleanup.extend(std::mem::take(&mut unit.entries.order));
-                    } else if type_id == emow || type_id == eaom {
-                        // A wisp's wood order goes too, the newest first (c-SEA-4:
-                        // 41816's 46560 .. 46553 at the Moon Well of 15.598).
-                        cleanup = std::mem::take(&mut unit.entries.order);
-                    }
-                    if hhou {
-                        // Its whole harvest order goes, the newest first (c-SEA-2:
-                        // peasant 10566's 15301 .. 15291 at 15.768354).
-                        let table = &state.table;
-                        cleanup.sort_unstable_by_key(|&e| std::cmp::Reverse(table.creation_of(e)));
-                    }
-                    (cleanup, std::mem::take(&mut unit.entries.walk))
+    let (worker_cleanup, worker_walk) = if type_id == otrb
+        || type_id == emow
+        || type_id == eaom
+        || type_id == uaod
+        || type_id == uzig
+        || hhou
+    {
+        match state.objects.get_mut(&worker) {
+            Some(Object::Unit(unit)) => {
+                let mut cleanup = Vec::new();
+                if type_id == uaod || type_id == uzig {
+                    // The kept records of its harvest order go with it, the
+                    // last made first (SPEC-0024).
+                    cleanup = std::mem::take(&mut unit.entries.order);
+                } else if type_id == otrb || hhou {
+                    cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
+                    cleanup.extend(std::mem::take(&mut unit.entries.order));
+                } else if type_id == emow || type_id == eaom {
+                    // A wisp's wood order goes too, the newest first (c-SEA-4:
+                    // 41816's 46560 .. 46553 at the Moon Well of 15.598).
+                    cleanup = std::mem::take(&mut unit.entries.order);
                 }
-                _ => (Vec::new(), Vec::new()),
+                if hhou {
+                    // Its whole harvest order goes, the newest first (c-SEA-2:
+                    // peasant 10566's 15301 .. 15291 at 15.768354).
+                    let table = &state.table;
+                    cleanup.sort_unstable_by_key(|&e| std::cmp::Reverse(table.creation_of(e)));
+                }
+                (cleanup, std::mem::take(&mut unit.entries.walk))
             }
-        } else {
-            (Vec::new(), Vec::new())
-        };
+            _ => (Vec::new(), Vec::new()),
+        }
+    } else {
+        (Vec::new(), Vec::new())
+    };
     // The other kept records of a repeated assignment of this worker go
     // with its old order (c-SEA-1 at 31.266666: 16052 .. 16042).
     let mut worker_cleanup = worker_cleanup;
@@ -1554,7 +1571,7 @@ pub(super) fn ai_build_order(
         // north past the back marker).
         state.ai_path_priority.insert(worker);
         set_attack_move(state, worker, None);
-    } else if type_id == uaod || type_id == eaom || type_id == usep {
+    } else if type_id == uaod || type_id == uzig || type_id == eaom || type_id == usep {
         // An Undead builder that walks to its site takes a plain build
         // order: its path sees the standing workers (SPEC-0020; c-SEA-1:
         // acolyte 10269 from 31.435724).

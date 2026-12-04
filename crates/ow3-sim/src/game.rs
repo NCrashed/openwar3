@@ -5619,7 +5619,18 @@ fn register_ai_natives(
             workers.truncate(wanted);
             let taken = workers.len();
             for (worker, tree) in workers {
-                let tree = tree.and_then(|_| ai_wood_tree(&mut state, worker));
+                // One that carries gold takes no tree of the list: it walks to
+                // its hall first, the cursor stays (c-SEA-4: peasant 43689 at
+                // 85.096443).
+                let gold = matches!(
+                    harvest::carried(&state, worker),
+                    Some((harvest::Resource::Gold, _))
+                );
+                let tree = if gold {
+                    tree
+                } else {
+                    tree.and_then(|_| ai_wood_tree(&mut state, worker))
+                };
                 match tree {
                     Some(tree) => {
                         // A wisp the pass finds on its order to a tree is given
@@ -5746,9 +5757,18 @@ fn register_ai_natives(
                 // With a tree for its town it goes to wood like the others
                 // (c-SEA-4: Human builder released at 52.1, 20 records of a
                 // wood order); without one, to the mine (c-SEA-1, c-SEA-2).
-                let tree = ai_nearest_tree(&state, worker)
-                    .filter(|&t| harvest::can_harvest(&state, worker, t))
-                    .and_then(|_| ai_wood_tree(&mut state, worker));
+                // One that carries gold takes no tree of the list (as above).
+                let gold = matches!(
+                    harvest::carried(&state, worker),
+                    Some((harvest::Resource::Gold, _))
+                );
+                let near = ai_nearest_tree(&state, worker)
+                    .filter(|&t| harvest::can_harvest(&state, worker, t));
+                let tree = if gold {
+                    near
+                } else {
+                    near.and_then(|_| ai_wood_tree(&mut state, worker))
+                };
                 if let Some(tree) = tree {
                     state.table.ai_harvest_extra =
                         usize::from(!harvest::wisp_tree(&state, worker, tree)) * 3;

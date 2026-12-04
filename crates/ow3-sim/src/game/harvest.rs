@@ -93,6 +93,10 @@ pub struct Harvest {
     /// The felled tree it returns to after its delivery, when it took
     /// another one at the end of its backswing.
     home: Option<u32>,
+    /// The tree its harvest order was given on: a next tree taken after a
+    /// delivery is costed from its point (c-SEA-4: ghoul 42830 at 88.044823,
+    /// from tree 20899 of its order of 4.1).
+    origin: Option<u32>,
     /// The work started out of reach of its tree: the tick of the check
     /// that takes another tree (SPEC-0029, "Another tree").
     switch_at: Option<u64>,
@@ -338,6 +342,7 @@ pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
         .and_then(|u| u.harvest)
         .unwrap_or_default();
     g.target = Some(target);
+    g.origin = is_tree(state, target).then_some(target);
     g.next_hit = None;
     g.back_at = None;
     g.released = state.table.ai_builder_released;
@@ -2244,9 +2249,10 @@ fn take_another_tree(state: &mut State, h: u32, from_tree: bool) {
         let r = relative(p, min);
         [mul(r[0], CELL), mul(r[1], CELL)]
     };
-    // From the worker, or from the old tree's point after a delivery.
+    // (After a delivery, from its order's tree.)
+    let origin = g.origin.and_then(|o| position(state, o));
     let at = if from_tree {
-        cells([cx, cy])
+        origin.map_or_else(|| cells([cx, cy]), cells)
     } else {
         cells([u.x, u.y])
     };

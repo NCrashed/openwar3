@@ -4347,7 +4347,12 @@ fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
 fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
     let owner = state.unit(Some(worker))?.owner;
     match state.ai_tree_lists.get(&owner) {
-        Some((list, _)) => list.first().copied(),
+        // The first that still stands (c-SEA-4: the Human town at 52.1,
+        // its first tree felled).
+        Some((list, _)) => list
+            .iter()
+            .copied()
+            .find(|t| matches!(state.objects.get(t), Some(Object::Destructable(d)) if d.alive)),
         None => ai_tree_list(state, worker).first().copied(),
     }
 }
@@ -5541,6 +5546,31 @@ fn register_ai_natives(
             wood_left.borrow_mut().retain(|h| !more.contains(h));
             released.extend(more);
             for worker in released {
+                // With a tree for its town it goes to wood like the others
+                // (c-SEA-4: Human builder released at 52.1, 20 records of a
+                // wood order); without one, to the mine (c-SEA-1, c-SEA-2).
+                let tree = ai_nearest_tree(&state, worker)
+                    .filter(|&t| harvest::can_harvest(&state, worker, t))
+                    .and_then(|_| ai_wood_tree(&mut state, worker));
+                if let Some(tree) = tree {
+                    state.table.ai_harvest_extra =
+                        usize::from(!harvest::wisp_tree(&state, worker, tree)) * 3;
+                    table::ai_harvest_reassigning(&mut state, worker);
+                    if harvest::order_harvest(&mut state, worker, tree) {
+                        if repeat {
+                            table::retain_repeated_harvest_walk(&mut state, worker);
+                        }
+                        movement::ai_reassigned(&mut state, worker, repeat);
+                        wood_workers.borrow_mut().insert(worker);
+                        wood_values
+                            .borrow_mut()
+                            .insert(worker, harvest::Resource::Lumber);
+                    } else {
+                        state.table.ai_harvest_reassigning = false;
+                    }
+                    state.table.ai_harvest_extra = 0;
+                    continue;
+                }
                 let Some(mine) = ai_town_mine(&state, player, 0) else {
                     break;
                 };

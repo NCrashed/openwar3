@@ -156,6 +156,8 @@ pub struct Harvest {
     /// Its pace before the one made at its arrival at a free mine, undone
     /// if its wait start there fails (`wait_failed`).
     pace_before: Option<(u32, u32, u32, u32)>,
+    /// The queue time of its last hit on a tree.
+    last_hit: Option<u32>,
 }
 
 /// Who is inside a mine, until when, and who waits at it.
@@ -900,7 +902,14 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
                 // A ghoul's swing starts at its arrival (c-SEA-4: ghoul
                 // 42830's first hit at q 5.249989, 0.42 after it).
                 if passes && ghoul_lumber(s, h) {
-                    g.next_hit = Some(add(s.update_time, swing(s, h).0));
+                    // Not before 1.35 after its last hit (c-SEA-4: ghoul 42830's
+                    // first hit on 20948 at q 46.228924, the felling one + 1.35).
+                    let first = add(s.update_time, swing(s, h).0);
+                    let period = lumber_numbers(s, h).map_or(0, |n| n.duration);
+                    g.next_hit = Some(match g.last_hit.map(|l| add(l, period)) {
+                        Some(after) if f32::from_bits(after) > f32::from_bits(first) => after,
+                        _ => first,
+                    });
                 }
                 set(s, h, Some(g));
             }
@@ -1949,6 +1958,7 @@ pub(super) fn trees_hit_before(
             _ => 0,
         } + numbers.per_hit;
         g.carry = Some((Resource::Lumber, carried));
+        g.last_hit = Some(hit);
         if carried >= numbers.lumber {
             g.next_hit = None;
             // At the end of the swing's backswing.

@@ -2064,6 +2064,21 @@ fn deliver(state: &mut State, h: u32) {
     // Back to its tree, the felled one it left included: then another
     // tree, costed from that tree's point (SPEC-0029, "When the tree is
     // gone"; c-RYP-1: peasant 0 at 11578).
+    // One sent to wood while it carried gold delivers it and stands, placed
+    // again, with no order (c-SEA-4: peasant 43689 at 85.676124, put at
+    // (8400, -9424)).
+    if state.deliver_then_stand.remove(&h) {
+        g.target = None;
+        g.home = None;
+        set(state, h, Some(g));
+        super::table::kept_given_up(state, h);
+        replace(state, h);
+        movement::stop(state, h);
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.shown_order = None;
+        }
+        return;
+    }
     let back = g.home.take().or(g.target);
     if let Some(t) = back
         && matches!(state.objects.get(&t), Some(Object::Destructable(_)))

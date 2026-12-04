@@ -3720,6 +3720,20 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     let to_hall = released && super::harvest::carried(state, h).is_some();
     let n = if tree { 12 } else { 14 } - state.table.ai_harvest_fewer + usize::from(no_place)
         - 3 * usize::from(to_hall);
+    // To a tree with gold still carried, one part fewer (c-SEA-4: peasant
+    // 43689, released by its barracks, sent to wood at 85.096443 with 16
+    // plain records).
+    // PROVISIONAL: read on this one; which part is not read.
+    let gold_to_tree = tree
+        && !to_hall
+        && matches!(
+            super::harvest::carried(state, h),
+            Some((super::harvest::Resource::Gold, _))
+        );
+    let n = n - usize::from(gold_to_tree);
+    if gold_to_tree {
+        state.deliver_then_stand.insert(h);
+    }
     let parts = state.table.take_n(tick, n, "harvest: order start");
     let extra = state.table.ai_harvest_extra;
     let extras = state.table.take_n(tick, extra, "AI harvest");
@@ -9690,5 +9704,23 @@ pub(super) fn ai_wisp_released_wood(state: &mut super::State, h: u32, tree: u32)
         e.order = kept;
         e.walk = vec![run[15], run[14]];
         e.walk_ready = true;
+    }
+}
+
+/// Worker `h` gives up the kept records of its order, the newest first, in
+/// the deferred run (c-SEA-4: peasant 43689's 58440 .. 58433 at its
+/// delivery of 85.676124).
+pub(super) fn kept_given_up(state: &mut super::State, h: u32) {
+    let mut kept = entries(state, h)
+        .map(|e| {
+            let mut all = std::mem::take(&mut e.order);
+            all.extend(std::mem::take(&mut e.harvest_arrive));
+            all
+        })
+        .unwrap_or_default();
+    let table = &state.table;
+    kept.sort_unstable_by_key(|&e| std::cmp::Reverse(table.creation_of(e)));
+    for e in kept {
+        state.table.defer(e, "harvest: order given up");
     }
 }

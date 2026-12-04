@@ -9054,6 +9054,20 @@ fn clear_site_of(
 /// building starts (SPEC-0026; c-SEA-4: the Orc barracks at q 81.387230
 /// and 81.887230).
 pub(super) fn ai_build_checks_due(state: &mut State) {
+    // A failed first check's last two build order records go before the
+    // visits of the update after it (c-SEA-4: 57765, 57764 at 81.413467,
+    // before peasant 43481's waiting mark).
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_check_followups)
+        .into_iter()
+        .partition(|(at, _)| *at <= state.ticks);
+    state.ai_check_followups = later;
+    for (_, entries) in due {
+        for entry in entries {
+            state
+                .table
+                .free(state.table.now, entry, "AI build: retained plan");
+        }
+    }
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_build_checks)
         .into_iter()
         .partition(|&(at, _)| f32::from_bits(at) <= f32::from_bits(state.step_end));
@@ -9100,7 +9114,7 @@ pub(super) fn ai_build_checks_due(state: &mut State) {
             plan.5 = u32::MAX;
             state.table.defer(order, "build order");
             state
-                .ai_build_followups
+                .ai_check_followups
                 .push((state.ticks + UPDATE, followup));
         }
         state

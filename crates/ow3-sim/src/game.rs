@@ -636,6 +636,21 @@ pub(super) fn finish_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, h: u3
             for w in idle {
                 // It is no pass's first assignment: nothing of it is captured.
                 let armed = std::mem::take(&mut s.table.ai_harvest_cleanup_armed);
+                // With a tree for its town it goes to wood (c-SEA-4: peasant 43689
+                // at the farm of 87.794296, a wood order of 20).
+                let tree = ai_nearest_tree(s, w)
+                    .filter(|&t| harvest::can_harvest(s, w, t))
+                    .and_then(|_| ai_wood_tree(s, w));
+                if let Some(tree) = tree {
+                    s.table.ai_harvest_extra = 3;
+                    table::ai_harvest_reassigning(s, w);
+                    if !harvest::order_harvest(s, w, tree) {
+                        s.table.ai_harvest_reassigning = false;
+                    }
+                    s.table.ai_harvest_extra = 0;
+                    s.table.ai_harvest_cleanup_armed = armed;
+                    continue;
+                }
                 s.table.ai_harvest_extra = 3;
                 s.table.ai_harvest_no_place = true;
                 table::ai_harvest_reassigning(s, w);
@@ -1383,6 +1398,9 @@ pub struct State {
     /// The start checks of AI plans whose builder stands within reach of
     /// its site: queue time and builder (`movement::ai_build_checks_due`).
     ai_build_checks: Vec<(u32, u32)>,
+    /// The build order records a failed start check gives up an update
+    /// later (`movement::ai_build_checks_due`).
+    ai_check_followups: Vec<(u64, Vec<u32>)>,
     /// The records the failed start checks took, by builder.
     ai_build_check_records: BTreeMap<u32, Vec<u32>>,
     /// Workers moved off a building's site, with the target of the
@@ -1492,6 +1510,9 @@ pub struct State {
     /// The tree of its AI list each worker was last named for
     /// (`ai_wood_tree`).
     ai_tree_holders: BTreeMap<u32, u32>,
+    /// Workers sent to wood while carrying gold: they deliver and then stand
+    /// (`harvest::deliver`).
+    deliver_then_stand: BTreeSet<u32>,
     /// The values of the trees of each AI list, in its order.
     ai_tree_values: BTreeMap<i32, Vec<u32>>,
     /// Acolytes that came within reach of their haunted mine while walking
@@ -1670,6 +1691,7 @@ impl State {
             starting: Vec::new(),
             ai_builds: Vec::new(),
             ai_build_checks: Vec::new(),
+            ai_check_followups: Vec::new(),
             ai_build_check_records: BTreeMap::new(),
             site_resume: BTreeMap::new(),
             ai_build_followups: Vec::new(),
@@ -1708,6 +1730,7 @@ impl State {
             wisp_sat_from: BTreeMap::new(),
             ai_tree_lists: BTreeMap::new(),
             ai_tree_holders: BTreeMap::new(),
+            deliver_then_stand: BTreeSet::new(),
             ai_tree_values: BTreeMap::new(),
             paid_walking: BTreeSet::new(),
             released: Vec::new(),

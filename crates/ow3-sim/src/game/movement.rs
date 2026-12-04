@@ -1280,9 +1280,9 @@ pub(super) fn ai_build_order(
     owner: i32,
     hall: u32,
     type_id: i32,
-    build_order: u32,
-    followup: Vec<u32>,
-    release: Vec<u32>,
+    mut build_order: u32,
+    mut followup: Vec<u32>,
+    mut release: Vec<u32>,
 ) -> Vec<u32> {
     let hall_unit = hall;
     let Some(hall) = state.unit(Some(hall)) else {
@@ -1296,6 +1296,7 @@ pub(super) fn ai_build_order(
     let uaod = i32::from_be_bytes(*b"uaod");
     let eaom = i32::from_be_bytes(*b"eaom");
     let uzig = i32::from_be_bytes(*b"uzig");
+    let obar = i32::from_be_bytes(*b"obar");
     let (delay, site) = if type_id == usep {
         (
             u64::MAX / 2,
@@ -1391,6 +1392,17 @@ pub(super) fn ai_build_order(
                 add(hall.y, 352.0f32.to_bits()),
             ],
         )
+    } else if type_id == obar {
+        (
+            // The Orc barracks (c-SEA-4: ordered at 81.263550, site (8192,
+            // 8512) from the Great Hall at (8768, 8640)).
+            // PROVISIONAL: the fallback site; the search gives it.
+            u64::MAX / 2,
+            [
+                add(hall.x, (-576.0f32).to_bits()),
+                add(hall.y, (-128.0f32).to_bits()),
+            ],
+        )
     } else if type_id == uzig {
         (
             // A second Ziggurat by the distance rule (c-SEA-4: accepted at
@@ -1464,6 +1476,7 @@ pub(super) fn ai_build_order(
     };
     let hhou = human;
     let (worker_cleanup, worker_walk) = if type_id == otrb
+        || type_id == obar
         || type_id == emow
         || type_id == eaom
         || type_id == uaod
@@ -1477,7 +1490,7 @@ pub(super) fn ai_build_order(
                     // The kept records of its harvest order go with it, the
                     // last made first (SPEC-0024).
                     cleanup = std::mem::take(&mut unit.entries.order);
-                } else if type_id == otrb || hhou {
+                } else if type_id == otrb || type_id == obar || hhou {
                     cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
                     cleanup.extend(std::mem::take(&mut unit.entries.order));
                 } else if type_id == emow || type_id == eaom {
@@ -1485,7 +1498,7 @@ pub(super) fn ai_build_order(
                     // 41816's 46560 .. 46553 at the Moon Well of 15.598).
                     cleanup = std::mem::take(&mut unit.entries.order);
                 }
-                if hhou {
+                if hhou || type_id == obar {
                     // Its whole harvest order goes, the newest first (c-SEA-2:
                     // peasant 10566's 15301 .. 15291 at 15.768354).
                     let table = &state.table;
@@ -1526,6 +1539,40 @@ pub(super) fn ai_build_order(
             unit.entries.walk_ready = true;
         }
     }
+    // The Orc barracks takes its records as the AI's supply plans do: the
+    // builder's two, those of the units moved off its site, then the rest;
+    // the builder's old order goes before the moved units' (SPEC-0026,
+    // "Units on the site are moved away"; c-SEA-4: peon 42019 and peon
+    // 42149 at 81.263550).
+    if type_id == obar {
+        clear_site(state, worker, type_id, site);
+        state.table.ai_harvest_cleanup = std::mem::take(&mut worker_cleanup);
+        state.table.ai_produce_keeps_cleanup = false;
+        state.table.ai_produce_builder_first = true;
+        let now = state.table.now;
+        state.table.ai_produce_now(now);
+        let r = std::mem::take(&mut state.table.ai_supply_records);
+        if r.len() == 10 {
+            build_order = r[0];
+            followup = vec![r[1], r[2]];
+            release = r[3..].to_vec();
+        }
+        super::table::site_moves_taken(state);
+    }
+    // A builder within reach of the site does not walk; the building starts
+    // by checks of the site, the first 0.120567 after the order, then every
+    // 0.5 s (c-SEA-4: peon 42019 at 81.263550, checks at q 81.387230 and
+    // 81.887230).
+    // PROVISIONAL: read on this one; what the 0.120567 is is not read.
+    let within = state.unit(Some(worker)).is_some_and(|u| {
+        let (dx, dy) = (sub(u.x, site[0]), sub(u.y, site[1]));
+        real_of(add(mul(dx, dx), mul(dy, dy))) <= 100.0 * 100.0
+    });
+    let checked = type_id == obar && within;
+    if checked {
+        let first = add(state.timers.time(), 0.120_567_f32.to_bits());
+        state.ai_build_checks.push((first, worker));
+    }
     let cleanup: Vec<u32> = Vec::new();
     // Orc and Night Elf builders walk to their accepted plan with the build
     // order replacing the harvest order at its next movement update (c-SEA-1,
@@ -1533,7 +1580,7 @@ pub(super) fn ai_build_order(
     // below.
     if matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar"
+        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar"
     ) {
         // A builder taken from its place at a haunted mine stops counting
         // there (SPEC-0029; c-SEA-1: acolyte 10269 at 31.430725).
@@ -1595,6 +1642,12 @@ pub(super) fn ai_build_order(
         // Its walk is the order's (`SetProduce`), not a new one.
         state.ai_path_priority.insert(worker);
         set_attack_move(state, worker, None);
+    }
+    if checked {
+        state.paths.remove(&worker);
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&worker) {
+            u.movement = None;
+        }
     }
     if let Some(Object::Unit(u)) = state.objects.get_mut(&worker) {
         u.shown_order = Some((type_id, u64::MAX));
@@ -1692,6 +1745,7 @@ pub(super) fn place_allowed(state: &State, owner: i32, type_id: i32, target: [u3
 /// PROVISIONAL: in c-RTI-1 two buildings were started before the timers
 /// of their tick; what decides is SPEC-0026 open question 6.
 pub(super) fn start_buildings(state: &mut State) {
+    ai_build_checks_due(state);
     // The released Human AI builders whose timers come due in this tick's
     // step (`finish_construction`).
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_human_returns)
@@ -8561,7 +8615,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
     let other = matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar"
+        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar"
     );
     let wisp = type_id == i32::from_be_bytes(*b"emow");
     state.table.ai_constructing = undead;
@@ -8676,6 +8730,8 @@ fn builder_at_site(state: &mut State, plan: &mut super::AiBuild) -> bool {
     };
     let (dx, dy) = (sub(u.x, plan.3[0]), sub(u.y, plan.3[1]));
     let near = real_of(add(mul(dx, dx), mul(dy, dy))) <= 100.0 * 100.0;
+    // (A plan with start checks starts by them: `ai_build_checks_due`.)
+    let near = near && !state.ai_build_checks.iter().any(|&(_, w)| w == plan.1);
     if near {
         let facing = u.movement.map_or(u.facing, |m| m.heading);
         plan.4 = [u.x, u.y, facing];
@@ -8852,12 +8908,25 @@ pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Opt
 /// PROVISIONAL: read on one unit (c-SEA-4: ghoul 42830 at 3.429963); which
 /// units count as near and which owners move are not read.
 fn clear_site(state: &mut State, builder: u32, type_id: i32, site: [u32; 2]) {
-    let facing = super::facing::from_degrees(270f32.to_bits());
-    let Some((x0, x1, y0, y1)) =
-        super::obstacles::texture_rect(state, type_id, site[0], site[1], facing)
+    let Some((on, (left, right, bottom, top))) = units_on_site(state, builder, type_id, site, 0.0)
     else {
         return;
     };
+    clear_site_of(state, on, (left, right, bottom, top));
+}
+
+/// The units on the square of a building of `type_id` at `site`, within
+/// their own size of it, but `builder`; and the square.
+fn units_on_site(
+    state: &State,
+    builder: u32,
+    type_id: i32,
+    site: [u32; 2],
+    margin: f32,
+) -> Option<(Vec<u32>, (f32, f32, f32, f32))> {
+    let facing = super::facing::from_degrees(270f32.to_bits());
+    let (x0, x1, y0, y1) =
+        super::obstacles::texture_rect(state, type_id, site[0], site[1], facing)?;
     let min = [
         real_of(state.world_bounds[0]),
         real_of(state.world_bounds[1]),
@@ -8872,16 +8941,33 @@ fn clear_site(state: &mut State, builder: u32, type_id: i32, site: [u32; 2]) {
         .filter(|&h| {
             state.unit(Some(h)).is_some_and(|u| {
                 let (x, y) = (real_of(u.x), real_of(u.y));
+                // Within its own size of the square too (c-SEA-4: peon
+                // 42149 15.57 above the barracks' square at 81.263550).
+                let r = state
+                    .data
+                    .units
+                    .get(&u.type_id)
+                    .map_or(0.0, |t| real_of(t.collision))
+                    + margin;
                 u.alive
                     && !u.hidden
                     && !state.data.units.get(&u.type_id).is_some_and(|t| t.building)
-                    && left <= x
-                    && x <= right
-                    && bottom <= y
-                    && y <= top
+                    && left - r <= x
+                    && x <= right + r
+                    && bottom - r <= y
+                    && y <= top + r
             })
         })
         .collect();
+    Some((on, (left, right, bottom, top)))
+}
+
+/// Sends units `on` just outside the square (`clear_site`).
+fn clear_site_of(
+    state: &mut State,
+    on: Vec<u32>,
+    (left, right, bottom, top): (f32, f32, f32, f32),
+) {
     for h in on {
         let Some((x, y, size)) = state.unit(Some(h)).map(|u| {
             let size = state
@@ -8930,5 +9016,41 @@ fn clear_site(state: &mut State, builder: u32, type_id: i32, site: [u32; 2]) {
             state.table.site_move_cleanup.extend(old);
         }
         state.table.site_moves.push(h);
+    }
+}
+
+/// The start checks of AI plans due in this tick's step: with a unit still
+/// near the site's square (two cells round it, PROVISIONAL) the check
+/// draws a move-away point for each (not ordered again: it walks off
+/// already), takes one record and comes again 0.5 s later; else the
+/// building starts (SPEC-0026; c-SEA-4: the Orc barracks at q 81.387230
+/// and 81.887230).
+pub(super) fn ai_build_checks_due(state: &mut State) {
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_build_checks)
+        .into_iter()
+        .partition(|&(at, _)| f32::from_bits(at) <= f32::from_bits(state.step_end));
+    state.ai_build_checks = later;
+    for (at, worker) in due {
+        let Some(i) = state.ai_builds.iter().position(|p| p.1 == worker) else {
+            continue;
+        };
+        let (type_id, site) = (state.ai_builds[i].2, state.ai_builds[i].3);
+        let near = units_on_site(state, worker, type_id, site, 64.0)
+            .map(|(on, _)| on)
+            .unwrap_or_default();
+        if near.is_empty() {
+            let plan = state.ai_builds.remove(i);
+            start_ai_build(state, plan);
+            continue;
+        }
+        for _ in &near {
+            state.random.fraction();
+            state.random.fraction();
+        }
+        let tick = state.table.now;
+        state.table.take(tick, "AI build: start check");
+        state
+            .ai_build_checks
+            .push((add(at, 0.5f32.to_bits()), worker));
     }
 }

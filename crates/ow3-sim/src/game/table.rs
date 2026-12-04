@@ -121,6 +121,9 @@ pub struct ObjectTable {
     /// builder other than that worker, and keeps them (c-SEA-2: acolyte
     /// 11648 at 3.43, building the Crypt, with a Human peasant's records).
     pub ai_produce_keeps_cleanup: bool,
+    /// The builder's old records go before those of the units moved off
+    /// the site (`ai_produce`; c-SEA-4: the Orc barracks of 81.263550).
+    pub ai_produce_builder_first: bool,
     /// The worker whose repeated assignment left those records.
     pub ai_harvest_cleanup_owner: Option<u32>,
     /// Non-transient completion records of AI-produced workers, by player,
@@ -225,7 +228,7 @@ pub struct ObjectTable {
     ai_construction_start: Option<[u32; 2]>,
     ai_wisp_construction_tail: Vec<u32>,
     ai_supply_construction_tail: Vec<u32>,
-    ai_supply_records: Vec<u32>,
+    pub(super) ai_supply_records: Vec<u32>,
     /// Work on finished buildings that ends at a tick: the building and
     /// its workers (`work_ended`).
     pub work_ends: Vec<(u64, u32, Vec<u32>)>,
@@ -337,6 +340,7 @@ impl ObjectTable {
             ai_harvest_cleanup: Vec::new(),
             ai_harvest_cleanup_worker: None,
             ai_produce_keeps_cleanup: false,
+            ai_produce_builder_first: false,
             ai_harvest_cleanup_owner: None,
             ai_worker_completion_retained: std::collections::BTreeMap::new(),
             retained_harvest_cleanup: None,
@@ -546,6 +550,12 @@ impl ObjectTable {
         self.timed_w.push((clock, AI_PRODUCE_AT, "SetProduce"));
     }
 
+    /// The table transition of an AI build plan with units moved off its
+    /// site, now (`movement::ai_build_order`).
+    pub(super) fn ai_produce_now(&mut self, tick: u64) {
+        self.ai_produce(tick);
+    }
+
     fn ai_produce(&mut self, tick: u64) {
         // The builder's first two, then for each unit moved off the site
         // one kept and 16 (the 14th freed at once), then the rest (SPEC-0026,
@@ -563,6 +573,12 @@ impl ObjectTable {
         self.free(tick, made[14], "SetProduce");
         let final_record = self.take(tick, "SetProduce");
         self.defer(made[1], "SetProduce");
+        let builder_first = std::mem::take(&mut self.ai_produce_builder_first);
+        if builder_first {
+            for entry in std::mem::take(&mut self.ai_harvest_cleanup) {
+                self.defer(entry, "AI build: old worker order");
+            }
+        }
         for (_, records) in &moved {
             self.defer(records[1], "site move");
         }
@@ -3604,8 +3620,52 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
             state.table.defer(o, "order end");
         }
     }
+    // A unit its AI ordered to its captain gives up that order's records
+    // around the record: its tail and order first, its search run and target
+    // after; its walk at its next update and the kept one an update later
+    // (c-SEA-4: ghoul 43414's harvest order of 81.098640, 57355, 57463,
+    // then 57454 .. 57450, 57448; 57462, 57461 at 81.113632; 57446 at
+    // 81.143616).
+    let (own, captain_walk, captain_late) = entries(state, h)
+        .map(|e| {
+            (
+                std::mem::take(&mut e.captain_cleanup),
+                std::mem::take(&mut e.captain_walk),
+                e.captain_late.take(),
+            )
+        })
+        .unwrap_or_default();
+    let front = if own.len() > 7 { 2 } else { 1 }.min(own.len());
+    for &o in &own[..front] {
+        state.table.defer(o, "AI captain: given up");
+    }
     if !released {
         state.table.defer(record, "order record");
+    }
+    for &o in &own[front..] {
+        state.table.defer(o, "AI captain: given up");
+    }
+    if !captain_walk.is_empty() || captain_late.is_some() {
+        let next = state.unit(Some(h)).and_then(|u| u.movement).map_or_else(
+            || super::movement::next_update_after(tick),
+            |m| m.next_update,
+        );
+        if let Some(given) = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .map(|m| m.given)
+        {
+            for &w in &captain_walk {
+                state.table.walk_key.insert(w, given);
+            }
+        }
+        if let Some(u) = entries(state, h) {
+            u.stale.extend(captain_walk.into_iter().map(|w| (tick, w)));
+            u.stale_update = Some(next);
+        }
+        if let Some(e) = captain_late {
+            state.table.defer_at(next + 6, e, "AI captain: late record");
+        }
     }
     for o in site_move {
         state.table.defer(o, "site move: kept");

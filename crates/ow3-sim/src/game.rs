@@ -1380,6 +1380,9 @@ pub struct State {
     /// start: tick, worker, type, site, its pose when accepted, the build
     /// order record and retained production records.
     ai_builds: Vec<AiBuild>,
+    /// The start checks of AI plans whose builder stands within reach of
+    /// its site: queue time and builder (`movement::ai_build_checks_due`).
+    ai_build_checks: Vec<(u32, u32)>,
     /// Retained production records released by later build updates.
     ai_build_followups: Vec<(u64, Vec<u32>)>,
     /// Compact engine records due after a later check of a pending worker
@@ -1483,7 +1486,7 @@ pub struct State {
     /// The tree of its AI list each worker was last named for
     /// (`ai_wood_tree`).
     ai_tree_holders: BTreeMap<u32, u32>,
-    /// Acolytes that came within reach of their haunted mine turned to it
+    /// Acolytes that came within reach of their haunted mine while walking
     /// (`harvest::tick`).
     paid_walking: BTreeSet<u32>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
@@ -1658,6 +1661,7 @@ impl State {
             regrouping: false,
             starting: Vec::new(),
             ai_builds: Vec::new(),
+            ai_build_checks: Vec::new(),
             ai_build_followups: Vec::new(),
             ai_worker_updates: Vec::new(),
             ai_produce_followups: Vec::new(),
@@ -2717,15 +2721,32 @@ impl<'a> Game<'a> {
         // The AI threads due before the update cycle, once the units stand
         // at this tick's clock. Their deferred frees come with the tick's
         // others (c-SEA-1, turn 301: after a critter's wander at 30.100189).
+        // Those due after an engine timer of the tick run after it (c-SEA-4:
+        // the Undead thread of 79.429558 after the ghoul trained at
+        // 79.429451, its SetProduce finding the Crypt free).
+        let engine_first = {
+            let s = self.state.borrow();
+            s.engine_timers
+                .keys()
+                .map(|k| k.0)
+                .find(|&k| f32::from_bits(s.move_clock) >= f32::from_bits(k))
+        };
+        let before_update = move |expiry: u32| {
+            in_step(expiry) && update.is_none_or(|u| f32::from_bits(expiry) < f32::from_bits(u))
+        };
         if elapsed > 0 {
             self.ai.borrow_mut().resume_due(&self.state, move |expiry| {
-                in_step(expiry) && update.is_none_or(|u| f32::from_bits(expiry) < f32::from_bits(u))
+                before_update(expiry)
+                    && engine_first.is_none_or(|e| f32::from_bits(expiry) < f32::from_bits(e))
             });
         }
         // Timers of the engine come before the script's (SPEC-0027): the
         // ends of trainings and constructions.
         self.ai.borrow_mut().first_skills(&self.state);
         training::fire_engine_timers(&mut self.vm, &self.state);
+        if elapsed > 0 && engine_first.is_some() {
+            self.ai.borrow_mut().resume_due(&self.state, before_update);
+        }
         table::work_ends_due(&mut self.state.borrow_mut());
         self.park();
         // The unit updates come at the time `U` of the update cycle among
@@ -2866,6 +2887,12 @@ impl<'a> Game<'a> {
             self.state.borrow_mut().table.mark_early(from);
             self.state.borrow_mut().table.queue_before(fired.expiry);
             // So do the hits on trees (c-SDE-1, hub #15).
+            let back = harvest::first_turn_back(&self.state.borrow());
+            if let Some(back) = back
+                && f32::from_bits(back) < f32::from_bits(fired.expiry)
+            {
+                harvest::mines_left_before(&mut self.vm, &self.state, Some(back));
+            }
             harvest::trees_hit_before(&mut self.vm, &self.state, Some(fired.expiry), true);
             harvest::mines_left_before(&mut self.vm, &self.state, Some(fired.expiry));
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(fired.expiry));
@@ -2877,6 +2904,10 @@ impl<'a> Game<'a> {
         // `RecycleGuardPosition` completes just after the one-second map
         // timer when this tick has no ordinary unit-update boundary.
         table::recycled_guards_arrived(&mut self.state.borrow_mut());
+        let back = harvest::first_turn_back(&self.state.borrow());
+        if let Some(back) = back {
+            harvest::mines_left_before(&mut self.vm, &self.state, Some(back));
+        }
         harvest::trees_hit_before(&mut self.vm, &self.state, None, true);
         harvest::mines_left_before(&mut self.vm, &self.state, None);
         // The critters' wanders due before a building's step come first
@@ -4767,7 +4798,21 @@ fn register_ai_natives(
                 state.ai_supply_orders.extend(pending);
             } else if accepted || temporary {
                 let tick = state.table.now;
-                if accepted && building {
+                if accepted && type_id == i32::from_be_bytes(*b"obar") {
+                    // Its records are taken with those of the units moved off
+                    // its site (`movement::ai_build_order`).
+                    if let Some(hall) = ai_town_halls(&state, player).into_iter().next() {
+                        movement::ai_build_order(
+                            &mut state,
+                            player,
+                            hall,
+                            type_id,
+                            0,
+                            Vec::new(),
+                            Vec::new(),
+                        );
+                    }
+                } else if accepted && building {
                     let made = state.table.take_n(tick, 17, "SetProduce");
                     state.table.free(tick, made[14], "SetProduce");
                     let last = state.table.take(tick, "SetProduce");

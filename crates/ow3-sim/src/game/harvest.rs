@@ -815,8 +815,9 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             // 11537 stops at 1.05 and is placed at 1.08). PROVISIONAL: read
             // from these three acolytes only; the turn to the mine may be
             // the rule behind it.
-            // So is one that came within its reach turned to the mine
-            // (`movement::updates`; c-SEA-4: acolyte 33563 at 73.582771).
+            // So is one that came within the reach of the mine, not stopped at
+            // its path's end short of it (c-SEA-4: acolyte 33563 put on its
+            // place at 73.582771, 8.256 cells from the centre).
             let within = s.paid_walking.remove(&h);
             let produced = within
                 || s.unit(Some(h))
@@ -3754,4 +3755,17 @@ pub(super) fn ai_wood_gathering(state: &State, h: u32) -> bool {
         .movement
         .is_some_and(|m| matches!(m.order, Order::Gather { target } if is_tree(state, target)));
     carrying || to_tree || at_tree(state, h)
+}
+
+/// The earliest walk back from a tree due in this tick, on the queue
+/// clock: a mine exit due before it comes first (c-SEA-4: Orc peon 42348
+/// out of its mine at q 79.117363 before peasant 41459's turn back at
+/// 79.117676).
+pub(super) fn first_turn_back(state: &State) -> Option<u32> {
+    state
+        .units
+        .iter()
+        .filter_map(|&h| get(state, h).and_then(|g| g.back_at))
+        .filter(|&e| due(state, e))
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
 }

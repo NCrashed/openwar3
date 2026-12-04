@@ -1676,7 +1676,10 @@ fn computer_tail(state: &mut super::State, h: u32, owner: i32, type_id: i32, bui
         && super::harvest::is_wisp(state, h)
         && state.ai_tree_lists.contains_key(&owner)
     {
-        let _ = super::ai_wood_tree(state, h);
+        // The pick at its creation names no tree for it.
+        if super::ai_wood_tree(state, h).is_some() {
+            state.ai_tree_holders.remove(&h);
+        }
         if let Some(tree) = super::ai_wood_tree(state, h) {
             ai_wisp_wood_tail(state, h, tree);
             return;

@@ -4652,6 +4652,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             mine: false,
                             heading: m.heading,
                             tree: None,
+                            wisp: false,
                             arrive: None,
                             place: None,
                         };
@@ -4903,6 +4904,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     let flee = state
                         .unit(Some(h))
                         .is_some_and(|u| u.attack_removed && u.attack_move.is_some());
+                    let wisp_walk = tree.is_some() && super::harvest::is_wisp(state, h);
                     let walker = |order| follow::Walker {
                         flee,
                         handle: h,
@@ -4916,6 +4918,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         mine,
                         heading: m.heading,
                         tree,
+                        wisp: wisp_walk,
                         arrive,
                         place,
                     };
@@ -5671,6 +5674,7 @@ pub(super) fn chase(
                 .and_then(|u| u.movement)
                 .map_or(0, |m| m.heading),
             tree: None,
+            wisp: false,
             arrive: None,
             place: None,
         };

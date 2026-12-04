@@ -636,6 +636,9 @@ pub struct Walker {
     /// footprint as free (SPEC-0020, "Two searches, and a target's
     /// footprint").
     pub tree: Option<u32>,
+    /// A wisp walking to its tree: it stops at the end of its path and
+    /// is there at its next update.
+    pub wisp: bool,
     /// For an order with a range (gathering), the reach in cells and the
     /// direction of the unit's step (its facing if it stands), and whether
     /// the place is the order point: arrival
@@ -1025,6 +1028,16 @@ fn decide(
         && follow.stop_at.is_some()
         && super::movement::in_range(walker.here, to_world(follow.goal), BUILD_REACH)
     {
+        // Not turned to it, it turns this update and searches an update
+        // later (c-SEA-4: acolyte 33563 standing at 63.833 and 63.863, its
+        // search at 63.893).
+        let w = to_world(follow.goal);
+        let (dx, dy) = (sub(w[0], walker.here[0]), sub(w[1], walker.here[1]));
+        let off = super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
+        if real(off).abs() > 0.2 {
+            follow.at_w = true;
+            return Steer::Stand(w);
+        }
         follow.advance = true;
         return Steer::Hold;
     }
@@ -1100,7 +1113,7 @@ fn decide(
             // At its target, or touching its tree: the walk ends there
             // (SPEC-0029, "Arriving at the tree"); else a new search at the
             // next update.
-            if follow.final_goal && follow.stop_at.is_none() {
+            if walker.wisp && follow.touching || follow.final_goal && follow.stop_at.is_none() {
                 return Steer::Arrived;
             }
             if follow.stop_at.is_some() {
@@ -1224,6 +1237,13 @@ fn decide(
     let last = follow.local.len() - 1;
     if follow.target == last && (last == 0 || close(at, follow.local[last])) {
         let reached = follow.local[last];
+        // A wisp walking to its tree stops at the end of its path and is
+        // there at its next update (c-SEA-4: wisp 33184 at 62.064106 and
+        // 62.094, wisp 43103 at 1.019999 and 1.049999).
+        if walker.wisp {
+            follow.touching = true;
+            return Steer::Stand(follow.stop_at.map_or(walker.order, to_world));
+        }
         if follow.partial {
             // A search again that cannot get the unit any closer to the
             // order point (its closest node is where it stands) ends the

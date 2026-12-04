@@ -1480,6 +1480,9 @@ pub struct State {
     /// The melee AI's wood trees per player and the place of the last one
     /// handed out (SPEC-0029, "The melee AI's wood order").
     ai_tree_lists: BTreeMap<i32, (Vec<u32>, usize)>,
+    /// The tree of its AI list each worker was last named for
+    /// (`ai_wood_tree`).
+    ai_tree_holders: BTreeMap<u32, u32>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1687,6 +1690,7 @@ impl State {
             wisp_trees: BTreeMap::new(),
             wisp_sat_from: BTreeMap::new(),
             ai_tree_lists: BTreeMap::new(),
+            ai_tree_holders: BTreeMap::new(),
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),
@@ -4394,6 +4398,7 @@ fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
         let tree = list[place];
         if matches!(state.objects.get(&tree), Some(Object::Destructable(t)) if t.alive) {
             state.ai_tree_lists.insert(owner, (list, place));
+            state.ai_tree_holders.insert(worker, tree);
             return Some(tree);
         }
     }

@@ -2180,6 +2180,11 @@ pub(super) fn tree_reach(state: &State, h: u32) -> u32 {
     let Some(u) = state.unit(Some(h)) else {
         return PEASANT;
     };
+    // A wisp's is half a cell: its walk ends at its path's end (c-SEA-4:
+    // wisp 33184 at 62.064106, 43103 at 1.019999).
+    if is_wisp(state, h) {
+        return 0.5f32.to_bits();
+    }
     let ability = ability_of(state, u.type_id, code(b"Ahar"))
         .filter(|a| f32::from_bits(a.range) > 0.0)
         .or_else(|| ability_of(state, u.type_id, code(b"Ahrl")));
@@ -3275,6 +3280,25 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
     let Some(here) = position(state, tree) else {
         return;
     };
+    // A tree its AI last named for another wisp holds that one: this one
+    // stands, with nothing taken and its move dropped (c-SEA-4: wisp 33184
+    // at 62.094090 by tree 8439, named for the wisp of 15.098; wisp 43365
+    // goes into tree 8600 at 65.637138, its wisp of 29.598 named for 8572
+    // at 30.096).
+    let held = state
+        .ai_tree_holders
+        .iter()
+        .any(|(&w, &t)| t == tree && w != h && state.unit(Some(w)).is_some_and(|u| u.alive));
+    if held {
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            if let Some(m) = u.movement {
+                u.facing = m.heading;
+            }
+            u.movement = None;
+        }
+        state.paths.remove(&h);
+        return;
+    }
     let tree = if sitter(state, tree).is_none_or(|w| w == h) {
         Some(tree)
     } else {
@@ -3322,6 +3346,12 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
     // made.
     super::table::wisp_sat(state, h);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        // It keeps the heading of its walk (c-SEA-4: wisp 33184 at 62.094,
+        // turned to its test point, its walk out of 62.154 turning from
+        // there).
+        if let Some(m) = u.movement {
+            u.facing = m.heading;
+        }
         u.x = at[0];
         u.y = at[1];
         u.movement = None;

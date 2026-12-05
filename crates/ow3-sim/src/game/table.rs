@@ -4713,8 +4713,10 @@ pub(super) fn tree_dropped(state: &mut super::State, h: u32) {
 /// Worker `h` takes another tree after its wait (c-RYP-1: peasant 4 at
 /// 1343): the wait's object goes, the new order's object is made, the old
 /// order's kept parts go, then its 12 parts (8 .. 11 freed 0.0001 s
-/// later, 7 at the arrival, 0 .. 6 and the object kept) and the walk.
-pub(super) fn tree_switched(state: &mut super::State, h: u32) {
+/// later, 7 at the arrival, 0 .. 6 and the object kept) and the walk. A
+/// wisp leaving a held tree frees 7 with them (c-SEA-4: wisp 43612's
+/// 60563 .. 60559 at 95.335915).
+pub(super) fn tree_switched(state: &mut super::State, h: u32, wisp: bool) {
     let wait = entries(state, h).and_then(|e| e.tree_wait.take());
     if let Some(o) = wait {
         state.table.defer(o, "harvest: wait for a tree");
@@ -4728,11 +4730,12 @@ pub(super) fn tree_switched(state: &mut super::State, h: u32) {
         state.table.defer(o, "harvest: order");
     }
     let parts = state.table.take_n(tick, 12, "harvest: order start");
-    for &e in parts[8..].iter().rev() {
+    let freed = if wisp { 7 } else { 8 };
+    for &e in parts[freed..].iter().rev() {
         state.table.defer(e, "harvest: order start");
     }
     if let Some(e) = entries(state, h) {
-        e.harvest_arrive = vec![parts[7]];
+        e.harvest_arrive = if wisp { Vec::new() } else { vec![parts[7]] };
         e.order = parts[..7].iter().rev().copied().chain([order]).collect();
     }
     walk_made_at_order(state, h);

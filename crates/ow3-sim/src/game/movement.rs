@@ -3810,6 +3810,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             attack_move_visited(state, p);
         }
         if let Some(key) = walk {
+            // A wisp at a held tree switches here, its walk kept to its next
+            // update (`harvest::wisp_switched`).
+            if super::harvest::wisp_switched(state, h) {
+                continue;
+            }
             super::table::walk_visited(state, h, key);
             continue;
         }

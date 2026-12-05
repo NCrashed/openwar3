@@ -101,6 +101,8 @@ pub struct Harvest {
     /// The work started out of reach of its tree: the tick of the check
     /// that takes another tree (SPEC-0029, "Another tree").
     switch_at: Option<u64>,
+    /// The tree held by another wisp a wisp switches from.
+    wisp_switch: Option<u32>,
     /// Out of a mine once and gathering since: its cells block only the
     /// placing of buildings (SPEC-0029, "Workers in the gathering cycle
     /// do not block each other").
@@ -1935,7 +1937,7 @@ pub(super) fn trees_hit_before(
             if g.switch_at == Some(tick) {
                 let mut s = state.borrow_mut();
                 take_another_tree(&mut s, h, false);
-                super::table::tree_switched(&mut s, h);
+                super::table::tree_switched(&mut s, h, false);
                 continue;
             }
         }
@@ -2314,6 +2316,7 @@ fn take_another_tree(state: &mut State, h: u32, from_tree: bool) {
     };
     if let Some(mut g) = get(state, h) {
         g.switch_at = None;
+        g.wisp_switch = None;
         g.target = Some(tree);
         g.ready = false;
         // A new tree has no walks again left (c-RYP-1: peasant 0 dropping
@@ -3312,10 +3315,14 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
     // at 62.094090 by tree 8439, named for the wisp of 15.098; wisp 43365
     // goes into tree 8600 at 65.637138, its wisp of 29.598 named for 8572
     // at 30.096).
-    let held = state
-        .ai_tree_holders
-        .iter()
-        .any(|(&w, &t)| t == tree && w != h && state.unit(Some(w)).is_some_and(|u| u.alive));
+    let held = state.ai_tree_holders.iter().any(|(&w, &t)| {
+        // Not one gone to gold since (c-SEA-4: wisp 43612 goes into tree
+        // 8558 at 95.665634, its wisp on the entangled mine).
+        let on_gold = get(state, w)
+            .and_then(|g| g.target)
+            .is_some_and(|m| matches!(state.objects.get(&m), Some(Object::Unit(_))));
+        t == tree && w != h && !on_gold && state.unit(Some(w)).is_some_and(|u| u.alive)
+    });
     if held {
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             if let Some(m) = u.movement {
@@ -3324,6 +3331,12 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
             u.movement = None;
         }
         state.paths.remove(&h);
+        // At its next update it takes another tree (c-SEA-4: wisp 43612
+        // stopped at 95.305832, its new tree's order at 95.335815).
+        let mut g = get(state, h).unwrap_or_default();
+        g.switch_at = Some(state.ticks + UPDATE);
+        g.wisp_switch = Some(tree);
+        set(state, h, Some(g));
         return;
     }
     let tree = if sitter(state, tree).is_none_or(|w| w == h) {
@@ -3800,4 +3813,33 @@ pub(super) fn first_turn_back(state: &State) -> Option<u32> {
 /// Whether worker `h` is in its gathering cycle (past its first work).
 pub(super) fn cycling(state: &State, h: u32) -> bool {
     get(state, h).is_some_and(|g| g.cycling)
+}
+
+/// Wisp `h`, stopped at a tree held by another wisp (`sit_on_tree`), takes
+/// another tree at the visit of its walk in its next update; that walk
+/// goes at the update after (c-SEA-4: wisp 43612 stopped at 95.305832, its
+/// new tree's order at 95.335815, the old walk freed at 95.365799). Not if
+/// it was given another order since (c-SEA-4: wisp 33184's gold order at
+/// 62.099087). Returns whether it switched.
+pub(super) fn wisp_switched(state: &mut State, h: u32) -> bool {
+    let tick = state.ticks;
+    let Some(mut g) =
+        get(state, h).filter(|g| g.wisp_switch.is_some() && g.switch_at.is_some_and(|t| t <= tick))
+    else {
+        return false;
+    };
+    let held = g.wisp_switch;
+    let standing = held.is_some_and(|t| is_tree(state, t))
+        && state.unit(Some(h)).is_some_and(|u| u.movement.is_none());
+    g.wisp_switch = None;
+    g.switch_at = None;
+    if !standing {
+        set(state, h, Some(g));
+        return false;
+    }
+    g.target = held;
+    set(state, h, Some(g));
+    take_another_tree(state, h, false);
+    super::table::tree_switched(state, h, true);
+    true
 }

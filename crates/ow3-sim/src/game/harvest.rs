@@ -93,9 +93,10 @@ pub struct Harvest {
     /// The felled tree it returns to after its delivery, when it took
     /// another one at the end of its backswing.
     home: Option<u32>,
-    /// The tree its harvest order was given on: a next tree taken after a
-    /// delivery is costed from its point (c-SEA-4: ghoul 42830 at 88.044823,
-    /// from tree 20899 of its order of 4.1).
+    /// The first tree felled under it since its order: a next tree taken
+    /// after a delivery is costed from its point (c-SEA-4: ghoul 42830 at
+    /// 88.044823, from tree 20899 felled at 44.878; c-RYP-1: peasant 0 from
+    /// tree 2).
     origin: Option<u32>,
     /// The work started out of reach of its tree: the tick of the check
     /// that takes another tree (SPEC-0029, "Another tree").
@@ -342,7 +343,7 @@ pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
         .and_then(|u| u.harvest)
         .unwrap_or_default();
     g.target = Some(target);
-    g.origin = is_tree(state, target).then_some(target);
+    g.origin = None;
     g.next_hit = None;
     g.back_at = None;
     g.released = state.table.ai_builder_released;
@@ -1919,6 +1920,7 @@ pub(super) fn trees_hit_before(
                     g.next_hit = None;
                     g.pause_end = Some(add(e, PAUSE));
                     g.home = g.home.or(Some(tree));
+                    g.origin = g.origin.or(Some(tree));
                     g.at_tree = false;
                     g.cycling = true;
                     set(&mut s, h, Some(g));

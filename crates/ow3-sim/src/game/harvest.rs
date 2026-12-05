@@ -1845,7 +1845,7 @@ fn come_out(
             // The next going in with others still waiting: the mine's queue
             // timer (c-RXI-1: 1271, 1471, 1671).
             if going_in.is_some() && entry_waits(s, mine) {
-                super::table::mine_queue_timer(s, mine, start);
+                super::table::mine_queue_timer(s, mine);
             }
             if let Some(next) = going_in {
                 s.ai_mine_waiting.remove(&next);
@@ -3475,7 +3475,11 @@ pub(super) fn ai_gathering(state: &mut State, h: u32) {
         .unit(Some(h))
         .and_then(|u| u.movement)
         .is_some_and(|m| match m.order {
-            movement::Order::Gather { target } => is_mine(state, target),
+            movement::Order::Gather { target } => {
+                // Its tree too (c-SEA-4: peasant 33659 sent to wood at 88.099792,
+                // passed by 41372's look-ahead at 90.143669).
+                is_mine(state, target) || is_tree(state, target)
+            }
             _ => false,
         });
     if !ordinary {

@@ -481,6 +481,11 @@ fn others(state: &State, h: u32) -> Others {
             // has no cell of the gathering kind (SPEC-0029; c-SEA-4: 42903 at
             // (9104, 4312) passed by ghoul 43414's line test at 81.203583).
             || to_tree && super::harvest::paid_working(state, o) && !super::harvest::is_wisp(state, o)
+            // Nor a worker on a build order (c-SEA-4: peasant 41372 met by
+            // 33659's look-ahead at 90.143669, its entry without the gathering
+            // kind).
+            || to_tree
+                && u.movement.is_some_and(|m| matches!(m.order, super::movement::Order::Build { .. }))
         {
             continue;
         }

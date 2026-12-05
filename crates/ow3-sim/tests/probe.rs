@@ -117,7 +117,13 @@ fn units() {
                 continue;
             };
             for u in playback.game.units().iter().filter(|u| u.handle == h) {
-                eprintln!("T {tick} {:.3} {:.3} order {}", u.x, u.y, u.order);
+                eprintln!(
+                    "T {tick} {:.3} {:.3} order {} facing {:.2}",
+                    u.x,
+                    u.y,
+                    u.order,
+                    u.facing.to_degrees()
+                );
             }
         }
         for u in playback.game.units() {
@@ -224,6 +230,11 @@ fn kind() {
             eprintln!("no type {code}");
             return;
         };
+        eprintln!(
+            "turn {} propwin {}",
+            f32::from_bits(t.turn_rate),
+            f32::from_bits(t.prop_window)
+        );
         eprintln!(
             "type {code} coll {} speed {} w1 {:?} w2 {:?} hp {} mana {} start {} regen {} life regen {}",
             f32::from_bits(t.collision),

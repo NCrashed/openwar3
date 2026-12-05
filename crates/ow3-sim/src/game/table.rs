@@ -4396,15 +4396,21 @@ pub(super) fn harvest_waited(state: &mut super::State, h: u32) {
     }
 }
 
-/// A worker comes out of mine `mine` at the queue time `at` and the next
+/// A worker comes out of mine `mine` and the next
 /// goes in with more still waiting (c-RXI-1: the exits at 6.349778,
 /// 7.349706 and 8.349600; c-RXD-1: 21.947317 and 22.947149): the mine's
 /// rate part of a unit state, made ahead of the objects of the way out, or
 /// its 11 s timer started again; it is freed 0.0001 s after that timer.
+/// The timer counts from the world clock, so at an exit exactly 11 s after
+/// the last start the part is freed first and made anew (c-SEA-4: 56541
+/// freed and 59890 made at 92.977112).
 ///
 /// PROVISIONAL: what the part's value (-1.0/s) means is not read.
-pub(super) fn mine_queue_timer(state: &mut super::State, mine: u32, at: u32) {
-    let end = ow3_math::add(ow3_math::add(at, 11f32.to_bits()), 0x38D1_B717);
+pub(super) fn mine_queue_timer(state: &mut super::State, mine: u32) {
+    let end = ow3_math::add(
+        ow3_math::add(state.move_clock, 11f32.to_bits()),
+        0x38D1_B717,
+    );
     let running = state
         .table
         .mine_queues

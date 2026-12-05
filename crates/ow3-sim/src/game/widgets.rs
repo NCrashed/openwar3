@@ -355,6 +355,12 @@ fn ring_place_on(
         }
     }
 
+    // A worker placed again also meets the melee AI's town markers
+    // (SPEC-0021; c-SEA-4: peasant 43689 at 85.676124 on the Human back
+    // marker's cell (644, 87)).
+    if except.is_some() {
+        taken.extend(state.town_markers.iter().copied());
+    }
     let free = |c: [u32; 2]| {
         occupied_cells(c, class)
             .iter()

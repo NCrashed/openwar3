@@ -1297,6 +1297,7 @@ pub(super) fn ai_build_order(
     let eaom = i32::from_be_bytes(*b"eaom");
     let uzig = i32::from_be_bytes(*b"uzig");
     let obar = i32::from_be_bytes(*b"obar");
+    let ofor = i32::from_be_bytes(*b"ofor");
     let (delay, site) = if type_id == usep {
         (
             u64::MAX / 2,
@@ -1403,6 +1404,17 @@ pub(super) fn ai_build_order(
                 add(hall.y, (-128.0f32).to_bits()),
             ],
         )
+    } else if type_id == ofor {
+        (
+            // The Orc War Mill (c-SEA-4: ordered at 99.263657, site (8672,
+            // 8096) from the Great Hall at (8768, 8640)).
+            // PROVISIONAL: the site of this one only; the search gives it.
+            u64::MAX / 2,
+            [
+                add(hall.x, (-96.0f32).to_bits()),
+                add(hall.y, (-544.0f32).to_bits()),
+            ],
+        )
     } else if type_id == uzig {
         (
             // A second Ziggurat by the distance rule (c-SEA-4: accepted at
@@ -1477,6 +1489,7 @@ pub(super) fn ai_build_order(
     let hhou = human;
     let (worker_cleanup, worker_walk) = if type_id == otrb
         || type_id == obar
+        || type_id == ofor
         || type_id == emow
         || type_id == eaom
         || type_id == uaod
@@ -1490,7 +1503,7 @@ pub(super) fn ai_build_order(
                     // The kept records of its harvest order go with it, the
                     // last made first (SPEC-0024).
                     cleanup = std::mem::take(&mut unit.entries.order);
-                } else if type_id == otrb || type_id == obar || hhou {
+                } else if type_id == otrb || type_id == obar || type_id == ofor || hhou {
                     cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
                     cleanup.extend(std::mem::take(&mut unit.entries.order));
                 } else if type_id == emow || type_id == eaom {
@@ -1498,7 +1511,7 @@ pub(super) fn ai_build_order(
                     // 41816's 46560 .. 46553 at the Moon Well of 15.598).
                     cleanup = std::mem::take(&mut unit.entries.order);
                 }
-                if hhou || type_id == obar {
+                if hhou || type_id == obar || type_id == ofor {
                     // Its whole harvest order goes, the newest first (c-SEA-2:
                     // peasant 10566's 15301 .. 15291 at 15.768354).
                     let table = &state.table;
@@ -1580,7 +1593,7 @@ pub(super) fn ai_build_order(
     // below.
     if matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar"
+        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar" | b"ofor"
     ) {
         // A builder taken from its place at a haunted mine stops counting
         // there (SPEC-0029; c-SEA-1: acolyte 10269 at 31.430725).
@@ -8642,7 +8655,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
     let other = matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar"
+        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar" | b"ofor"
     );
     let wisp = type_id == i32::from_be_bytes(*b"emow");
     state.table.ai_constructing = undead;

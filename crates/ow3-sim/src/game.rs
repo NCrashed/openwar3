@@ -2583,6 +2583,11 @@ impl<'a> Game<'a> {
             let mut s = self.state.borrow_mut();
             let tick = s.table.now;
             s.table.flush_due_since(from, tick);
+            // Then the mines' payments that came after them, with their
+            // deferred frees (`harvest::pay_mines_after_engine`).
+            harvest::pay_mines_after_engine(&mut s);
+            let limit = s.move_clock;
+            s.table.flush_clock(tick, limit);
         }
         self.state.borrow_mut().move_clock = clock;
         let mut s = self.state.borrow_mut();

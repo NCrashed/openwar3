@@ -3198,8 +3198,33 @@ fn count_change(state: &mut State, mine: u32, now: u32, join: Option<u32>, leave
 /// tick's end on the queue, after the other events of the tick and their
 /// deferred frees (c-SEA-1: the haunted mine at world 17.203686, queue
 /// 17.208113, after a critter's wander at queue 17.206257).
+/// Those after a timer of the engine due by the next tick's clock wait for
+/// it (`pay_mines_after_engine`).
 pub(super) fn pay_mines(state: &mut State) {
     let end = add(state.move_clock, crate::timers::TICK);
+    let engine = state
+        .engine_timers
+        .iter()
+        .filter(|(_, t)| !matches!(t, super::training::EngineTimer::Revive(_)))
+        .map(|(k, _)| k.0)
+        .filter(|&e| f32::from_bits(e) <= f32::from_bits(end))
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)));
+    pay_mines_to(state, end, engine);
+}
+
+/// The payments left by `pay_mines` for a timer of the engine, after it:
+/// in the order of their times (c-SEA-4: the Altar of Darkness finished at
+/// 97.587654 before the entangled mine's payment at 97.587868).
+pub(super) fn pay_mines_after_engine(state: &mut State) {
+    let end = state.move_clock;
+    pay_mines_to(state, end, None);
+}
+
+fn pay_mines_to(state: &mut State, end: u32, before: Option<u32>) {
+    let due = |at: u32| {
+        f32::from_bits(at) <= f32::from_bits(end)
+            && before.is_none_or(|b| f32::from_bits(at) < f32::from_bits(b))
+    };
     let mines: Vec<u32> = state.paying.keys().copied().collect();
     for mine in mines {
         while let Some(p) = state.paying.get(&mine) {
@@ -3207,11 +3232,9 @@ pub(super) fn pay_mines(state: &mut State) {
                 .joining
                 .iter()
                 .copied()
-                .filter(|&(_, at)| f32::from_bits(at) <= f32::from_bits(end))
+                .filter(|&(_, at)| due(at))
                 .min_by(|a, b| f32::from_bits(a.1).total_cmp(&f32::from_bits(b.1)));
-            let pay = p
-                .expiry
-                .filter(|&e| f32::from_bits(e) <= f32::from_bits(end));
+            let pay = p.expiry.filter(|&e| due(e));
             match (join, pay) {
                 (Some((w, at)), pay)
                     if pay.is_none_or(|e| f32::from_bits(at) <= f32::from_bits(e)) =>

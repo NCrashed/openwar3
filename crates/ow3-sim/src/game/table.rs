@@ -3653,6 +3653,16 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         .unwrap_or_default();
     let front = if own.len() > 7 { 2 } else { 1 }.min(own.len());
     state.table.captain_given_up = !own.is_empty();
+    // It leaves its captain's group: not ordered again at the whole seconds
+    // (c-SEA-4: ghoul 43414 not with ghoul 43329 at 98.0).
+    if !own.is_empty() {
+        for members in state.table.captain_members.values_mut() {
+            members.retain(|&m| m != h);
+        }
+        state.table.ai_captain_moves.retain(|&(_, m)| m != h);
+        state.table.captain_in_range.remove(&h);
+        state.table.captain_counted.remove(&h);
+    }
     for &o in &own[..front] {
         state.table.defer(o, "AI captain: given up");
     }

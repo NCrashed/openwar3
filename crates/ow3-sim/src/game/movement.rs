@@ -4134,7 +4134,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             && if !super::harvest::reaches_by_distance(state, h, target)
                 && (building_target(target) || is_tree_target(state, target))
             {
+                // A drop-off also within the two collision sizes of its
+                // centre (c-SEA-4: ghoul 43414 at the Necropolis at
+                // 101.452454, 7.000 cells against 196 + 31).
                 m.arrived
+                    || matches!(m.order, Order::Return { .. })
+                        && super::harvest::drop_off_reached(state, h, here, target)
             } else {
                 // An acolyte stops within reach and stands while it turns:
                 // `harvest::paid_placements` (c-SEA-1: acolyte 11576 stops
@@ -4159,6 +4164,21 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 }
             }
             let delivering = matches!(m.order, Order::Return { .. });
+            // One that reached its drop-off by the distance, turned to it
+            // within 0.2, delivers in this update (c-SEA-4: ghoul 43414 at
+            // 101.452454, 0.0196 off).
+            if delivering
+                && !m.arrived
+                && let Some(b) = state.unit(Some(target))
+            {
+                let min = [state.world_bounds[0], state.world_bounds[1]];
+                let centre = relative([b.x, b.y], min);
+                let to = angle(sub(centre[0], here[0]), sub(centre[1], here[1]));
+                let off = super::facing::angle_difference(to, m.heading);
+                if real_of(off).abs() <= 0.2 {
+                    state.deliver_at_once.insert(h);
+                }
+            }
             state.harvest_reached.push((h, target, delivering));
             m.order = Order::Work { target };
             m.arrived = false;

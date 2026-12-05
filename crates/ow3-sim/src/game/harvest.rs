@@ -776,6 +776,12 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         let tick = s.ticks;
         for (h, target, delivering) in std::mem::take(&mut reached) {
             if delivering {
+                // One within reach and turned to it delivers now
+                // (`movement`; c-SEA-4: ghoul 43414 at 101.452454).
+                if s.deliver_at_once.remove(&h) {
+                    deliver(&mut s, h);
+                    continue;
+                }
                 s.deliveries.push((h, tick + UPDATE));
                 // With gold its heading turns to the building's centre as it
                 // stands (c-SEA-2: peasant 12272 at 4.199934, 2.3875 -> 2.5913,
@@ -1898,6 +1904,10 @@ pub(super) fn trees_hit_before(
         // The walk back after the last hit: a timer of the queue as the hits.
         if hits_only && g.back_at.is_some_and(|e| due(&state.borrow(), e)) {
             let mut s = state.borrow_mut();
+            // The critters' moves due before it come first (c-SEA-4: sea critter
+            // 41070 at q 102.333015 before peon 41863's turn back at q
+            // 102.336807).
+            super::widgets::critters_before(&mut s, g.back_at);
             let mut g = g;
             g.back_at = None;
             // Its first work ends: from now on it is in the gathering
@@ -3865,4 +3875,24 @@ pub(super) fn wisp_switched(state: &mut State, h: u32) -> bool {
     take_another_tree(state, h, false);
     super::table::tree_switched(state, h, true);
     true
+}
+
+/// Whether worker `h` at `here` (relative) is within the two collision
+/// sizes of drop-off `building`'s centre (c-SEA-4: ghoul 43414 at the
+/// Necropolis at 101.452454, 7.000 cells against 196 + 31).
+/// PROVISIONAL: read on this one.
+pub(super) fn drop_off_reached(state: &State, h: u32, here: [u32; 2], building: u32) -> bool {
+    let (Some(u), Some(b)) = (state.unit(Some(h)), state.unit(Some(building))) else {
+        return false;
+    };
+    let collision = |t: i32| {
+        state
+            .data
+            .units
+            .get(&t)
+            .map_or(0.0, |d| f32::from_bits(d.collision))
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let reach = collision(u.type_id) + collision(b.type_id);
+    squared(here, relative([b.x, b.y], min)) <= reach * reach
 }

@@ -1518,6 +1518,9 @@ pub struct State {
     /// Acolytes that came within reach of their haunted mine while walking
     /// (`harvest::tick`).
     paid_walking: BTreeSet<u32>,
+    /// Workers that reached their drop-off by the distance, turned to it:
+    /// they deliver in that update (`harvest::tick`).
+    deliver_at_once: BTreeSet<u32>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1733,6 +1736,7 @@ impl State {
             deliver_then_stand: BTreeSet::new(),
             ai_tree_values: BTreeMap::new(),
             paid_walking: BTreeSet::new(),
+            deliver_at_once: BTreeSet::new(),
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),

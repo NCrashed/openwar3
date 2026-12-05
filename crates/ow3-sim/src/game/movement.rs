@@ -4196,6 +4196,17 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 let off = super::facing::angle_difference(to, m.heading);
                 if real_of(off).abs() <= 0.2 {
                     state.deliver_at_once.insert(h);
+                } else {
+                    // Else it turns to the centre this update, by its turn
+                    // rate at most (c-SEA-4: ghoul 42830 at 106.224831, 0.288
+                    // to the Necropolis).
+                    m.heading = if real_of(off).abs() <= real_of(turn_rate) {
+                        to
+                    } else if real_of(off) > 0.0 {
+                        normal(add(m.heading, turn_rate))
+                    } else {
+                        normal(sub(m.heading, turn_rate))
+                    };
                 }
             }
             state.harvest_reached.push((h, target, delivering));

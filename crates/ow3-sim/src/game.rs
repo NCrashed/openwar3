@@ -2878,6 +2878,15 @@ impl<'a> Game<'a> {
             cast::effects_before(&mut self.vm, &self.state, at);
             // The critters' wanders due before the updates come first (c-SCC-1:
             // the wander of 9.509405 before a critter's order end there).
+            // The buildings' first alarms due before `U` come before the
+            // updates, the critters' wanders before them first (c-SEA-4: the
+            // alarm of 111.112144 before the walks freed at its update).
+            let first_step = harvest::first_building_step(&self.state.borrow())
+                .filter(|&s| f32::from_bits(s) < f32::from_bits(at));
+            if first_step.is_some() {
+                widgets::critters_before(&mut self.state.borrow_mut(), first_step);
+            }
+            harvest::building_steps_before(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
         movement::updates(&mut self.vm, &mut self.state.borrow_mut());
@@ -4825,7 +4834,16 @@ fn register_ai_natives(
                         && (!supply
                             || *production_builder_available.borrow()
                             || !state.ai_pending_supply.contains_key(&player)));
-            let temporary = !accepted && worker && qty > 1;
+            // Not while its producer trains one: a training does not queue behind
+            // another (c-SEA-4: SetProduce(2, ugho) = 0 at 111.431969, no
+            // records, the Crypt's ghoul of 99.43 in training).
+            // PROVISIONAL: the producer taken as busy by a training of the same
+            // type; a second producer is not read.
+            let producer_busy = state.engine_timers.values().any(|t| {
+                matches!(t, training::EngineTimer::AiWorker { owner, type_id: id, .. }
+                    if *owner == player && *id == type_id)
+            });
+            let temporary = !accepted && worker && qty > 1 && !producer_busy;
             let later_temporary_worker = worker
                 && qty == 1
                 && planned_at.is_some_and(|plan| plan.temporary && state.ticks > plan.at);

@@ -8243,14 +8243,27 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
         {
             e.undead_finish = vec![last, one, event, progress[0], progress[1]];
         }
-        let freed = [24, 30, 29]
-            .into_iter()
-            .filter_map(|k| made.get(k).copied())
+        // An Ancient of Wonders, with more of its own, frees others of them,
+        // two after the tail's (c-SEA-4: 43057 at 110.242622, 63230, 63237,
+        // 63236, then 63233, 63227).
+        // PROVISIONAL: read on one of each.
+        let wonders = state
+            .unit(Some(building))
+            .is_some_and(|b| b.type_id == i32::from_be_bytes(*b"eden"));
+        let (front, back): (&[usize], &[usize]) = if wonders {
+            (&[27, 34, 33], &[30, 24])
+        } else {
+            (&[24, 30, 29], &[])
+        };
+        let freed = front
+            .iter()
+            .filter_map(|&k| made.get(k).copied())
             .chain(
                 [3, 8, 7, 6, 5, 4, 2, 10, 9]
                     .into_iter()
                     .filter_map(|k| tail.get(k).copied()),
-            );
+            )
+            .chain(back.iter().filter_map(|&k| made.get(k).copied()));
         for entry in freed.collect::<Vec<_>>() {
             state.table.defer(entry, "AI ancient construction");
         }
@@ -9312,10 +9325,10 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
         for e in walk {
             state.table.defer_at(tick + 6, e, "AI captain: walk");
         }
+        // At the start of its tick too (c-SEA-4: 62644 at 110.572441 before
+        // a sea critter's 63129, 63128).
         if let Some(e) = late {
-            state
-                .table
-                .defer_at(tick + 12, e, "AI captain: late record");
+            state.table.late_frees.push((tick + 12, e));
         }
         return;
     }

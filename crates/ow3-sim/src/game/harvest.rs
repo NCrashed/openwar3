@@ -3334,15 +3334,9 @@ fn sitter(state: &State, tree: u32) -> Option<u32> {
 }
 
 /// Wisp `h` reached tree `tree`: it is put at once on the tree's position,
-/// or, the tree taken, on the nearest free tree; the owner gets `Awha`
-/// `DataA` lumber every `Dur` from then on.
-///
-/// PROVISIONAL: the search for another tree is taken as the nearest free
-/// living tree within 800.
+/// and the owner gets `Awha` `DataA` lumber every `Dur` from then on; the
+/// tree taken, it walks to another (`wisp_switched`).
 fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
-    let Some(here) = position(state, tree) else {
-        return;
-    };
     // A tree its AI last named for another wisp holds that one: this one
     // stands, with nothing taken and its move dropped (c-SEA-4: wisp 33184
     // at 62.094090 by tree 8439, named for the wisp of 15.098; wisp 43365
@@ -3356,7 +3350,11 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
             .is_some_and(|m| matches!(state.objects.get(&m), Some(Object::Unit(_))));
         t == tree && w != h && !on_gold && state.unit(Some(w)).is_some_and(|u| u.alive)
     });
-    if held {
+    // A tree another wisp sits in: it takes another tree at once (c-SEA-4:
+    // wisp 43612 at tree 8600 at 95.335815, 16 records, its walk to tree
+    // 8558).
+    let taken = sitter(state, tree).is_some_and(|w| w != h);
+    if held || taken {
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             if let Some(m) = u.movement {
                 u.facing = m.heading;
@@ -3364,40 +3362,15 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
             u.movement = None;
         }
         state.paths.remove(&h);
-        // At its next update it takes another tree (c-SEA-4: wisp 43612
-        // stopped at 95.305832, its new tree's order at 95.335815).
-        let mut g = get(state, h).unwrap_or_default();
-        g.switch_at = Some(state.ticks + UPDATE);
-        g.wisp_switch = Some(tree);
-        set(state, h, Some(g));
+        if taken {
+            let mut g = get(state, h).unwrap_or_default();
+            g.switch_at = Some(state.ticks);
+            g.wisp_switch = Some(tree);
+            set(state, h, Some(g));
+            wisp_switched(state, h);
+        }
         return;
     }
-    let tree = if sitter(state, tree).is_none_or(|w| w == h) {
-        Some(tree)
-    } else {
-        let mut best: Option<(f32, u32)> = None;
-        for (&t, o) in &state.objects {
-            if !matches!(o, Object::Destructable(_))
-                || !is_tree(state, t)
-                || sitter(state, t).is_some()
-            {
-                continue;
-            }
-            let Some(p) = position(state, t) else {
-                continue;
-            };
-            let d = squared(here, p);
-            // (Ties go to the lower handle: the objects' map has no order.)
-            if d <= 800.0 * 800.0 && best.is_none_or(|(b, bt)| d < b || (d == b && t < bt)) {
-                best = Some((d, t));
-            }
-        }
-        best.map(|(_, t)| t)
-    };
-    let Some(tree) = tree else {
-        movement::stop(state, h);
-        return;
-    };
     let Some(at) = position(state, tree) else {
         return;
     };
@@ -3848,12 +3821,10 @@ pub(super) fn cycling(state: &State, h: u32) -> bool {
     get(state, h).is_some_and(|g| g.cycling)
 }
 
-/// Wisp `h`, stopped at a tree held by another wisp (`sit_on_tree`), takes
-/// another tree at the visit of its walk in its next update; that walk
-/// goes at the update after (c-SEA-4: wisp 43612 stopped at 95.305832, its
-/// new tree's order at 95.335815, the old walk freed at 95.365799). Not if
-/// it was given another order since (c-SEA-4: wisp 33184's gold order at
-/// 62.099087). Returns whether it switched.
+/// Wisp `h`, at a tree another wisp sits in (`sit_on_tree`), takes another
+/// tree; its old walk goes at its next update (c-SEA-4: wisp 43612 at
+/// 95.335815, the old walk freed at 95.365799). Returns whether it
+/// switched.
 pub(super) fn wisp_switched(state: &mut State, h: u32) -> bool {
     let tick = state.ticks;
     let Some(mut g) =

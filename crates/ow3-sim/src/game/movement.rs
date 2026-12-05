@@ -3842,11 +3842,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             attack_move_visited(state, p);
         }
         if let Some(key) = walk {
-            // A wisp at a held tree switches here, its walk kept to its next
-            // update (`harvest::wisp_switched`).
-            if super::harvest::wisp_switched(state, h) {
-                continue;
-            }
             super::table::walk_visited(state, h, key);
             continue;
         }
@@ -9188,5 +9183,15 @@ pub(super) fn ai_build_checks_due(state: &mut State) {
         state
             .ai_build_checks
             .push((add(at, 0.5f32.to_bits()), worker));
+    }
+}
+
+/// Unit `h`, given a new walk while it walks, steps on at its search,
+/// losing no tick (`table::ai_wisp_wood_order`).
+pub(super) fn step_on(state: &mut State, h: u32) {
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.restart = false;
     }
 }

@@ -9587,6 +9587,10 @@ pub(super) fn ai_wisp_wood_order(state: &mut super::State, h: u32, tree: u32) {
     // A walking wisp stops where it is at the order and searches from there
     // at its next update (c-SEA-4: wisp 41930 at 30.095949, its search of
     // 30.115946 from (8501.61, -6301.67)).
+    let walking = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| m.velocity != [0, 0]);
     let clock = state.move_clock;
     if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()
@@ -9601,6 +9605,11 @@ pub(super) fn ai_wisp_wood_order(state: &mut super::State, h: u32, tree: u32) {
         851_971,
         at,
     );
+    // One that was walking steps on at its search, losing no tick (c-SEA-4:
+    // wisp 43612's order of 92.097595, its full step at 92.152565).
+    if walking {
+        super::movement::step_on(state, h);
+    }
     let order = |i: usize| run[1 + i];
     for e in [made[1]]
         .into_iter()

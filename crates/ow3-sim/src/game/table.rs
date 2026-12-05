@@ -8779,7 +8779,12 @@ fn idle_wisps(state: &super::State, builder: u32) -> usize {
                     u.owner == owner
                         && u.alive
                         && (h == builder
-                            || !u.hidden && u.movement.is_none() && u.shown_order.is_none())
+                            || !u.hidden
+                                && u.movement.is_none()
+                                && u.shown_order.is_none()
+                                // Not one in its tree (c-SEA-4: three at the Ancient
+                                // of 93.7467).
+                                && !state.wisp_trees.values().any(|&(w, _)| w == h))
                 })
         })
         .count()

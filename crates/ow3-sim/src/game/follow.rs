@@ -288,6 +288,9 @@ struct Others {
     /// the searches and in the way of the look-ahead.
     markers: HashSet<(i32, i32)>,
     units: HashMap<u32, Other>,
+    /// The cells only a gathering walk's searches see, not its look-ahead
+    /// or line test: those of acolytes on their haunted mine places.
+    search_cells: HashSet<(i32, i32)>,
 }
 
 /// The other ground units than `h` with the cells they occupy: a moving
@@ -299,6 +302,7 @@ fn others(state: &State, h: u32) -> Others {
         by_cell: HashMap::new(),
         units: HashMap::new(),
         markers: HashSet::new(),
+        search_cells: HashSet::new(),
     };
     // A unit in Wind Walk sees no one in its way either (SPEC-0040;
     // c-SAK-1: the Blademaster walked through kobold 9 at 847).
@@ -375,6 +379,9 @@ fn others(state: &State, h: u32) -> Others {
             .chain(super::harvest::at_work_on_trees(state))
             .chain(standby)
         {
+            if o == h {
+                continue;
+            }
             if !super::harvest::standing_at_work(state, o)
                 && !state.mine_standby.iter().any(|s| s.0 == o && counted(s))
             {
@@ -437,6 +444,33 @@ fn others(state: &State, h: u32) -> Others {
             );
             others.standing.extend(cells);
         }
+        // Its searches and line tests to its tree again after its arrival, of
+        // the ground kind too, see the acolytes on their haunted mine places;
+        // its look-ahead does not, nor its searches before (c-SEA-4: ghoul
+        // 43329's search of 101.872223 round acolyte 42945, its walk from
+        // 100.1 straight into it).
+        if to_tree && super::harvest::at_tree(state, h) {
+            for &o in &state.units {
+                if o == h
+                    || !super::harvest::paid_working(state, o)
+                    || super::harvest::is_wisp(state, o)
+                {
+                    continue;
+                }
+                if let Some(Object::Unit(u)) = state.objects.get(&o)
+                    && u.alive
+                    && !u.hidden
+                {
+                    let class = path::size_class(
+                        state.data.units.get(&u.type_id).map_or(0, |t| t.collision),
+                    );
+                    let at = super::movement::relative([u.x, u.y], min);
+                    others
+                        .search_cells
+                        .extend(path::occupied_cells(to_cells(at), class));
+                }
+            }
+        }
         // And a worker walking to its mine after its standby, as for others
         // (c-SEA-1: peon 11229 blocking 10461's look-ahead at 117.533615,
         // 117.683533 and 117.833450, each a wait for a moving unit).
@@ -477,16 +511,18 @@ fn others(state: &State, h: u32) -> Others {
             || (super::harvest::passes_through(state, o)
                 && !super::harvest::standing_at_work(state, o))
             || super::harvest::gone_in_now(state, o)
-            // For a gathering walk an acolyte on its place at a haunted mine
-            // has no cell of the gathering kind (SPEC-0029; c-SEA-4: 42903 at
-            // (9104, 4312) passed by ghoul 43414's line test at 81.203583).
-            || to_tree && super::harvest::paid_working(state, o) && !super::harvest::is_wisp(state, o)
             // Nor a worker on a build order (c-SEA-4: peasant 41372 met by
             // 33659's look-ahead at 90.143669, its entry without the gathering
             // kind).
             || to_tree
                 && u.movement.is_some_and(|m| matches!(m.order, super::movement::Order::Build { .. }))
         {
+            continue;
+        }
+        // For a gathering walk an acolyte on its place at a haunted mine has
+        // no cell of the gathering kind (SPEC-0029; c-SEA-4: 42903 at (9104,
+        // 4312) passed by ghoul 43414's line test at 81.203583).
+        if to_tree && super::harvest::paid_working(state, o) && !super::harvest::is_wisp(state, o) {
             continue;
         }
         see(state, &mut others, o, u, min);
@@ -1062,9 +1098,25 @@ fn decide(
         return Steer::Walk(walker.order);
     }
     let (at, class) = (to_cells(walker.here), walker.class);
-    let seen = WithUnits {
-        grid,
-        occupied: &others.standing,
+    // Its searches and line test see some units its look-ahead does not
+    // (`Others`; c-SEA-4: ghoul 43329's line test of 102.022141 stopped
+    // by acolyte 42945).
+    let searched_cells: HashSet<(i32, i32)>;
+    let searched = if others.search_cells.is_empty() {
+        WithUnits {
+            grid,
+            occupied: &others.standing,
+        }
+    } else {
+        searched_cells = others
+            .standing
+            .union(&others.search_cells)
+            .copied()
+            .collect();
+        WithUnits {
+            grid,
+            occupied: &searched_cells,
+        }
     };
     // A chase with a new goal has a new path, which waits for no one.
     if walker.chase.is_some() && to_cells(walker.order) != follow.order {
@@ -1189,7 +1241,7 @@ fn decide(
             // A chase searches to its goal and ends where it touches its
             // target (SPEC-0019).
             Some(chase) if follow.final_goal => path::local_touching(
-                &seen,
+                &searched,
                 search_at,
                 follow.goal,
                 class,
@@ -1199,14 +1251,14 @@ fn decide(
             // A walk to a building: the same, touching its footprint
             // (SPEC-0029).
             None if follow.final_goal && !shared.building.is_empty() => path::local_to_building(
-                &seen,
+                &searched,
                 search_at,
                 follow.goal,
                 class,
                 limit,
                 &shared.building,
             ),
-            _ => path::local(&seen, search_at, follow.goal, class, limit),
+            _ => path::local(&searched, search_at, follow.goal, class, limit),
         };
         // A search that hits the limit costs one more.
         shared.budget.used[usize::from(shared.kind & 0xF)] += if found.iterations >= limit {
@@ -1529,7 +1581,7 @@ fn decide(
         return Steer::Stand(to_world(reached));
     }
     if close(at, follow.local[follow.target]) {
-        follow.target = farthest_seen(&seen, at, &follow.local, follow.target, class);
+        follow.target = farthest_seen(&searched, at, &follow.local, follow.target, class);
     }
     let target = follow.local[follow.target];
     // The look-ahead check sees every unit.

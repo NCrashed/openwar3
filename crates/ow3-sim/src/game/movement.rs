@@ -1295,6 +1295,7 @@ pub(super) fn ai_build_order(
     let otrb = i32::from_be_bytes(*b"otrb");
     let uaod = i32::from_be_bytes(*b"uaod");
     let eaom = i32::from_be_bytes(*b"eaom");
+    let eden = i32::from_be_bytes(*b"eden");
     let uzig = i32::from_be_bytes(*b"uzig");
     let obar = i32::from_be_bytes(*b"obar");
     let ofor = i32::from_be_bytes(*b"ofor");
@@ -1370,6 +1371,18 @@ pub(super) fn ai_build_order(
         (
             delay,
             [add(hall.x, dx.to_bits()), add(hall.y, dy.to_bits())],
+        )
+    } else if type_id == eden {
+        (
+            // The Ancient of Wonders (c-SEA-4: ordered at 105.595177, site
+            // (9024, -6784) from the Tree of Life at (8640, -6208), started at
+            // 110.242622, its wisp 94.1 from the site).
+            // PROVISIONAL: the site of this one only; the search gives it.
+            u64::MAX / 2,
+            [
+                add(hall.x, 384.0f32.to_bits()),
+                add(hall.y, (-576.0f32).to_bits()),
+            ],
         )
     } else if type_id == eaom {
         (
@@ -1492,6 +1505,7 @@ pub(super) fn ai_build_order(
         || type_id == ofor
         || type_id == emow
         || type_id == eaom
+        || type_id == eden
         || type_id == uaod
         || type_id == uzig
         || hhou
@@ -1506,7 +1520,7 @@ pub(super) fn ai_build_order(
                 } else if type_id == otrb || type_id == obar || type_id == ofor || hhou {
                     cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
                     cleanup.extend(std::mem::take(&mut unit.entries.order));
-                } else if type_id == emow || type_id == eaom {
+                } else if type_id == emow || type_id == eaom || type_id == eden {
                     // A wisp's wood order goes too, the newest first (c-SEA-4:
                     // 41816's 46560 .. 46553 at the Moon Well of 15.598).
                     cleanup = std::mem::take(&mut unit.entries.order);
@@ -1634,7 +1648,12 @@ pub(super) fn ai_build_order(
         // north past the back marker).
         state.ai_path_priority.insert(worker);
         set_attack_move(state, worker, None);
-    } else if type_id == uaod || type_id == uzig || type_id == eaom || type_id == usep {
+    } else if type_id == uaod
+        || type_id == uzig
+        || type_id == eaom
+        || type_id == eden
+        || type_id == usep
+    {
         // An Undead builder that walks to its site takes a plain build
         // order: its path sees the standing workers (SPEC-0020; c-SEA-1:
         // acolyte 10269 from 31.435724).
@@ -1642,7 +1661,7 @@ pub(super) fn ai_build_order(
         // A walking wisp stops where it is at the order (c-SEA-4: wisp 41930
         // at 31.595697, its build search of 31.615694 from where the order
         // cut its step).
-        if type_id == eaom {
+        if type_id == eaom || type_id == eden {
             let clock = state.move_clock;
             if let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
                 && let Some(m) = u.movement.as_mut()
@@ -8689,7 +8708,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
             .is_some_and(|t| t.food_made > 0);
     state.table.ai_other_constructing = other;
     state.table.ai_wisp_constructing = wisp;
-    state.table.ai_ancient_constructing = type_id == i32::from_be_bytes(*b"eaom");
+    state.table.ai_ancient_constructing = matches!(&type_id.to_be_bytes(), b"eaom" | b"eden");
     let building = start_construction(state, worker, type_id, site);
     state.table.ai_constructing = false;
     state.table.ai_supply_constructing = false;

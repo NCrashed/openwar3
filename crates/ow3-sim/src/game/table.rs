@@ -3035,8 +3035,24 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 .unit(Some(h))
                 .and_then(|u| state.ai_captains.get(&u.owner))
                 .copied();
+            // One walking before keeps its place among the moving units
+            // (c-SEA-4: footman 42667 at 129.0, updated after the other two).
+            let walking = state
+                .unit(Some(h))
+                .and_then(|u| u.movement)
+                .filter(|m| m.velocity != [0, 0])
+                .map(|m| m.given);
             if let Some(captain) = captain {
                 super::movement::captain_reordered(state, h, at, captain);
+            }
+            if n > 1
+                && let Some(old) = walking
+                && let Some(given) = state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .map(|m| m.given)
+            {
+                state.kept_agents.insert(h, (given, old));
             }
             // A member before the last walks on the group's walk: its searches
             // take none (c-SEA-2: the Blood Mage's of 119.032791 and
@@ -3070,6 +3086,8 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             // mage held, the footman searching).
             let first = state.ticks;
             super::movement::form_clusters(state, &ordered, captain, first);
+            let given = state.orders_given;
+            state.ai_group_orders.insert(given);
         }
     }
     for e in frees {

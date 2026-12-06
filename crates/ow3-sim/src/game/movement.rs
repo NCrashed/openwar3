@@ -3795,11 +3795,27 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             Some(Object::Unit(u)) => u.movement.map_or(0, |m| m.given),
             _ => 0,
         };
+        // The members of an AI captain's group starting together go in at
+        // the front of the list one by one in the cluster's order, so the
+        // last first (c-SEA-4: footman 41519 before the Blood Mage from
+        // 129.020737).
+        // PROVISIONAL: a player's group keeps the cluster's order (c-RTW-3);
+        // what sets the two apart is not read.
+        let ai_group = state.ai_group_orders.contains(&given);
+        let given = match state.kept_agents.get(h) {
+            Some(&(new, old)) if new == given => old,
+            _ => given,
+        };
         let member = state
             .clusters
             .iter()
             .find_map(|c| c.members.iter().position(|m| m == h))
             .unwrap_or(0);
+        let member = if ai_group {
+            usize::MAX - member
+        } else {
+            member
+        };
         (std::cmp::Reverse(given), member)
     };
     moving.sort_by_key(key);

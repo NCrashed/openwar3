@@ -579,7 +579,9 @@ fn walk_to_work(state: &mut State, h: u32) -> bool {
     let mine = is_mine(state, target);
     let wrong_load = match g.carry {
         Some((Resource::Gold, _)) => true,
-        Some((Resource::Lumber, _)) => mine,
+        // One already taking its lumber back goes on to the hall (c-SEA-4:
+        // peasant 41372 sent to wood at 129.095581 on its way back).
+        Some((Resource::Lumber, _)) => mine || returning(state, h),
         None => false,
     };
     if wrong_load && !g.load_kept {
@@ -589,6 +591,18 @@ fn walk_to_work(state: &mut State, h: u32) -> bool {
         return false;
     };
     movement::harvest_order(state, h, Order::Gather { target }, ORDER_HARVEST, at)
+}
+
+fn returning(state: &State, h: u32) -> bool {
+    state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| matches!(m.order, Order::Return { .. }))
+}
+
+/// Whether worker `h` walks back to its hall with lumber.
+pub(super) fn returning_lumber(state: &State, h: u32) -> bool {
+    matches!(carried(state, h), Some((Resource::Lumber, _))) && returning(state, h)
 }
 
 /// Sends worker `h` with its load to the nearest building that takes it;

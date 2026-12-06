@@ -1309,6 +1309,12 @@ pub struct State {
     /// Accepted melee-AI workers whose replacement order gets its first
     /// high-level path in the next update even after the shared budget.
     pub(super) ai_path_priority: BTreeSet<u32>,
+    /// Members of an AI captain's group order that were walking before it:
+    /// their place among the moving units, the order's time and theirs
+    /// before (`movement::updates`).
+    pub(super) kept_agents: BTreeMap<u32, (u64, u64)>,
+    /// The AI captains' group orders (`movement::updates`).
+    pub(super) ai_group_orders: BTreeSet<u64>,
     /// Workers the melee AI reassigned whose path its order dropped: their
     /// fresh search is a reassigned one (`follow::reassign_local`), which
     /// passes their player's busy workers (c-SEA-1: peon 11089 past 11229
@@ -1670,6 +1676,8 @@ impl State {
             cooldowns_done: None,
             path_trace: None,
             ai_path_priority: BTreeSet::new(),
+            kept_agents: BTreeMap::new(),
+            ai_group_orders: BTreeSet::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
             agent_trace: None,
@@ -5697,7 +5705,16 @@ fn register_ai_natives(
                         state.table.ai_harvest_extra =
                             usize::from(!harvest::wisp_tree(&state, worker, tree)) * 3;
                         table::ai_harvest_reassigning(&mut state, worker);
+                        let first = state.table.next_creation();
                         if harvest::order_harvest(&mut state, worker, tree) {
+                            // One taking its lumber back is sent on to the hall and stops
+                            // there without delivering, as one with a load at a gold call
+                            // (c-SEA-4: peasant 41372 at 129.095581, 67505 .. 67498 freed
+                            // at 129.265228).
+                            if harvest::returning_lumber(&state, worker) {
+                                let kept = state.table.entries_created(first + 3, first + 11);
+                                harvest::no_delivery(&mut state, worker, kept);
+                            }
                             if repeat {
                                 table::retain_repeated_harvest_walk(&mut state, worker);
                             }
@@ -5819,7 +5836,16 @@ fn register_ai_natives(
                     state.table.ai_harvest_extra =
                         usize::from(!harvest::wisp_tree(&state, worker, tree)) * 3;
                     table::ai_harvest_reassigning(&mut state, worker);
+                    let first = state.table.next_creation();
                     if harvest::order_harvest(&mut state, worker, tree) {
+                        // One taking its lumber back is sent on to the hall and stops
+                        // there without delivering, as one with a load at a gold call
+                        // (c-SEA-4: peasant 41372 at 129.095581, 67505 .. 67498 freed
+                        // at 129.265228).
+                        if harvest::returning_lumber(&state, worker) {
+                            let kept = state.table.entries_created(first + 3, first + 11);
+                            harvest::no_delivery(&mut state, worker, kept);
+                        }
                         if repeat {
                             table::retain_repeated_harvest_walk(&mut state, worker);
                         }

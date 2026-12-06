@@ -1563,7 +1563,11 @@ fn decide(
             // arrived at 21.807341; c-RXI-1: worker 0, 0.6596 off at 5.339851,
             // arrived at the next update). PROVISIONAL: the tolerance 0.2 lies
             // in the range read, 0.0596 .. 0.371.
-            if walker.mine
+            // So too a worker at the end of its path back to its hall (c-SEA-4:
+            // peasant 41372 stopped 1.110 off at 129.200363, arrived at
+            // 129.230301, 9.47 cells from the hall's point).
+            let back = walker.building.is_some() && !walker.mine && walker.arrive.is_some();
+            if (walker.mine || back)
                 && follow.stop_at.is_none()
                 && let Some((_, direction, _)) = walker.arrive
             {

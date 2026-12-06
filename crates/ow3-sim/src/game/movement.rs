@@ -274,6 +274,9 @@ pub struct Moving {
     restart: bool,
     /// The first tick of motion after a restart is lost.
     skip: bool,
+    /// A walking unit re-ordered to its captain: its velocity and heading,
+    /// kept through its next update (`captain_reordered`).
+    pub(super) cut_walk: Option<([u32; 2], u32)>,
     /// A standing initial melee-AI reassignment tests propulsion after its
     /// turn at the next update.
     ai_standing: bool,
@@ -692,6 +695,7 @@ fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2
             gave_up: false,
             restart: false,
             skip: false,
+            cut_walk: None,
             ai_standing: false,
             exact_turn: false,
             ai_restart: false,
@@ -5147,6 +5151,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         }
                         follow::Steer::Arrived => {}
                     }
+                    // A cut walk steps on with its old velocity this update
+                    // (`captain_reordered`).
+                    if let Some((velocity, heading)) = m.cut_walk.take() {
+                        m.velocity = velocity;
+                        m.heading = heading;
+                        m.walking = true;
+                        m.skip = false;
+                    }
                     // (Not at the first pass: the walk of its search goes on.)
                     // (Not at the first pass: the walk of its search goes on.)
                     if ai_restart && !restart_walks {
@@ -8650,6 +8662,15 @@ mod tests {
 /// PROVISIONAL: read on this one.
 pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32; 2]) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
+    // A walking one is cut at the order time and keeps its velocity through
+    // its next update, which only searches; the time from the order to that
+    // update is lost (c-SEA-4: footman 41519 at 107.0, 6.91 of its 8.09 step,
+    // its new direction from 107.034386).
+    let cut = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .filter(|m| m.velocity != [0, 0])
+        .map(|m| (m.velocity, m.heading));
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()
     {
@@ -8665,6 +8686,13 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
     order(state, h, Order::Point, ORDER_MOVE, target);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((851_988, state.ticks));
+    }
+    if let Some(cut) = cut
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.since = state.move_clock;
+        m.cut_walk = Some(cut);
     }
     // A standing member takes it at this tick's update (c-SEA-2: the
     // footman 11951 searching at 119.002808).

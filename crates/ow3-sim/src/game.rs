@@ -1478,6 +1478,8 @@ pub struct State {
     /// Where each computer player's melee AI keeps its captain: its mine
     /// marker (c-SEA-1: the Undead's at (8928, 4448)).
     pub(super) ai_captains: BTreeMap<i32, [u32; 2]>,
+    /// Where each captain object stands, off its home (`town_markers`).
+    pub(super) ai_captain_places: BTreeMap<i32, [u32; 2]>,
     /// Those initial miners after the observed wait transition. Their
     /// measured placement is outside another starting worker's local route.
     ai_mine_waiting: BTreeSet<u32>,
@@ -1725,6 +1727,7 @@ impl State {
             going_in: None,
             chain_push: false,
             ai_captains: BTreeMap::new(),
+            ai_captain_places: BTreeMap::new(),
             ai_mine_waiting: BTreeSet::new(),
             marked: std::collections::BTreeSet::new(),
             engine_timers: BTreeMap::new(),
@@ -4296,6 +4299,13 @@ fn town_markers(state: &mut State, player: i32) {
         let at = movement::relative(p, min).map(|c| mul(c, (1.0f32 / 32.0).to_bits()));
         state.town_markers.push(crate::path::cell_of(at));
     }
+    // The captain itself stands there too, put off the markers as a unit: a
+    // unit sent to the captain object walks to that place, its re-orders
+    // go to its home (c-SEA-4: the Human captain at (8944, -9840), its home
+    // (8896, -9888); c-SEA-1: at its home).
+    // PROVISIONAL: its placement is not read.
+    let place = widgets::marker_place(state, mid);
+    state.ai_captain_places.insert(player, place);
 }
 
 fn ai_town_halls(state: &State, player: i32) -> Vec<u32> {

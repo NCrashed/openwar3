@@ -236,7 +236,9 @@ fn finish_ai_worker(
             .get(&type_id)
             .is_some_and(|t| super::table::worker(&s, t));
         if !worker && let Some(&captain) = s.ai_captains.get(&owner) {
-            super::movement::point_order(&mut s, unit, "move", captain);
+            // It walks to the captain object's place (`town_markers`).
+            let place = s.ai_captain_places.get(&owner).copied().unwrap_or(captain);
+            super::movement::point_order(&mut s, unit, "move", place);
             super::table::ai_captain_ordered(&mut s, unit);
             if crate::data::is_hero(type_id) {
                 s.ai_heroes_held.insert(unit);

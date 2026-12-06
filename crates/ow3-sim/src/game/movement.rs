@@ -613,6 +613,8 @@ pub(super) fn next_given(state: &mut State, h: u32) -> u64 {
 /// Gives unit `h` an order towards `target`; false for a unit that cannot
 /// follow it. A unit that is moving takes the order at its next update.
 fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2]) -> bool {
+    // Any new order ends a move to the captain object (`State::captain_walkers`).
+    state.captain_walkers.remove(&h);
     let tick = state.ticks;
     let clock = state.move_clock;
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -5020,6 +5022,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         // arrives once turned to the point (SPEC-0025).
                         Order::Point if follow::touching(state, h) => {
                             Some((ARRIVAL, m.heading, true))
+                        }
+                        // A move to its captain object arrives at its cluster's
+                        // place within its reach (`training`; c-SEA-4: archer 42659
+                        // in reach of (8400, -6192) at 116.903961, 12.488 cells).
+                        Order::Point if state.captain_walkers.contains_key(&h) => {
+                            Some((state.captain_walkers[&h], m.heading, false))
                         }
                         // A player's unit walking back to where it acquired
                         // arrives within 50 (1.5625 cells; c-SBL-1: footman 2 at

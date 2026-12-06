@@ -1527,6 +1527,9 @@ pub struct State {
     /// Workers that reached their drop-off by the distance, turned to it:
     /// they deliver in that update (`harvest::tick`).
     deliver_at_once: BTreeSet<u32>,
+    /// Units walking on a move to their captain object (`training`), with
+    /// the reach in cells they arrive within at their cluster's places.
+    captain_walkers: BTreeMap<u32, u32>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1745,6 +1748,7 @@ impl State {
             ai_tree_values: BTreeMap::new(),
             paid_walking: BTreeSet::new(),
             deliver_at_once: BTreeSet::new(),
+            captain_walkers: BTreeMap::new(),
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),

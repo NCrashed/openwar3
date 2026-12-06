@@ -2095,6 +2095,9 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
             .units
             .get(&type_id)
             .is_some_and(|t| t.abilities.contains(&i32::from_be_bytes(*b"Ashm")));
+        // Not for one trained (c-SEA-4: the archer of 115.599678, 20).
+        // PROVISIONAL: read on one trained archer.
+        let shadowmeld = shadowmeld && !state.table.training_made;
         // A trained Undead unit has one more than one made at the map's start
         // (c-SEA-1: acolytes 10269 at 15.100 and 10076 at 32.433, 26
         // before the computer player's tail; ghoul 10641 at 79.429451, 22).

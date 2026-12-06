@@ -919,7 +919,10 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
                 g.ready = true;
                 // A ghoul's swing starts at its arrival (c-SEA-4: ghoul
                 // 42830's first hit at q 5.249989, 0.42 after it).
-                if passes && ghoul_lumber(s, h) {
+                // Within its range only, not by the touch alone (c-SEA-4: ghoul
+                // 43329 touching its tree at 101.842239, 4.68 cells off, no hit
+                // on its walk round the mine).
+                if within_reach(s, h, target) && ghoul_lumber(s, h) {
                     // Not before 1.35 after its last hit (c-SEA-4: ghoul 42830's
                     // first hit on 20948 at q 46.228924, the felling one + 1.35).
                     let first = add(s.update_time, swing(s, h).0);

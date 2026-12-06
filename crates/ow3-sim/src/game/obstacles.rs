@@ -322,6 +322,21 @@ pub(super) fn refresh_destructable(state: &mut State, h: u32) {
     };
     stamp(state, &old, false);
     stamp(state, &new, true);
+    // A tree's cells are entries of the cell occupancy too (`State::tree_cells`).
+    let tree = matches!(state.objects.get(&h), Some(Object::Destructable(d)) if state.data.trees.contains(&d.type_id));
+    if tree {
+        for cell in &old.red {
+            if let Some(n) = state.tree_cells.get_mut(cell) {
+                *n -= 1;
+                if *n == 0 {
+                    state.tree_cells.remove(cell);
+                }
+            }
+        }
+        for &cell in &new.red {
+            *state.tree_cells.entry(cell).or_default() += 1;
+        }
+    }
     if let Some(Object::Destructable(d)) = state.objects.get_mut(&h) {
         d.footprint = new;
     }

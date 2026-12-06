@@ -600,6 +600,8 @@ struct Shared<'a> {
     random: &'a mut Random,
     /// The cells of the buildings' red parts (`State::building_cells`).
     buildings: &'a BTreeMap<(i32, i32), u32>,
+    /// The cells of the living trees (`State::tree_cells`).
+    trees: &'a BTreeMap<(i32, i32), u32>,
     events: Vec<PathEvent>,
     /// Only the search, no step.
     search_only: bool,
@@ -1006,6 +1008,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         paths: &mut state.paths,
         random: &mut state.random,
         buildings: &state.building_cells,
+        trees: &state.tree_cells,
         events: Vec::new(),
         search_only,
         // A worker ends its local search touching its tree, except between
@@ -1694,6 +1697,7 @@ fn decide(
         || failing
             .iter()
             .any(|cell| shared.buildings.contains_key(cell))
+        || failing.iter().any(|cell| shared.trees.contains_key(cell))
         || failing.iter().any(|cell| others.markers.contains(cell))
     {
         // A building's red part is an entry of the cell occupancy, so a

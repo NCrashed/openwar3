@@ -1288,6 +1288,10 @@ pub struct State {
     /// cover each: an entry of the cell occupancy that blocks ground units
     /// (SPEC-0022, "Buildings in the cell occupancy").
     pub(super) building_cells: BTreeMap<(i32, i32), u32>,
+    /// The cells of the living trees' red parts, with how many trees cover
+    /// each: entries of the cell occupancy as a building's (c-SEA-4: tree
+    /// 9755 in cell (637, 68) at 112.131584).
+    pub(super) tree_cells: BTreeMap<(i32, i32), u32>,
     /// The update cycle of each worker at its gold mine: the first update
     /// tick at or after its arrival (`harvest`).
     pub(super) mine_arrivals: std::collections::BTreeMap<u32, u64>,
@@ -1654,6 +1658,7 @@ impl State {
             blight_checks: Vec::new(),
             critters: BTreeMap::new(),
             building_cells: BTreeMap::new(),
+            tree_cells: BTreeMap::new(),
             mine_arrivals: std::collections::BTreeMap::new(),
             mine_entries: std::collections::BTreeMap::new(),
             pending_exits: std::collections::BTreeSet::new(),

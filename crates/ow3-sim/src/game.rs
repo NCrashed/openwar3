@@ -4572,6 +4572,14 @@ fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
         }
     }
     let (list, cursor) = state.ai_tree_lists.get(&owner)?.clone();
+    // One taking its lumber back is sent on to the hall: the cursor stays
+    // (c-SEA-4: peasant 41372 at 129.095581, the next pick at 132.099335
+    // the tree after peasant 42087's of 129.095581).
+    // PROVISIONAL: which tree its order holds is not read.
+    if harvest::returning_lumber(state, worker) {
+        let place = cursor.wrapping_add(1) % list.len().max(1);
+        return list.get(place).copied();
+    }
     let mut place = cursor;
     for _ in 0..list.len() {
         place = place.wrapping_add(1) % list.len();
@@ -5586,6 +5594,12 @@ fn register_ai_natives(
                                 && !u.movement.is_some_and(|m| {
                                     matches!(m.order, movement::Order::Build { .. })
                                 })
+                                // One standing idle is ordered again (c-SEA-4:
+                                // peasant 41372, its walk to the hall ended at
+                                // 129.265228, sent to a tree at 132.099335).
+                                && (harvest::is_wisp(&state, h)
+                                    || u.movement.is_some()
+                                    || u.shown_order.is_some())
                         })
                 })
                 .take(wanted)

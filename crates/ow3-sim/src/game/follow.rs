@@ -444,11 +444,11 @@ fn others(state: &State, h: u32) -> Others {
             );
             others.standing.extend(cells);
         }
-        // Its searches and line tests to its tree again after its arrival, of
-        // the ground kind too, see the acolytes on their haunted mine places;
-        // its look-ahead does not, nor its searches before (c-SEA-4: ghoul
-        // 43329's search of 101.872223 round acolyte 42945, its walk from
-        // 100.1 straight into it).
+        // Its searches, line tests and look-ahead to its tree again after its
+        // arrival, of the ground kind too, see the acolytes on their haunted
+        // mine places; its searches before do not (c-SEA-4: ghoul 43329's
+        // search of 101.872223 round acolyte 42945, its walk from 100.1
+        // straight into it).
         if to_tree && super::harvest::at_tree(state, h) {
             for &o in &state.units {
                 if o == h
@@ -465,9 +465,21 @@ fn others(state: &State, h: u32) -> Others {
                         state.data.units.get(&u.type_id).map_or(0, |t| t.collision),
                     );
                     let at = super::movement::relative([u.x, u.y], min);
-                    others
-                        .search_cells
-                        .extend(path::occupied_cells(to_cells(at), class));
+                    let cells = path::occupied_cells(to_cells(at), class);
+                    others.search_cells.extend(cells.iter().copied());
+                    // (c-SEA-4: blocked by the acolyte at (9104, 4312) at 126.413734.)
+                    for &cell in &cells {
+                        others.by_cell.entry(cell).or_default().push(o);
+                    }
+                    others.units.insert(
+                        o,
+                        Other {
+                            moving: false,
+                            squared_speed: 0,
+                            kind: move_kind(state, o),
+                            group: None,
+                        },
+                    );
                 }
             }
         }

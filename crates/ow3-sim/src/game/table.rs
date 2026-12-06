@@ -3763,9 +3763,10 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     let to_hall = released && super::harvest::carried(state, h).is_some();
     let n = if tree { 12 } else { 14 } - state.table.ai_harvest_fewer + usize::from(no_place)
         - 3 * usize::from(to_hall);
-    // To a tree with gold or lumber still carried, one part fewer (c-SEA-4:
-    // peasant 43689, released by its barracks, sent to wood at 85.096443 with
-    // 16 plain records; peasant 41372 with 5 lumber at 129.095581).
+    // To a tree with gold still carried, or lumber on its way back to the hall,
+    // one part fewer (c-SEA-4: peasant 43689, released by its barracks, sent
+    // to wood at 85.096443 with 16 plain records; peasant 41372 at 129.095581;
+    // not standing with its lumber at 132.099335).
     // PROVISIONAL: read on this one; which part is not read.
     let gold_to_tree = tree
         && !to_hall
@@ -3773,12 +3774,7 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
             super::harvest::carried(state, h),
             Some((super::harvest::Resource::Gold, _))
         );
-    let lumber_to_tree = tree
-        && !to_hall
-        && matches!(
-            super::harvest::carried(state, h),
-            Some((super::harvest::Resource::Lumber, _))
-        );
+    let lumber_to_tree = tree && !to_hall && super::harvest::returning_lumber(state, h);
     let n = n - usize::from(gold_to_tree || lumber_to_tree);
     if gold_to_tree {
         state.deliver_then_stand.insert(h);
@@ -9337,9 +9333,14 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
     {
         state.table.captain_group_arrived.insert(o, true);
     }
+    // The group's kept one goes with its last arrival (c-SEA-4: 67412 of the
+    // group of three of 129.0 not at the second's, 131.750061).
+    let last = owner
+        .and_then(|o| state.table.captain_group_left.get(&o).copied())
+        .is_none_or(|n| n <= 1);
     let late = match (late, group) {
         (Some(l), _) => Some(l),
-        (None, Some((_, kept))) if arrived => {
+        (None, Some((_, kept))) if arrived && last => {
             owner.and_then(|o| state.table.captain_group_late.remove(&o));
             Some(kept)
         }

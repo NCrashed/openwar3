@@ -991,15 +991,20 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             }
             let goal = mul_both(relative(cluster.goal, min), CELL);
             let leader = nearest(&members, goal);
+            // The search is of the cluster's largest member (c-SEA-4: the
+            // attack group of 134.0 north of the town hall, as the Blood
+            // Mage's class 2, not its footman leader's class 1).
             let class = cluster
                 .members
-                .get(leader)
-                .and_then(|&h| state.unit(Some(h)))
-                .map_or(0, |u| {
+                .iter()
+                .filter_map(|&h| state.unit(Some(h)))
+                .map(|u| {
                     crate::path::size_class(
                         state.data.units.get(&u.type_id).map_or(0, |t| t.collision),
                     )
-                });
+                })
+                .max()
+                .unwrap_or(0);
             cluster.waypoints = cluster_path(state, members[leader].position, goal, class);
             let w = cluster.waypoints[0];
             let lead = members[leader].position;
@@ -1043,6 +1048,8 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         // The hold rule is suspended for 66 updates once a member is found
         // with a partial path at an update with the countdown at 0 (c-SEA-2:
         // the footman 11951's at 119.032791, the Blood Mage then walking).
+        // So does a member sent to its waypoint for a place on a building
+        // (c-SEA-4: the Blood Mage walking at 134.030319).
         // PROVISIONAL: the other states that exclude a member are not read.
         let suspended = if cluster.countdown > 0 {
             cluster.countdown -= 1;
@@ -1050,7 +1057,7 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         } else if cluster
             .members
             .iter()
-            .any(|&h| follow::partial_path(state, h))
+            .any(|&h| follow::partial_path(state, h) || state.members_at_waypoint.contains(&h))
         {
             cluster.countdown = 66;
             true
@@ -1199,7 +1206,26 @@ fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
     let square = |p: [u32; 2]| p.map(|c| (real_of(c) as i32) >> 1);
     for (&h, o) in cluster.members.iter().zip(&cluster.offsets) {
         let place = [add(w[0], o[0]), add(w[1], o[1])];
+        // A place on a building's cells is the waypoint itself (c-SEA-4: the
+        // Blood Mage's slot (8692.03, -9503.66) on the town hall at 134.0,
+        // walking to the waypoint (8656, -9392)).
+        // PROVISIONAL: the test (the place's cell alone) is a guess.
+        let cell = (
+            real_of(place[0]).floor() as i32,
+            real_of(place[1]).floor() as i32,
+        );
+        let blocked = state.building_cells.contains_key(&cell)
+            || state
+                .grid
+                .as_ref()
+                .is_some_and(|g| !g.passable(cell.0, cell.1));
         state.member_now.insert(h, place);
+        if blocked {
+            state.members_at_waypoint.insert(h);
+        } else {
+            state.members_at_waypoint.remove(&h);
+        }
+        let place = if blocked { w } else { place };
         // A member whose new place lies in the square of the place of its
         // last search keeps its path and that place (SPEC-0025, "When a
         // member searches again"; c-RTW-3 tick 5539).
@@ -8693,10 +8719,13 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
     // its next update, which only searches; the time from the order to that
     // update is lost (c-SEA-4: footman 41519 at 107.0, 6.91 of its 8.09 step,
     // its new direction from 107.034386).
+    // Not one whose update comes in the order's own tick: it walks on with
+    // its new velocity (c-SEA-4: the Blood Mage at 134.000381).
+    let tick = state.ticks;
     let cut = state
         .unit(Some(h))
         .and_then(|u| u.movement)
-        .filter(|m| m.velocity != [0, 0])
+        .filter(|m| m.velocity != [0, 0] && m.next_update > tick)
         .map(|m| (m.velocity, m.heading));
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()

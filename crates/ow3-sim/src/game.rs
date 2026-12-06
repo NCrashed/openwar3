@@ -1317,6 +1317,9 @@ pub struct State {
     pub(super) ai_group_orders: BTreeSet<u64>,
     /// Whether every AddAssault since a player's InitAssault was met.
     pub(super) ai_assault_full: BTreeMap<i32, bool>,
+    /// Group members sent to their waypoint, their place being on a
+    /// building (`movement::send_to_places`).
+    pub(super) members_at_waypoint: BTreeSet<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
     /// fresh search is a reassigned one (`follow::reassign_local`), which
     /// passes their player's busy workers (c-SEA-1: peon 11089 past 11229
@@ -1681,6 +1684,7 @@ impl State {
             kept_agents: BTreeMap::new(),
             ai_group_orders: BTreeSet::new(),
             ai_assault_full: BTreeMap::new(),
+            members_at_waypoint: BTreeSet::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
             agent_trace: None,

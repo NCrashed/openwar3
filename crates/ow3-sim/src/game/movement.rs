@@ -1789,7 +1789,10 @@ pub(super) fn start_buildings(state: &mut State) {
         .into_iter()
         .partition(|&(at, _, _)| f32::from_bits(at) <= f32::from_bits(state.step_end));
     state.ai_human_returns = later;
-    for (_, h, owner) in due {
+    for (at, h, owner) in due {
+        // The critters' wanders due before it come first (c-SEA-4: nsea 40702
+        // at q 127.730255 before peasant 41372's release at q 127.733009).
+        super::widgets::critters_before(state, Some(at));
         if let Some(mine) = super::ai_town_mine(state, owner, 0) {
             let tick = state.table.now;
             let record = state

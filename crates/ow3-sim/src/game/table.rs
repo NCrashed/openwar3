@@ -3745,9 +3745,9 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     let to_hall = released && super::harvest::carried(state, h).is_some();
     let n = if tree { 12 } else { 14 } - state.table.ai_harvest_fewer + usize::from(no_place)
         - 3 * usize::from(to_hall);
-    // To a tree with gold still carried, one part fewer (c-SEA-4: peasant
-    // 43689, released by its barracks, sent to wood at 85.096443 with 16
-    // plain records).
+    // To a tree with gold or lumber still carried, one part fewer (c-SEA-4:
+    // peasant 43689, released by its barracks, sent to wood at 85.096443 with
+    // 16 plain records; peasant 41372 with 5 lumber at 129.095581).
     // PROVISIONAL: read on this one; which part is not read.
     let gold_to_tree = tree
         && !to_hall
@@ -3755,7 +3755,13 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
             super::harvest::carried(state, h),
             Some((super::harvest::Resource::Gold, _))
         );
-    let n = n - usize::from(gold_to_tree);
+    let lumber_to_tree = tree
+        && !to_hall
+        && matches!(
+            super::harvest::carried(state, h),
+            Some((super::harvest::Resource::Lumber, _))
+        );
+    let n = n - usize::from(gold_to_tree || lumber_to_tree);
     if gold_to_tree {
         state.deliver_then_stand.insert(h);
     }
@@ -9353,7 +9359,7 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
                 state.table.defer(e, "AI captain: arrived");
             }
         }
-        captain_walks_freed(state, owner, walk, tick);
+        captain_walks_freed(state, h, owner, walk, tick);
         // At the start of its tick too (c-SEA-4: 62644 at 110.572441 before
         // a sea critter's 63129, 63128).
         if let Some(e) = late {
@@ -9370,7 +9376,7 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
             state.table.defer(e, "AI captain: arrived");
         }
     }
-    captain_walks_freed(state, owner, walk, tick);
+    captain_walks_freed(state, h, owner, walk, tick);
     // Its late record goes at the start of its tick, before the walks freed
     // at the visits there (c-SEA-2: 33174 before 33334, 33333 at
     // 127.972878).
@@ -9840,7 +9846,13 @@ pub(super) fn tree_switched_at_once(state: &mut super::State, h: u32) {
 /// after its group's last member arrives (c-SEA-4: the footman's 65044,
 /// 65045 at 119.962280, after the Blood Mage's arrival of 119.932297); a
 /// member alone, at its next update (c-SEA-2: the footman at 105.954979).
-fn captain_walks_freed(state: &mut super::State, owner: Option<i32>, walk: Vec<u32>, tick: u64) {
+fn captain_walks_freed(
+    state: &mut super::State,
+    h: u32,
+    owner: Option<i32>,
+    walk: Vec<u32>,
+    tick: u64,
+) {
     let walk_len = walk.len();
     let left = owner.and_then(|o| {
         state.table.captain_group_left.get_mut(&o).map(|n| {
@@ -9881,7 +9893,26 @@ fn captain_walks_freed(state: &mut super::State, owner: Option<i32>, walk: Vec<u
         }
         return;
     }
-    for e in all {
-        state.table.defer_at(tick + 6, e, "AI captain: walk");
+    // One alone, at its visit in its next update, among the walks freed there
+    // (c-SEA-4: 66508, 66507 before 66231, 66230 at 126.413734).
+    let given = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .map(|m| m.given);
+    match given {
+        Some(given) => {
+            for &w in &all {
+                state.table.walk_key.insert(w, given);
+            }
+            if let Some(e) = entries(state, h) {
+                e.stale.extend(all.into_iter().map(|w| (tick, w)));
+                e.stale_update = Some(tick + 6);
+            }
+        }
+        None => {
+            for e in all {
+                state.table.defer_at(tick + 6, e, "AI captain: walk");
+            }
+        }
     }
 }

@@ -286,11 +286,15 @@ fn finish_ai_worker(
                 .table
                 .take_n(tick, completion_count, "AI worker completion");
             s.table.defer(completion[0], "AI worker completion");
-            s.table
-                .ai_worker_completion_retained
-                .entry(owner)
-                .or_default()
-                .extend(completion[1..].iter().copied());
+            // (Only a kept one marks the player: c-SEA-4, the wisp of 125.596878
+            // after the archer of 115.599678 has its second.)
+            if completion.len() > 1 {
+                s.table
+                    .ai_worker_completion_retained
+                    .entry(owner)
+                    .or_default()
+                    .extend(completion[1..].iter().copied());
+            }
         }
         // The walk its first order gave up is freed at that first update,
         // even in the tick of the training's end (c-SEA-1: 15966, 15967 at

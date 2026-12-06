@@ -2889,6 +2889,54 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
     }
 }
 
+/// The key of the attack captains among the captains' groups: the player's
+/// own number plus this.
+pub(super) const ATTACK_CAPTAIN: i32 = 1000;
+
+/// The captain whose group unit `h` is in: its player's attack captain
+/// (`ATTACK_CAPTAIN` above its number) or its defense captain (the number).
+pub(super) fn captain_key(state: &super::State, h: u32) -> Option<i32> {
+    let owner = state.unit(Some(h))?.owner;
+    let attack = state
+        .table
+        .captain_members
+        .get(&(owner + ATTACK_CAPTAIN))
+        .is_some_and(|m| m.contains(&h));
+    Some(if attack {
+        owner + ATTACK_CAPTAIN
+    } else {
+        owner
+    })
+}
+
+/// Unit `h` taken into its AI's assault group is ordered to the attack
+/// captain (c-SEA-4: the Human Blood Mage and two footmen at 133.765869): a
+/// record kept past its next order, the order's three, 13 parts and the
+/// walk; the computer tail's last it kept (`ai_captain_arrived`), the
+/// three in the order 1, 2, 0 and parts 12 .. 7 go 0.0001 s later, parts
+/// 6 .. 0 with its next order.
+/// PROVISIONAL: read on this one call; what the records are is not read.
+pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    // PROVISIONAL: when the first goes is not read (after 134.0).
+    state.table.take(tick, "AI assault: kept");
+    let head = state.table.take_n(tick, 3, "AI assault: order");
+    let parts = state.table.take_n(tick, 13, "AI assault: move");
+    walk_made_at_order(state, h);
+    if let Some(kept) = entries(state, h).and_then(|e| e.guard_kept.take()) {
+        state.table.defer(kept, "computer unit");
+    }
+    for e in [head[1], head[2], head[0]] {
+        state.table.defer(e, "AI assault: order");
+    }
+    for &e in parts[7..].iter().rev() {
+        state.table.defer(e, "AI assault: move");
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = parts[..7].iter().rev().copied().collect();
+    }
+}
+
 /// The units the melee AI ordered to their captain are ordered again to
 /// the captain's place at the next whole second of the queue clock
 /// (c-SEA-1: ghoul 10641, ordered at 79.429451, again at 80.004242 with
@@ -2921,7 +2969,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
     // (SPEC-0027, "The captain's group order").
     let mut groups: Vec<(i32, Vec<(u32, u32)>)> = Vec::new();
     for (at, h) in due {
-        let owner = state.unit(Some(h)).map_or(-1, |u| u.owner);
+        let owner = captain_key(state, h).unwrap_or(-1);
         match groups.iter_mut().find(|(o, _)| *o == owner) {
             Some((_, g)) => g.push((at, h)),
             None => groups.push((owner, vec![(at, h)])),
@@ -2931,8 +2979,12 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
     // Blademaster's and the Priestess's re-orders at 125.0, their frees at
     // 125.000099).
     let mut frees = Vec::new();
-    for (_, mut group) in groups {
-        group.sort_by_key(|&(_, h)| std::cmp::Reverse(h));
+    for (key, mut group) in groups {
+        // An attack group goes in the order its members joined, the last first
+        // (c-SEA-4: footman 41519, footman 42667, the Blood Mage at 134.0).
+        if key < ATTACK_CAPTAIN {
+            group.sort_by_key(|&(_, h)| std::cmp::Reverse(h));
+        }
         let n = group.len();
         let ordered: Vec<u32> = group.iter().map(|&(_, h)| h).collect();
         let mut record = None;
@@ -2985,7 +3037,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             // PROVISIONAL: read on this one group.
             if n > 1
                 && let Some(kept) = kept
-                && let Some(owner) = state.unit(Some(h)).map(|u| u.owner)
+                && let Some(owner) = captain_key(state, h)
             {
                 state.table.captain_group_late.insert(owner, (h, kept));
                 state.table.captain_group_arrived.insert(owner, false);
@@ -3021,7 +3073,16 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 .unit(Some(h))
                 .and_then(|u| state.data.units.get(&u.type_id))
                 .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
-            let after = if human && n == 1 { 5 + 36 } else { 5 };
+            // An attack captain's three updates later (c-SEA-4: the Human one's
+            // 68408, 68407 at 134.090195).
+            // PROVISIONAL: read on this one group.
+            let after = if key >= ATTACK_CAPTAIN {
+                5 + 18
+            } else if human && n == 1 {
+                5 + 36
+            } else {
+                5
+            };
             if let Some(e) = entries(state, h) {
                 e.stale.extend(
                     arrival
@@ -3032,8 +3093,8 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 );
             }
             let captain = state
-                .unit(Some(h))
-                .and_then(|u| state.ai_captains.get(&u.owner))
+                .ai_captains
+                .get(&captain_key(state, h).unwrap_or(-1))
                 .copied();
             // One walking before keeps its place among the moving units
             // (c-SEA-4: footman 42667 at 129.0, updated after the other two).
@@ -3076,8 +3137,8 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
         // Blood Mage in the rank behind).
         let captain = ordered
             .first()
-            .and_then(|&h| state.unit(Some(h)))
-            .and_then(|u| state.ai_captains.get(&u.owner))
+            .and_then(|&h| captain_key(state, h))
+            .and_then(|k| state.ai_captains.get(&k))
             .copied();
         if n > 1
             && let Some(captain) = captain
@@ -9319,7 +9380,7 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
             )
         })
         .unwrap_or_default();
-    let owner = state.unit(Some(h)).map(|u| u.owner);
+    let owner = captain_key(state, h);
     let group = owner.and_then(|o| state.table.captain_group_late.get(&o).copied());
     // The first of its group to arrive is its first, whichever was ordered
     // first (c-SEA-4: the footman at 119.332626 before the Blood Mage, one

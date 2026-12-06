@@ -156,6 +156,32 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     }
 }
 
+/// The reach of a unit's move to its AI's captain object, in cells: the
+/// request's range R, 0.6 of its attack range plus 70 (a hero at least
+/// 600), plus its collision, at least 0.49 cells (c-SEA-4: archer 42659,
+/// 370 + 32; c-SEA-2: footman 11951, 124 + 31).
+/// PROVISIONAL: timed life (50), no attack (300) and the captain's flag
+/// (+200) are not seen in a case.
+pub(super) fn captain_reach(s: &State, type_id: i32) -> u32 {
+    let t = s.data.units.get(&type_id);
+    let range = t.and_then(|t| t.weapon.as_ref()).map(|w| w.range);
+    let r = range.map_or(300f32.to_bits(), |r| {
+        add(mul(0.6f32.to_bits(), r), 70f32.to_bits())
+    });
+    let r = if crate::data::is_hero(type_id) && f32::from_bits(r) < 600.0 {
+        600f32.to_bits()
+    } else {
+        r
+    };
+    let collision = t.map_or(0, |t| t.collision);
+    let reach = mul(add(r, collision), (1.0f32 / 32.0).to_bits());
+    if f32::from_bits(reach) < 0.49 {
+        0.49f32.to_bits()
+    } else {
+        reach
+    }
+}
+
 /// Completes a worker request owned by a player-bound melee AI. Such a
 /// request is not a visible building queue before completion.
 fn finish_ai_worker(
@@ -239,29 +265,7 @@ fn finish_ai_worker(
             // It walks to the captain object's place (`town_markers`).
             let place = s.ai_captain_places.get(&owner).copied().unwrap_or(captain);
             super::movement::point_order(&mut s, unit, "move", place);
-            // Its reach: the request's range R, 0.6 of its attack range plus
-            // 70 (a hero at least 600), plus its collision, at least 0.49
-            // cells (c-SEA-4: archer 42659, 370 + 32; c-SEA-2: footman 11951,
-            // 124 + 31).
-            // PROVISIONAL: timed life (50), no attack (300) and the captain's
-            // flag (+200) are not seen in a case.
-            let t = s.data.units.get(&type_id);
-            let range = t.and_then(|t| t.weapon.as_ref()).map(|w| w.range);
-            let r = range.map_or(300f32.to_bits(), |r| {
-                add(mul(0.6f32.to_bits(), r), 70f32.to_bits())
-            });
-            let r = if crate::data::is_hero(type_id) && f32::from_bits(r) < 600.0 {
-                600f32.to_bits()
-            } else {
-                r
-            };
-            let collision = t.map_or(0, |t| t.collision);
-            let reach = mul(add(r, collision), (1.0f32 / 32.0).to_bits());
-            let reach = if f32::from_bits(reach) < 0.49 {
-                0.49f32.to_bits()
-            } else {
-                reach
-            };
+            let reach = captain_reach(&s, type_id);
             s.captain_walkers.insert(unit, reach);
             super::table::ai_captain_ordered(&mut s, unit);
             if crate::data::is_hero(type_id) {

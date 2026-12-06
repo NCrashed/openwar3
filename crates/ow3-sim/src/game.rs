@@ -1315,6 +1315,8 @@ pub struct State {
     pub(super) kept_agents: BTreeMap<u32, (u64, u64)>,
     /// The AI captains' group orders (`movement::updates`).
     pub(super) ai_group_orders: BTreeSet<u64>,
+    /// Whether every AddAssault since a player's InitAssault was met.
+    pub(super) ai_assault_full: BTreeMap<i32, bool>,
     /// Workers the melee AI reassigned whose path its order dropped: their
     /// fresh search is a reassigned one (`follow::reassign_local`), which
     /// passes their player's busy workers (c-SEA-1: peon 11089 past 11229
@@ -1678,6 +1680,7 @@ impl State {
             ai_path_priority: BTreeSet::new(),
             kept_agents: BTreeMap::new(),
             ai_group_orders: BTreeSet::new(),
+            ai_assault_full: BTreeMap::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
             agent_trace: None,
@@ -4318,6 +4321,15 @@ fn town_markers(state: &mut State, player: i32) {
     // PROVISIONAL: its placement is not read.
     let place = widgets::marker_place(state, mid);
     state.ai_captain_places.insert(player, place);
+    // The attack captain's home is the other marker's point (c-SEA-4: the
+    // Human (8330.23, -9491.96), the Undead and Night Elf ones alike).
+    state
+        .ai_captains
+        .insert(player + table::ATTACK_CAPTAIN, back);
+    let place = widgets::marker_place(state, back);
+    state
+        .ai_captain_places
+        .insert(player + table::ATTACK_CAPTAIN, place);
 }
 
 fn ai_town_halls(state: &State, player: i32) -> Vec<u32> {
@@ -4593,6 +4605,74 @@ fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
     None
 }
 
+/// `AddAssault(qty, id)` of `player`'s AI: its units of type `id` not yet in
+/// the attack group join it, the newest first, until the group has `qty` of
+/// them; each leaves the defense group and is ordered to the attack
+/// captain at once (c-SEA-4: the Human Blood Mage, then footmen 42667 and
+/// 41519 at 133.765869). True when the group has `qty` of them or none is
+/// left outside (c-SEA-4: four ghouls for six at 162.43).
+/// PROVISIONAL: a worker at work is left outside; the game takes some and
+/// sends others back with their load first, not modelled.
+fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
+    let key = player + table::ATTACK_CAPTAIN;
+    let members = state
+        .table
+        .captain_members
+        .get(&key)
+        .cloned()
+        .unwrap_or_default();
+    let of_type = |state: &State, h: u32| state.unit(Some(h)).is_some_and(|u| u.type_id == id);
+    let have = members.iter().filter(|&&h| of_type(state, h)).count();
+    let outside: Vec<u32> = state
+        .units
+        .iter()
+        .rev()
+        .copied()
+        .filter(|&h| !members.contains(&h) && of_type(state, h))
+        .filter(|&h| {
+            state
+                .unit(Some(h))
+                .is_some_and(|u| u.owner == player && u.alive && !u.hidden)
+        })
+        .collect();
+    let free: Vec<u32> = outside
+        .iter()
+        .copied()
+        .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.harvest.is_none()))
+        .collect();
+    let wanted = qty.saturating_sub(have);
+    let taken: Vec<u32> = free.iter().copied().take(wanted).collect();
+    for &h in &taken {
+        assault_joined(state, h, player, key);
+    }
+    have + taken.len() >= qty || outside.len() == taken.len()
+}
+
+/// Unit `h` joins its player's attack group `key`.
+fn assault_joined(state: &mut State, h: u32, player: i32, key: i32) {
+    if let Some(members) = state.table.captain_members.get_mut(&player) {
+        members.retain(|&m| m != h);
+    }
+    state.table.ai_captain_moves.retain(|&(_, m)| m != h);
+    state.table.captain_in_range.remove(&h);
+    state.table.captain_counted.remove(&h);
+    state
+        .table
+        .captain_members
+        .entry(key)
+        .or_default()
+        .insert(0, h);
+    state.table.ai_captain_moves.push((u32::MAX, h));
+    let Some(place) = state.ai_captain_places.get(&key).copied() else {
+        return;
+    };
+    let type_id = state.unit(Some(h)).map_or(0, |u| u.type_id);
+    movement::point_order(state, h, "move", place);
+    let reach = training::captain_reach(state, type_id);
+    state.captain_walkers.insert(h, reach);
+    table::ai_assault_ordered(state, h);
+}
+
 /// Natives whose meaning belongs to a player-bound AI VM. The ordinary
 /// native set is registered first, so shared operations (`Player`, random
 /// numbers and world queries) use the same state as the map VM; these
@@ -4656,6 +4736,76 @@ fn register_ai_natives(
     add(
         "native MeleeDifficulty takes nothing returns integer",
         Rc::new(move |_, _| Ok(Some(Value::Integer(difficulty)))),
+    );
+    // The assault group of the attack captain (c-SEA-4: the Human AI's of
+    // 133.765869). Its members stay through InitAssault; CaptainIsFull is
+    // false once an AddAssault since then left a unit of its type outside.
+    let assault = state.clone();
+    add(
+        "native InitAssault takes nothing returns nothing",
+        Rc::new(move |_, _| {
+            assault.borrow_mut().ai_assault_full.insert(player, true);
+            Ok(None)
+        }),
+    );
+    let assault = state.clone();
+    add(
+        "native AddAssault takes integer qty, integer id returns boolean",
+        Rc::new(move |_, args| {
+            let (qty, id) = (integer(&args[0]).max(0) as usize, integer(&args[1]));
+            let mut s = assault.borrow_mut();
+            let met = add_assault(&mut s, player, qty, id);
+            if !met {
+                s.ai_assault_full.insert(player, false);
+            }
+            Ok(Some(Value::Boolean(met)))
+        }),
+    );
+    let assault = state.clone();
+    add(
+        "native CaptainIsFull takes nothing returns boolean",
+        Rc::new(move |_, _| {
+            let full = assault
+                .borrow()
+                .ai_assault_full
+                .get(&player)
+                .copied()
+                .unwrap_or(true);
+            Ok(Some(Value::Boolean(full)))
+        }),
+    );
+    // PROVISIONAL: read as 99 for three units with some damage, 100 later;
+    // the group's life against its maximum, in percent, is a guess.
+    let assault = state.clone();
+    add(
+        "native CaptainReadiness takes nothing returns integer",
+        Rc::new(move |_, _| {
+            let s = assault.borrow();
+            let members = s
+                .table
+                .captain_members
+                .get(&(player + table::ATTACK_CAPTAIN))
+                .cloned()
+                .unwrap_or_default();
+            let (mut life, mut max) = (0.0f64, 0.0f64);
+            for h in members {
+                if let Some(u) = s.unit(Some(h)).filter(|u| u.alive) {
+                    life += f64::from(f32::from_bits(u.life.value()));
+                    max += f64::from(f32::from_bits(u.life.max));
+                }
+            }
+            let readiness = if max > 0.0 {
+                (100.0 * life / max) as i32
+            } else {
+                100
+            };
+            Ok(Some(Value::Integer(readiness)))
+        }),
+    );
+    // PROVISIONAL: no fight of a group is read; never in combat.
+    add(
+        "native CaptainInCombat takes boolean attackCaptain returns boolean",
+        Rc::new(move |_, _| Ok(Some(Value::Boolean(false)))),
     );
     #[derive(Clone, Copy)]
     struct ProductionPlan {

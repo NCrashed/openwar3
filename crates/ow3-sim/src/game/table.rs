@@ -163,6 +163,10 @@ pub struct ObjectTable {
     pub captain_group_late: std::collections::BTreeMap<i32, (u32, u32)>,
     /// Whether a member of that group has arrived (`ai_captain_arrived`).
     pub captain_group_arrived: std::collections::BTreeMap<i32, bool>,
+    /// The members of that group yet to arrive, and the walks of those that
+    /// have (`captain_walks_freed`).
+    pub captain_group_left: std::collections::BTreeMap<i32, usize>,
+    pub captain_group_walks: std::collections::BTreeMap<i32, Vec<u32>>,
     pub captain_members: std::collections::BTreeMap<i32, Vec<u32>>,
     pub captain_range: std::collections::BTreeMap<i32, u32>,
     /// The two records made after the second initial wisp enters an
@@ -365,6 +369,8 @@ impl ObjectTable {
             captain_members: Default::default(),
             captain_group_late: Default::default(),
             captain_group_arrived: Default::default(),
+            captain_group_left: Default::default(),
+            captain_group_walks: Default::default(),
             pushed_held: Default::default(),
             captain_range: Default::default(),
             late_entangled_records: Vec::new(),
@@ -2983,6 +2989,8 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             {
                 state.table.captain_group_late.insert(owner, (h, kept));
                 state.table.captain_group_arrived.insert(owner, false);
+                state.table.captain_group_left.insert(owner, n);
+                state.table.captain_group_walks.remove(&owner);
             }
             let (old, old_walk) = entries(state, h)
                 .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
@@ -9328,7 +9336,12 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
     // 121.161621 take seven).
     // PROVISIONAL: read on these; the race and the place in the group as
     // what decides is a guess.
-    let human = first
+    // A Human hero takes one wherever it arrives in its group (c-SEA-4: the
+    // Blood Mage at 119.932297, second after the footman).
+    let hero = state
+        .unit(Some(h))
+        .is_some_and(|u| crate::data::is_hero(u.type_id));
+    let human = (first || hero)
         && state
             .unit(Some(h))
             .and_then(|u| state.data.units.get(&u.type_id))
@@ -9340,9 +9353,7 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
                 state.table.defer(e, "AI captain: arrived");
             }
         }
-        for e in walk {
-            state.table.defer_at(tick + 6, e, "AI captain: walk");
-        }
+        captain_walks_freed(state, owner, walk, tick);
         // At the start of its tick too (c-SEA-4: 62644 at 110.572441 before
         // a sea critter's 63129, 63128).
         if let Some(e) = late {
@@ -9359,9 +9370,7 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
             state.table.defer(e, "AI captain: arrived");
         }
     }
-    for e in walk {
-        state.table.defer_at(tick + 6, e, "AI captain: walk");
-    }
+    captain_walks_freed(state, owner, walk, tick);
     // Its late record goes at the start of its tick, before the walks freed
     // at the visits there (c-SEA-2: 33174 before 33334, 33333 at
     // 127.972878).
@@ -9824,5 +9833,55 @@ pub(super) fn tree_switched_at_once(state: &mut super::State, h: u32) {
     if let Some(e) = entries(state, h) {
         e.harvest_arrive = vec![parts[7]];
         e.order = parts[..7].iter().rev().copied().chain([order]).collect();
+    }
+}
+
+/// The walk records of a member arrived at its captain go at the update
+/// after its group's last member arrives (c-SEA-4: the footman's 65044,
+/// 65045 at 119.962280, after the Blood Mage's arrival of 119.932297); a
+/// member alone, at its next update (c-SEA-2: the footman at 105.954979).
+fn captain_walks_freed(state: &mut super::State, owner: Option<i32>, walk: Vec<u32>, tick: u64) {
+    let walk_len = walk.len();
+    let left = owner.and_then(|o| {
+        state.table.captain_group_left.get_mut(&o).map(|n| {
+            *n = n.saturating_sub(1);
+            *n
+        })
+    });
+    let mut all = Vec::new();
+    match (owner, left) {
+        (Some(o), Some(n)) if n > 0 => {
+            state
+                .table
+                .captain_group_walks
+                .entry(o)
+                .or_default()
+                .extend(walk);
+            return;
+        }
+        (Some(o), Some(_)) => {
+            state.table.captain_group_left.remove(&o);
+            all.extend(
+                state
+                    .table
+                    .captain_group_walks
+                    .remove(&o)
+                    .unwrap_or_default(),
+            );
+        }
+        _ => {}
+    }
+    all.extend(walk);
+    if all.len() > walk_len {
+        // A group's at the start of that tick, before the walks freed at the
+        // visits there (c-SEA-4: 65045, 65044 before peasant 43619's 64855,
+        // 64854).
+        for e in all {
+            state.table.late_frees.push((tick + 6, e));
+        }
+        return;
+    }
+    for e in all {
+        state.table.defer_at(tick + 6, e, "AI captain: walk");
     }
 }

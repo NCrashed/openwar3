@@ -929,7 +929,10 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
                 if within_reach(s, h, target) && ghoul_lumber(s, h) {
                     // Not before 1.35 after its last hit (c-SEA-4: ghoul 42830's
                     // first hit on 20948 at q 46.228924, the felling one + 1.35).
-                    let first = add(s.update_time, swing(s, h).0);
+                    // Its ready step is this update: the swing starts at the
+                    // next, its hit 0.39 later (c-SEA-4: ghoul 42830 at
+                    // 4.829888, its first hit q 5.249989).
+                    let first = add(s.update_time, 0.42f32.to_bits());
                     let period = lumber_numbers(s, h).map_or(0, |n| n.duration);
                     g.next_hit = Some(match g.last_hit.map(|l| add(l, period)) {
                         Some(after) if f32::from_bits(after) > f32::from_bits(first) => after,
@@ -2171,13 +2174,13 @@ fn due(state: &State, e: u32) -> bool {
 /// seconds: its second when only that one targets trees (SPEC-0029, "Orc:
 /// peons": the peon's `targs2` tree, `dmgpt2` 0.5).
 fn swing(state: &State, h: u32) -> (u32, u32) {
-    // A ghoul hits 0.42 after its swing starts and turns back 0.44 after
-    // its last hit (SPEC-0029, "Undead: ghouls on trees"; c-SEA-4: ghoul
-    // 42830 from 4.829989).
-    // PROVISIONAL: read on this one; why not its weapon's 0.433 and 0.433
-    // is open.
+    // A ghoul hits 0.39 after its swing starts and turns back 0.44 after
+    // its last hit, its first weapon's damage point and backswing (SPEC-0029,
+    // "Undead: ghouls on trees"; c-SEA-4: ghoul 43329's first hit at q
+    // 107.726173, its swing started at 107.336174).
+    // PROVISIONAL: why not its tree weapon's 0.433 and 0.433 is open.
     if ghoul_lumber(state, h) {
-        return (0.42f32.to_bits(), 0.44f32.to_bits());
+        return (0.39f32.to_bits(), 0.44f32.to_bits());
     }
     let t = state
         .unit(Some(h))

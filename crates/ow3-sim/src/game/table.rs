@@ -161,6 +161,8 @@ pub struct ObjectTable {
     /// The first member and the kept object of a captain's group order to
     /// more members, by player (`ai_captain_arrived`).
     pub captain_group_late: std::collections::BTreeMap<i32, (u32, u32)>,
+    /// Whether a member of that group has arrived (`ai_captain_arrived`).
+    pub captain_group_arrived: std::collections::BTreeMap<i32, bool>,
     pub captain_members: std::collections::BTreeMap<i32, Vec<u32>>,
     pub captain_range: std::collections::BTreeMap<i32, u32>,
     /// The two records made after the second initial wisp enters an
@@ -362,6 +364,7 @@ impl ObjectTable {
             captain_counted: Default::default(),
             captain_members: Default::default(),
             captain_group_late: Default::default(),
+            captain_group_arrived: Default::default(),
             pushed_held: Default::default(),
             captain_range: Default::default(),
             late_entangled_records: Vec::new(),
@@ -2979,6 +2982,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 && let Some(owner) = state.unit(Some(h)).map(|u| u.owner)
             {
                 state.table.captain_group_late.insert(owner, (h, kept));
+                state.table.captain_group_arrived.insert(owner, false);
             }
             let (old, old_walk) = entries(state, h)
                 .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
@@ -9289,10 +9293,21 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
         .unwrap_or_default();
     let owner = state.unit(Some(h)).map(|u| u.owner);
     let group = owner.and_then(|o| state.table.captain_group_late.get(&o).copied());
-    let first = group.is_none_or(|(f, _)| f == h);
+    // The first of its group to arrive is its first, whichever was ordered
+    // first (c-SEA-4: the footman at 119.332626 before the Blood Mage, one
+    // object; c-SEA-2: the Blood Mage at 120.651 before the footman).
+    let arrived = owner
+        .and_then(|o| state.table.captain_group_arrived.get(&o).copied())
+        .unwrap_or(false);
+    let first = group.is_none() || !arrived;
+    if group.is_some()
+        && let Some(o) = owner
+    {
+        state.table.captain_group_arrived.insert(o, true);
+    }
     let late = match (late, group) {
         (Some(l), _) => Some(l),
-        (None, Some((f, kept))) if f != h => {
+        (None, Some((_, kept))) if arrived => {
             owner.and_then(|o| state.table.captain_group_late.remove(&o));
             Some(kept)
         }
@@ -9771,5 +9786,43 @@ pub(super) fn kept_given_up(state: &mut super::State, h: u32) {
     kept.sort_unstable_by_key(|&e| std::cmp::Reverse(table.creation_of(e)));
     for e in kept {
         state.table.defer(e, "harvest: order given up");
+    }
+}
+
+/// Worker `h` of a computer, dropping its tree, takes another at once
+/// (`harvest::arrive_at_tree`; c-SEA-4: peasant 43733 at 117.173813,
+/// 64574 .. 64593): three objects, the new order's object and its 12
+/// parts, one more and the walk; the second of the three, its wait, the
+/// old order's kept parts, the third and first of the three, the one more
+/// and the parts 11 .. 8 go 0.0001 s later; part 7 at the arrival, 0 .. 6
+/// and the object kept.
+/// PROVISIONAL: what the four extra objects are is not read.
+pub(super) fn tree_switched_at_once(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let head = state.table.take_n(tick, 3, "harvest: order head");
+    let order = state.table.take(tick, "harvest: order");
+    let parts = state.table.take_n(tick, 12, "harvest: order start");
+    let tail = state.table.take(tick, "harvest: order tail");
+    walk_made_at_order(state, h);
+    let wait = entries(state, h).and_then(|e| e.tree_wait.take());
+    let old = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
+    state.table.defer(head[1], "harvest: order head");
+    if let Some(o) = wait {
+        state.table.defer(o, "harvest: wait for a tree");
+    }
+    for o in old {
+        state.table.defer(o, "harvest: order");
+    }
+    state.table.defer(head[2], "harvest: order head");
+    state.table.defer(head[0], "harvest: order head");
+    state.table.defer(tail, "harvest: order tail");
+    for &e in parts[8..].iter().rev() {
+        state.table.defer(e, "harvest: order start");
+    }
+    if let Some(e) = entries(state, h) {
+        e.harvest_arrive = vec![parts[7]];
+        e.order = parts[..7].iter().rev().copied().chain([order]).collect();
     }
 }

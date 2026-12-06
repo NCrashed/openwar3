@@ -940,6 +940,22 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
             g.switch_at = Some(tick + SWITCH_CHECK);
             set(s, h, Some(g));
             super::table::tree_dropped(s, h);
+            // A computer's worker takes it at once, its wait dropped (c-SEA-4:
+            // peasant 43733 at 117.173813, from tree 9643 to tree 9755).
+            // PROVISIONAL: read on this one.
+            let computer = s
+                .unit(Some(h))
+                .and_then(|u| s.setup.slots.get(u.owner as usize))
+                .is_some_and(|slot| slot.controller == super::players::CONTROL_COMPUTER);
+            if computer {
+                // The next tree of its AI's wood list by the cursor, with no
+                // search (c-SEA-4: the Human list's slot 0, tree 9755, after
+                // slot 7).
+                if let Some(tree) = super::ai_wood_tree(s, h) {
+                    take_tree(s, h, tree);
+                }
+                super::table::tree_switched_at_once(s, h);
+            }
         }
     }
 }
@@ -2327,6 +2343,11 @@ fn take_another_tree(state: &mut State, h: u32, from_tree: bool) {
     let Some((tree, _)) = best else {
         return;
     };
+    take_tree(state, h, tree);
+}
+
+/// Worker `h` takes tree `tree` in place of its own (`take_another_tree`).
+fn take_tree(state: &mut State, h: u32, tree: u32) {
     if let Some(mut g) = get(state, h) {
         g.switch_at = None;
         g.wisp_switch = None;

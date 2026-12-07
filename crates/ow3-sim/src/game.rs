@@ -5783,6 +5783,10 @@ fn register_ai_natives(
                                 && (harvest::is_wisp(&state, h)
                                     || u.movement.is_some()
                                     || u.shown_order.is_some())
+                                // Nor one released by its building since: it was building
+                                // in the last pass (c-SEA-4: peon 42019, released at
+                                // 141.883, a new worker of HarvestWood(0, 10) at 143.096).
+                                && !harvest::builder_released(&state, h)
                         })
                 })
                 .take(wanted)

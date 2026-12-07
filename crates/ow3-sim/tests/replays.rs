@@ -76,23 +76,42 @@ fn game_data() -> PathBuf {
 
 #[test]
 fn replays_play_the_same_twice() {
-    for (path, replay) in replays() {
-        let first = play(&game_data(), &path, &replay);
-        // The game runs the whole 25 ms steps of the slots, which are
-        // about 100 ms each.
-        let slots: u64 = replay
-            .events
-            .iter()
-            .map(|e| match e {
-                Event::TimeSlot { ms, .. } => u64::from(*ms),
-                _ => 0,
-            })
-            .sum();
-        assert_eq!(first.ticks, slots / 25 * 5, "{}", path.display());
-        let second = play(&game_data(), &path, &replay);
-        assert_eq!(second.units, first.units, "{}", path.display());
-        assert_eq!(second.preload, first.preload, "{}", path.display());
-    }
+    let replays = replays();
+    // The replays are played on all cores, each by one thread; a run takes
+    // minutes, so one by one this test would take most of the suite's time.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads.min(replays.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((path, replay)) = replays.get(i) else {
+                        break;
+                    };
+                    play_twice(path, replay);
+                }
+            });
+        }
+    });
+}
+
+fn play_twice(path: &Path, replay: &Replay) {
+    let first = play(&game_data(), path, replay);
+    // The game runs the whole 25 ms steps of the slots, which are
+    // about 100 ms each.
+    let slots: u64 = replay
+        .events
+        .iter()
+        .map(|e| match e {
+            Event::TimeSlot { ms, .. } => u64::from(*ms),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(first.ticks, slots / 25 * 5, "{}", path.display());
+    let second = play(&game_data(), path, replay);
+    assert_eq!(second.units, first.units, "{}", path.display());
+    assert_eq!(second.preload, first.preload, "{}", path.display());
 }
 
 /// The `@@` lines of a log up to its `@@OW3 END`, without the `@@`.

@@ -1325,6 +1325,8 @@ pub struct State {
     /// An attack group's arrival pair, kept by its last member until its
     /// walk turns after its search (`table::ai_captain_reorders`).
     pub(super) assault_pairs: BTreeMap<u32, (Vec<u32>, bool)>,
+    /// Late captain records due in this tick, freed at its update.
+    pub(super) late_due: Vec<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
     /// fresh search is a reassigned one (`follow::reassign_local`), which
     /// passes their player's busy workers (c-SEA-1: peon 11089 past 11229
@@ -1692,6 +1694,7 @@ impl State {
             members_at_waypoint: BTreeSet::new(),
             walking_arrivals: BTreeSet::new(),
             assault_pairs: BTreeMap::new(),
+            late_due: Vec::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
             agent_trace: None,
@@ -2688,16 +2691,11 @@ impl<'a> Game<'a> {
                 .into_iter()
                 .partition(|&(at, _)| at <= tick);
             state.table.late_frees = later;
-            // At the movement update of the tick: the critters due before it
-            // come first (c-SEA-4: nsea 41006 at q 146.330185 before 70518 at
-            // q 146.334579; 62644 at 110.572441 before a critter due later).
-            if !due.is_empty() {
-                let update = movement::coming_update_time(&state).unwrap_or(clock);
-                widgets::critters_due(&mut state, Some(update), update);
-            }
-            for (_, e) in due {
-                state.table.free(tick, e, "AI captain: late record");
-            }
+            // At the movement update of the tick, the critters due before it
+            // first (`Game::tick`; c-SEA-4: nsea 41006 at q 146.330185 before
+            // 70518 at q 146.334579; 62644 at 110.572441 before a critter due
+            // later).
+            state.late_due.extend(due.into_iter().map(|(_, e)| e));
         }
         // The hours before and after the clock's step, for its events.
         let clock_step;
@@ -2935,7 +2933,9 @@ impl<'a> Game<'a> {
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
+        late_records_freed(&mut self.state.borrow_mut());
         movement::updates(&mut self.vm, &mut self.state.borrow_mut());
+        late_records_freed(&mut self.state.borrow_mut());
         // The AI threads due after the update cycle of this tick.
         if elapsed > 0 && update.is_some() {
             self.ai.borrow_mut().resume_due(&self.state, in_step);
@@ -7474,4 +7474,12 @@ fn builds(state: &State, h: u32) -> bool {
             .and_then(|u| u.construction.as_ref())
             .is_some_and(|c| c.builder == h && !c.alone && c.inside.is_none())
     })
+}
+
+/// The late captain records due in this tick (`State::late_due`).
+fn late_records_freed(state: &mut State) {
+    let tick = state.table.now;
+    for e in std::mem::take(&mut state.late_due) {
+        state.table.free(tick, e, "AI captain: late record");
+    }
 }

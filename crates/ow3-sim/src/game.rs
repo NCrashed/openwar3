@@ -2134,8 +2134,13 @@ impl AiSleepQueue {
         } else {
             reduced
         };
-        self.sleepers
-            .insert((ow3_math::add(q, timeout), order), thread);
+        // A whole multiple of 120 s wakes at its own queue time, not 0.0001
+        // s on (c-SEA-4: the Human AI's Sleep(240.0) at q 130.099991, its
+        // next natives at q 130.099991; the Night Elf's at 138.099991).
+        // PROVISIONAL: why the long timer's parts are not run is not read.
+        let whole = f32::from_bits(duration) >= 120.0 && f32::from_bits(reduced) < MIN_TIMEOUT;
+        let expiry = if whole { q } else { ow3_math::add(q, timeout) };
+        self.sleepers.insert((expiry, order), thread);
     }
 
     /// The threads whose expiry satisfies `due`, taken out.

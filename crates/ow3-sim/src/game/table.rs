@@ -2936,7 +2936,20 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     if let Some(kept) = entries(state, h).and_then(|e| e.guard_kept.take()) {
         state.table.defer(kept, "computer unit");
     }
-    for e in [head[1], head[2], head[0]] {
+    // One on its way to its defense captain gives up that order's records
+    // around its first (c-SEA-4: archer 42659 at 141.599579, its order
+    // 69223, then 70376, its search run 69214 .. 69210 and target 69208).
+    let own = entries(state, h)
+        .map(|e| std::mem::take(&mut e.captain_cleanup))
+        .unwrap_or_default();
+    if let Some(&first) = own.first() {
+        state.table.defer(first, "AI captain: given up");
+    }
+    state.table.defer(head[1], "AI assault: order");
+    for &e in own.iter().skip(1) {
+        state.table.defer(e, "AI captain: given up");
+    }
+    for e in [head[2], head[0]] {
         state.table.defer(e, "AI assault: order");
     }
     for &e in parts[7..].iter().rev() {
@@ -2944,6 +2957,38 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     }
     if let Some(e) = entries(state, h) {
         e.order = parts[..7].iter().rev().copied().collect();
+    }
+    // Its walk to that captain goes at its visit in its next update, and
+    // its defense group's kept object two updates on (c-SEA-4: archer
+    // 42659's 69222, 69221 at 141.624527; the group's 69178 at 141.654465).
+    // PROVISIONAL: read on this one.
+    let walk = entries(state, h)
+        .map(|e| std::mem::take(&mut e.captain_walk))
+        .unwrap_or_default();
+    if !walk.is_empty() {
+        let given = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .map(|m| m.given);
+        let next = state.unit(Some(h)).and_then(|u| u.movement).map_or_else(
+            || super::movement::next_update_after(tick),
+            |m| m.next_update,
+        );
+        if let Some(given) = given {
+            for &w in &walk {
+                state.table.walk_key.insert(w, given);
+            }
+        }
+        if let Some(e) = entries(state, h) {
+            e.stale.extend(walk.into_iter().map(|w| (tick, w)));
+            e.stale_update = Some(next);
+        }
+        let owner = state.unit(Some(h)).map(|u| u.owner);
+        if let Some(o) = owner
+            && let Some((_, kept)) = state.table.captain_group_late.remove(&o)
+        {
+            state.table.late_frees.push((next + 6, kept));
+        }
     }
 }
 

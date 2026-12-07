@@ -1172,6 +1172,10 @@ fn decide(
         let place = match follow.stop_at {
             Some(w) if !at_order => to_world(w),
             _ if at_order => walker.order,
+            // A walk to a tree tests its reach against the tree itself, not
+            // its segment's end (c-SEA-4: peon 42019 at 148.884430, 3.97 cells
+            // from its local end, 7.6 from its tree, walks on).
+            _ if walker.tree.is_some() => walker.order,
             _ => to_world(follow.goal),
         };
         let (dx, dy) = (sub(place[0], walker.here[0]), sub(place[1], walker.here[1]));

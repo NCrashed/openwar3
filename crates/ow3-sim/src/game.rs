@@ -1321,6 +1321,12 @@ pub struct State {
     /// An attack group's arrival pair, kept by its last member until its
     /// walk turns after its search (`table::ai_captain_reorders`).
     pub(super) assault_pairs: BTreeMap<u32, (Vec<u32>, bool)>,
+    /// A Human captain's arrival pair for its one re-ordered member: freed
+    /// at that member's updates after its search, once the given number
+    /// of them has passed (`table::ai_captain_reorders`).
+    pub(super) member_pairs: BTreeMap<u32, (Vec<u32>, bool, u32)>,
+    /// The heading of each melee AI captain's own agent (0 at the start).
+    pub(super) captain_headings: BTreeMap<i32, u32>,
     /// Late captain records due in this tick, freed at its update.
     pub(super) late_due: Vec<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
@@ -1690,6 +1696,8 @@ impl State {
             members_at_waypoint: BTreeSet::new(),
             walking_arrivals: BTreeSet::new(),
             assault_pairs: BTreeMap::new(),
+            member_pairs: BTreeMap::new(),
+            captain_headings: BTreeMap::new(),
             late_due: Vec::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,

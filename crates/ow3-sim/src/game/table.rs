@@ -2899,6 +2899,10 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
 /// own number plus this.
 pub(super) const ATTACK_CAPTAIN: i32 = 1000;
 
+/// The turn of a melee AI captain's own agent per check (c-SEA-4: 0.4 at
+/// 107.034386 .. 107.154320).
+const CAPTAIN_TURN: f32 = 0.4;
+
 /// The captain whose group unit `h` is in: its player's attack captain
 /// (`ATTACK_CAPTAIN` above its number) or its defense captain (the number).
 pub(super) fn captain_key(state: &super::State, h: u32) -> Option<i32> {
@@ -3124,7 +3128,6 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 .unit(Some(h))
                 .and_then(|u| state.data.units.get(&u.type_id))
                 .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
-            let after = if human && n == 1 { 5 + 36 } else { 5 };
             // An attack group's pair waits for its last member's walk to turn after
             // its search (`movement::updates`; c-SEA-4: the Blood Mage's first aim
             // at 134.090195, the Keeper's second turn step at 142.043655).
@@ -3133,25 +3136,61 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                     let pair = arrival.iter().skip(1).rev().copied().collect();
                     state.assault_pairs.insert(last_member, (pair, false));
                 }
+            } else if human
+                && n == 1
+                && !arrival.is_empty()
+                && let (Some(&home), Some(&place)) = (
+                    state.ai_captains.get(&key),
+                    state.ai_captain_places.get(&key),
+                )
+            {
+                // A Human captain's one member: the pair is the captain's
+                // own agent's move to its home. The agent turns to the home
+                // by 0.4 at each of the member's updates after its search,
+                // and the pair goes at the update after the turn ends
+                // (c-SEA-4: from heading 0 to 3.92701 in six turns, freed at
+                // 107.214287; facing it already, freed at the first update,
+                // 151.039948).
+                // PROVISIONAL: read on these two; the agent's heading is
+                // taken as 0 before its first turn.
+                use ow3_math::{add, sub};
+                let a = super::movement::angle(sub(home[0], place[0]), sub(home[1], place[1]));
+                let turn = CAPTAIN_TURN.to_bits();
+                let mut heading = state.captain_headings.get(&key).copied().unwrap_or(0);
+                let mut turns = 0;
+                loop {
+                    let d = f32::from_bits(super::facing::angle_difference(a, heading));
+                    if d == 0.0 {
+                        break;
+                    }
+                    turns += 1;
+                    heading = if d.abs() <= CAPTAIN_TURN {
+                        a
+                    } else if d > 0.0 {
+                        add(heading, turn)
+                    } else {
+                        sub(heading, turn)
+                    };
+                }
+                state.captain_headings.insert(key, a);
+                let pair = arrival.iter().skip(1).rev().copied().collect();
+                state.member_pairs.insert(h, (pair, false, turns + 1));
             } else if let Some(e) = entries(state, h) {
-                e.stale.extend(
-                    arrival
-                        .iter()
-                        .skip(1)
-                        .rev()
-                        .map(|&entry| (tick + after, entry)),
-                );
+                e.stale
+                    .extend(arrival.iter().skip(1).rev().map(|&entry| (tick + 5, entry)));
             }
             let captain = state
                 .ai_captains
                 .get(&captain_key(state, h).unwrap_or(-1))
                 .copied();
-            // One walking before keeps its place among the moving units
-            // (c-SEA-4: footman 42667 at 129.0, updated after the other two).
+            // One in the list of moving units before, walking or standing,
+            // keeps its place there (c-SEA-4: footman 42667 at 129.0, updated
+            // after the other two; the Keeper standing at 142.0, after archers
+            // 42659 and 40844).
             let walking = state
                 .unit(Some(h))
                 .and_then(|u| u.movement)
-                .filter(|m| m.velocity != [0, 0])
+                .filter(|m| state.moving.contains(&h) || m.velocity != [0, 0])
                 .map(|m| m.given);
             if let Some(captain) = captain {
                 super::movement::captain_reordered(state, h, at, captain);

@@ -9885,14 +9885,6 @@ pub(super) fn ai_wisp_released_wood(state: &mut super::State, h: u32, tree: u32)
         851_971,
         at,
     );
-    // It walks only once turned straight at its way (c-SEA-4: wisp 41816
-    // out of its Moon Well at 66.288269, standing to 66.387, due east
-    // from 66.416710).
-    if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
-        && let Some(m) = u.movement.as_mut()
-    {
-        m.exact_turn = true;
-    }
     let order = |i: usize| run[1 + i];
     for e in (7..12).rev().map(order) {
         state.table.defer(e, "AI wood order");

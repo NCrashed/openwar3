@@ -2336,6 +2336,9 @@ fn take_another_tree(state: &mut State, h: u32, from_tree: bool) {
         .objects
         .iter()
         .filter(|&(&t, _)| t != current && is_tree(state, t))
+        // Not one another wisp is in (c-SEA-4: wisp 43575 past tree 8558,
+        // wisp 41570 in it, to 8572 at 146.459473).
+        .filter(|&(&t, _)| sitter(state, t).is_none_or(|w| w == h))
         .filter(|&(_, o)| match o {
             Object::Destructable(d) => {
                 let (dx, dy) = (

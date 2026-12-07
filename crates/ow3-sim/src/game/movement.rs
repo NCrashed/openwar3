@@ -1331,6 +1331,7 @@ pub(super) fn ai_build_order(
     let uzig = i32::from_be_bytes(*b"uzig");
     let obar = i32::from_be_bytes(*b"obar");
     let ofor = i32::from_be_bytes(*b"ofor");
+    let ugrv = i32::from_be_bytes(*b"ugrv");
     let (delay, site) = if type_id == usep {
         (
             u64::MAX / 2,
@@ -1471,6 +1472,18 @@ pub(super) fn ai_build_order(
                 add(hall.y, (-96.0f32).to_bits()),
             ],
         )
+    } else if type_id == ugrv {
+        // The Graveyard (c-SEA-4: accepted at 135.432404, site (8064, 4096)
+        // from the Necropolis at (8768, 4800), started at 140.032837).
+        // PROVISIONAL: the site of this one only; the search gives it, with
+        // the blight and the reach tests not made here.
+        (
+            u64::MAX / 2,
+            [
+                add(hall.x, (-704.0f32).to_bits()),
+                add(hall.y, (-704.0f32).to_bits()),
+            ],
+        )
     } else {
         return Vec::new();
     };
@@ -1532,6 +1545,27 @@ pub(super) fn ai_build_order(
         return Vec::new();
     };
     let hhou = human;
+    // A Graveyard's acolyte (c-SEA-4: acolyte 33563's of 135.432404).
+    // PROVISIONAL: read on this one; its walk and kept records go as an altar's.
+    let acolyte = type_id == ugrv
+        && state
+            .unit(Some(worker))
+            .is_some_and(|u| u.type_id == i32::from_be_bytes(*b"uaco"));
+    // And the kept records of its paid cycle still its own, the newest
+    // first (c-SEA-4: 33563's 55629 .. 55624 at its Graveyard of 135.432404).
+    let acolyte_cycle: Vec<u32> = state
+        .unit(Some(worker))
+        .filter(|_| acolyte)
+        .map(|u| {
+            let before = u.entries.ai_harvest_cycle_before;
+            u.entries
+                .ai_harvest_cycle
+                .iter()
+                .copied()
+                .filter(|&o| state.table.creation_of(o) < before)
+                .collect()
+        })
+        .unwrap_or_default();
     let (worker_cleanup, worker_walk) = if type_id == otrb
         || type_id == obar
         || type_id == ofor
@@ -1540,6 +1574,7 @@ pub(super) fn ai_build_order(
         || type_id == eden
         || type_id == uaod
         || type_id == uzig
+        || acolyte
         || hhou
     {
         match state.objects.get_mut(&worker) {
@@ -1549,6 +1584,10 @@ pub(super) fn ai_build_order(
                     // The kept records of its harvest order go with it, the
                     // last made first (SPEC-0024).
                     cleanup = std::mem::take(&mut unit.entries.order);
+                }
+                if acolyte {
+                    unit.entries.ai_harvest_cycle.clear();
+                    cleanup.extend(acolyte_cycle);
                 } else if type_id == otrb || type_id == obar || type_id == ofor || hhou {
                     cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
                     cleanup.extend(std::mem::take(&mut unit.entries.order));
@@ -1685,6 +1724,7 @@ pub(super) fn ai_build_order(
         || type_id == eaom
         || type_id == eden
         || type_id == usep
+        || type_id == ugrv
     {
         // An Undead builder that walks to its site takes a plain build
         // order: its path sees the standing workers (SPEC-0020; c-SEA-1:

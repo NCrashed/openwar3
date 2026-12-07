@@ -3126,7 +3126,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 .unit(Some(h))
                 .and_then(|u| u.movement)
                 .map(|m| m.given);
-            for &e in arrival.iter().skip(1) {
+            for &e in arrival.iter().skip(1).chain(&walk) {
                 if let Some(given) = given {
                     state.table.walk_key.insert(e, given);
                 }
@@ -3748,8 +3748,10 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
     let front = if own.len() > 7 { 2 } else { 1 }.min(own.len());
     state.table.captain_given_up = !own.is_empty();
     // It leaves its captain's group: not ordered again at the whole seconds
-    // (c-SEA-4: ghoul 43414 not with ghoul 43329 at 98.0).
-    if !own.is_empty() {
+    // (c-SEA-4: ghoul 43414 not with ghoul 43329 at 98.0), also with no
+    // captain records left (c-SEA-4: the ghoul at (9469, 4402) not in the
+    // Undead group order of 136.0).
+    if !own.is_empty() || state.table.captain_members.values().any(|m| m.contains(&h)) {
         for members in state.table.captain_members.values_mut() {
             members.retain(|&m| m != h);
         }
@@ -3771,13 +3773,16 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
             || super::movement::next_update_after(tick),
             |m| m.next_update,
         );
+        // Keyed by the captain move that made them, unless keyed already
+        // (c-SEA-4: ghoul 42894's 68972, 68971 at 137.123886 after peon 43046's
+        // walk of 136.266556).
         if let Some(given) = state
             .unit(Some(h))
             .and_then(|u| u.movement)
             .map(|m| m.given)
         {
             for &w in &captain_walk {
-                state.table.walk_key.insert(w, given);
+                state.table.walk_key.entry(w).or_insert(given);
             }
         }
         if let Some(u) = entries(state, h) {
@@ -3785,7 +3790,9 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
             u.stale_update = Some(next);
         }
         if let Some(e) = captain_late {
-            state.table.defer_at(next + 6, e, "AI captain: late record");
+            // At the start of that tick (c-SEA-4: ghoul 42894's 68956 at 137.153824
+            // before peasant 43689's takes).
+            state.table.late_frees.push((next + 6, e));
         }
     }
     for o in site_move {

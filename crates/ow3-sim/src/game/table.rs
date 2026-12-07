@@ -9389,13 +9389,9 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
         .unwrap_or_default();
     let owner = captain_key(state, h);
     let group = owner.and_then(|o| state.table.captain_group_late.get(&o).copied());
-    // The first of its group to arrive is its first, whichever was ordered
-    // first (c-SEA-4: the footman at 119.332626 before the Blood Mage, one
-    // object; c-SEA-2: the Blood Mage at 120.651 before the footman).
     let arrived = owner
         .and_then(|o| state.table.captain_group_arrived.get(&o).copied())
         .unwrap_or(false);
-    let first = group.is_none() || !arrived;
     if group.is_some()
         && let Some(o) = owner
     {
@@ -9422,24 +9418,14 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
         e.guard_kept = Some(own[0]);
     }
     let own = if own.len() > 7 { &own[1..] } else { &own[..] };
-    // A Human first member of its group takes one: freed after its own,
-    // before the kept one (c-SEA-2: the footman alone at 105.954979, 30016;
-    // frees 29571, 29570 .. 29567, 29565, 30016, 29580; the Blood Mage at
-    // 120.651; the ghouls, the Blademaster and the footman second of two at
-    // 121.161621 take seven).
-    // PROVISIONAL: read on these; the race and the place in the group as
-    // what decides is a guess.
-    // A Human hero takes one wherever it arrives in its group (c-SEA-4: the
-    // Blood Mage at 119.932297, second after the footman).
-    let hero = state
-        .unit(Some(h))
-        .is_some_and(|u| crate::data::is_hero(u.type_id));
-    let human = (first || hero)
-        && state
-            .unit(Some(h))
-            .and_then(|u| state.data.units.get(&u.type_id))
-            .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
-    if human {
+    // One arriving on a walking update takes one, freed after its own and
+    // before the kept one; one arriving after a stand at a block or its
+    // path's end takes seven (c-SEA-4 at 139.793335: archer 40844 and
+    // footman 42667 walking, one each; archer 42659 at 120.352066 after its
+    // stand, seven; c-SEA-2: the footman alone at 105.954979, 30016; frees
+    // 29571, 29570 .. 29567, 29565, 30016, 29580).
+    let walking = state.walking_arrivals.contains(&h);
+    if walking {
         let new = state.table.take(tick, "AI captain: arrived");
         if let [retained, m8, m7, m6, m5, m4, m2] = *own {
             for e in [m8, m7, m6, m5, m4, m2, new, retained] {

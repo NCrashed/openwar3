@@ -5234,6 +5234,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             m.walking = false;
                             m.velocity = [0, 0];
                         } else {
+                            // Arrived on a walking update or after a stand (`table::ai_captain_arrived`).
+                            if m.velocity != [0, 0] {
+                                state.walking_arrivals.insert(h);
+                            } else {
+                                state.walking_arrivals.remove(&h);
+                            }
                             m.arrived = true;
                             m.gave_up = follow::touching(state, h);
                             m.walking = false;

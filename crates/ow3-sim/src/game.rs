@@ -1320,6 +1320,8 @@ pub struct State {
     /// Group members sent to their waypoint, their place being on a
     /// building (`movement::send_to_places`).
     pub(super) members_at_waypoint: BTreeSet<u32>,
+    /// Units whose last arrival came on a walking update (`movement::updates`).
+    pub(super) walking_arrivals: BTreeSet<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
     /// fresh search is a reassigned one (`follow::reassign_local`), which
     /// passes their player's busy workers (c-SEA-1: peon 11089 past 11229
@@ -1685,6 +1687,7 @@ impl State {
             ai_group_orders: BTreeSet::new(),
             ai_assault_full: BTreeMap::new(),
             members_at_waypoint: BTreeSet::new(),
+            walking_arrivals: BTreeSet::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
             agent_trace: None,
@@ -5329,8 +5332,13 @@ fn register_ai_natives(
                     .units
                     .get(&type_id)
                     .map_or(0, |unit| unit.food_used);
-                *state.setup.player_states.entry((player, 1)).or_default() -= gold;
-                *state.setup.player_states.entry((player, 2)).or_default() -= lumber;
+                // A unit waiting for food pays nothing yet (c-SEA-4: the Night
+                // Elf archer of 137.597900, asked again at 139.598740).
+                // PROVISIONAL: a waiting hero keeps paying at once (c-SEA-1).
+                if !(hero_waits && !crate::data::is_hero(type_id)) {
+                    *state.setup.player_states.entry((player, 1)).or_default() -= gold;
+                    *state.setup.player_states.entry((player, 2)).or_default() -= lumber;
+                }
                 // A hero waiting for food takes none yet.
                 if !hero_waits {
                     *state.setup.player_states.entry((player, 5)).or_default() += food;

@@ -980,7 +980,7 @@ pub struct UnitEntries {
     /// finish (`construction_finished`).
     pub undead_finish: Vec<u32>,
     /// Five records of an AI building made by a peon or wisp, its 16th to
-    /// 20th (from 0; a supply building's 15th to 19th), freed 0.884514 s after
+    /// 20th (from 0; a supply building's 15th to 19th), freed 0.88 s after
     /// its finish (`construction_finished`).
     pub finish_effect: Vec<u32>,
     /// The records an AI unit's order to its captain leaves to its next
@@ -2118,7 +2118,17 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
                 .get(&type_id)
                 .is_some_and(|t| t.race == "undead");
         match read_body(state, type_id) {
-            Some(total) => total.saturating_sub(UNIT.count) + usize::from(trained),
+            // A Graveyard: one for its third ability and four for each corpse
+            // (`graveyard_corpses`).
+            Some(total) => {
+                let corpses = graveyard_corpses(state, type_id);
+                let graveyard = if corpses > 0 {
+                    own_abilities(state, type_id).saturating_sub(2) + 4 * corpses
+                } else {
+                    0
+                };
+                total.saturating_sub(UNIT.count) + usize::from(trained) + graveyard
+            }
             None => own_abilities(state, type_id).saturating_sub(1) + usize::from(shadowmeld),
         }
     } else {
@@ -8872,18 +8882,19 @@ pub(super) fn guard_given_up(state: &mut super::State, h: u32, moving_order: boo
     state.table.defer(one, "guard: given up");
 }
 
-/// Five more of an AI building's own records go 0.884514 s of queue time
+/// Five more of an AI building's own records go 0.88 s of queue time
 /// after its finish at `q`, the second last, the last, then the third to
 /// the fifth last (c-SEA-1: the Altar of Storms' 12658, 12659, 12657, 12656,
 /// 12655 at 62.388927; the Altar of Elders' 12718 .. 12715 at 62.478878;
-/// the Ancient of War's 16381, 16382, 16380 .. 16378 at 94.001549).
+/// the Ancient of War's 16381, 16382, 16380 .. 16378 at 94.001549; c-SEA-4:
+/// the Moon Well's at 141.444992, within 0.8832 of its finish).
 /// PROVISIONAL: what times them is not read.
 fn finish_effect_scheduled(state: &mut super::State, building: u32, q: u32) {
     let effect = entries(state, building)
         .map(|e| std::mem::take(&mut e.finish_effect))
         .unwrap_or_default();
     if let [fifth, fourth, third, second, last] = effect[..] {
-        let end = ow3_math::add(q, 0.884514f32.to_bits());
+        let end = ow3_math::add(q, 0.88f32.to_bits());
         for e in [second, last, third, fourth, fifth] {
             state
                 .table
@@ -9988,4 +9999,18 @@ fn captain_walks_freed(
             }
         }
     }
+}
+
+/// A graveyard's (Agyd) corpses kept, `DataA`: four objects each at its
+/// making, after its ability's (c-SEA-4: the Graveyard of 140.032837, five
+/// groups of four, each most likely a corpse place).
+fn graveyard_corpses(state: &super::State, type_id: i32) -> usize {
+    let graveyard = i32::from_be_bytes(*b"Agyd");
+    state
+        .data
+        .units
+        .get(&type_id)
+        .filter(|t| t.abilities.contains(&graveyard))
+        .and_then(|_| state.data.abilities.get(&graveyard))
+        .map_or(0, |g| f32::from_bits(g.data[0]) as usize)
 }

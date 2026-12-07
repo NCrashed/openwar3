@@ -2028,7 +2028,16 @@ pub(super) fn trees_hit_before(
             g.back_at = Some(add(hit, swing(&s, h).1));
             set(&mut s, h, Some(g));
         } else {
-            g.next_hit = is_tree(&s, tree).then(|| add(hit, numbers.duration));
+            // Its next hit by the swing's own steps: the backswing, the pause and
+            // the damage point, each added on the queue clock (c-SEA-4: peasant
+            // 33669's hits 1.099976 apart, its turn back at q 141.464844).
+            let (point, back) = swing(&s, h);
+            let next = if ghoul_lumber(&s, h) {
+                add(hit, numbers.duration)
+            } else {
+                add(add(add(hit, back), PAUSE), point)
+            };
+            g.next_hit = is_tree(&s, tree).then_some(next);
             g.swing_end = Some(add(hit, swing(&s, h).1));
             set(&mut s, h, Some(g));
         }

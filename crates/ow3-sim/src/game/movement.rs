@@ -1012,7 +1012,30 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             cluster.offsets = super::formation::offsets(&members, cluster.angle);
             send_to_places(state, cluster, min);
         }
-        // Who is at its place.
+        // Who is at its place: by where it stood at its last update, the
+        // arrival of its own update seen at the cluster's next step
+        // (c-SEA-4: footman 41519 at its place at 135.981262, the cluster's
+        // advance at 136.011200).
+        // PROVISIONAL: so for an AI captain's group only; a player's group
+        // counts by where it stands now (c-RTW-3).
+        let ai_group = cluster
+            .members
+            .first()
+            .and_then(|&h| state.unit(Some(h)))
+            .and_then(|u| u.movement)
+            .is_some_and(|m| state.ai_group_orders.contains(&m.given));
+        let at_update: Vec<[u32; 2]> = cluster
+            .members
+            .iter()
+            .zip(&members)
+            .map(|(&h, m)| {
+                state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .filter(|_| ai_group)
+                    .map_or(m.position, |mv| mul_both(mv.origin, CELL))
+            })
+            .collect();
         let w = cluster.waypoints[cluster.current];
         let distances: Vec<u32> = members
             .iter()
@@ -1023,10 +1046,15 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 add(mul(dx, dx), mul(dy, dy))
             })
             .collect();
-        let mut arrived: Vec<bool> = distances
+        let mut arrived: Vec<bool> = at_update
             .iter()
+            .zip(&cluster.offsets)
             .zip(&ordered)
-            .map(|(&d, &o)| !o || real_of(d) <= real_of(mul(ARRIVAL, ARRIVAL)))
+            .map(|((p, o), &ordered)| {
+                let place = [add(w[0], o[0]), add(w[1], o[1])];
+                let (dx, dy) = (sub(place[0], p[0]), sub(place[1], p[1]));
+                !ordered || real_of(add(mul(dx, dx), mul(dy, dy))) <= real_of(mul(ARRIVAL, ARRIVAL))
+            })
             .collect();
         let last = cluster.current + 1 == cluster.waypoints.len();
         if !last && arrived.iter().any(|&a| a) {

@@ -3128,17 +3128,16 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 .unit(Some(h))
                 .and_then(|u| state.data.units.get(&u.type_id))
                 .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
-            // An attack captain's three updates later (c-SEA-4: the Human one's
-            // 68408, 68407 at 134.090195).
-            // PROVISIONAL: read on this one group.
-            let after = if key >= ATTACK_CAPTAIN {
-                5 + 18
-            } else if human && n == 1 {
-                5 + 36
-            } else {
-                5
-            };
-            if let Some(e) = entries(state, h) {
+            let after = if human && n == 1 { 5 + 36 } else { 5 };
+            // An attack group's pair waits for its last member's walk to turn after
+            // its search (`movement::updates`; c-SEA-4: the Blood Mage's first aim
+            // at 134.090195, the Keeper's second turn step at 142.043655).
+            if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
+                if let Some(&last_member) = ordered.last() {
+                    let pair = arrival.iter().skip(1).rev().copied().collect();
+                    state.assault_pairs.insert(last_member, (pair, false));
+                }
+            } else if let Some(e) = entries(state, h) {
                 e.stale.extend(
                     arrival
                         .iter()

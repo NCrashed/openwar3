@@ -163,12 +163,20 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 /// PROVISIONAL: timed life (50), no attack (300) and the captain's flag
 /// (+200) are not seen in a case.
 pub(super) fn captain_reach(s: &State, type_id: i32) -> u32 {
+    captain_reach_of(s, type_id, true)
+}
+
+/// The same, a hero's at least 600 only when `hero_min`: a move to the
+/// attack captain takes none (c-SEA-4: the Keeper of the Grove 42414 at
+/// 141.599579, 540 from the attack home, not arrived by 142.0).
+/// PROVISIONAL: read on this one.
+pub(super) fn captain_reach_of(s: &State, type_id: i32, hero_min: bool) -> u32 {
     let t = s.data.units.get(&type_id);
     let range = t.and_then(|t| t.weapon.as_ref()).map(|w| w.range);
     let r = range.map_or(300f32.to_bits(), |r| {
         add(mul(0.6f32.to_bits(), r), 70f32.to_bits())
     });
-    let r = if crate::data::is_hero(type_id) && f32::from_bits(r) < 600.0 {
+    let r = if hero_min && crate::data::is_hero(type_id) && f32::from_bits(r) < 600.0 {
         600f32.to_bits()
     } else {
         r

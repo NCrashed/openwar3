@@ -1322,6 +1322,9 @@ pub struct State {
     pub(super) members_at_waypoint: BTreeSet<u32>,
     /// Units whose last arrival came on a walking update (`movement::updates`).
     pub(super) walking_arrivals: BTreeSet<u32>,
+    /// An attack group's arrival pair, kept by its last member until its
+    /// walk turns after its search (`table::ai_captain_reorders`).
+    pub(super) assault_pairs: BTreeMap<u32, (Vec<u32>, bool)>,
     /// Workers the melee AI reassigned whose path its order dropped: their
     /// fresh search is a reassigned one (`follow::reassign_local`), which
     /// passes their player's busy workers (c-SEA-1: peon 11089 past 11229
@@ -1688,6 +1691,7 @@ impl State {
             ai_assault_full: BTreeMap::new(),
             members_at_waypoint: BTreeSet::new(),
             walking_arrivals: BTreeSet::new(),
+            assault_pairs: BTreeMap::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
             agent_trace: None,
@@ -4680,7 +4684,7 @@ fn assault_joined(state: &mut State, h: u32, player: i32, key: i32) {
     };
     let type_id = state.unit(Some(h)).map_or(0, |u| u.type_id);
     movement::point_order(state, h, "move", place);
-    let reach = training::captain_reach(state, type_id);
+    let reach = training::captain_reach_of(state, type_id, false);
     state.captain_walkers.insert(h, reach);
     table::ai_assault_ordered(state, h);
 }

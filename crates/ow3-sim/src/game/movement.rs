@@ -5292,6 +5292,23 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         }
                         follow::Steer::Arrived => {}
                     }
+                    // An attack group's arrival pair goes when its last member's
+                    // walk turns after its search (`table::ai_captain_reorders`).
+                    // (A turn, not the drift of a straight walk's heading.)
+                    if (real_of(m.heading) - real_of(start_heading)).abs() > 0.01
+                        && let Some((pair, searched)) = state.assault_pairs.get_mut(&h)
+                    {
+                        if *searched {
+                            let pair = std::mem::take(pair);
+                            state.assault_pairs.remove(&h);
+                            let now = state.table.now;
+                            for e in pair {
+                                state.table.free(now, e, "AI captain: arrival");
+                            }
+                        } else {
+                            *searched = true;
+                        }
+                    }
                     // A cut walk steps on with its old velocity this update
                     // (`captain_reordered`).
                     if let Some((velocity, heading)) = m.cut_walk.take() {

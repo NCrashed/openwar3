@@ -339,8 +339,10 @@ fn ring_place_on(
         let Some(d) = state.data.units.get(&u.type_id) else {
             continue;
         };
-        // (Nor one that started a walk, turning in place still: c-SEA-1,
-        // peon 11229 for 11089 at 161.273666.)
+        // (Nor a worker that started a walk, turning in place still: c-SEA-1,
+        // peon 11229 for 11089 at 161.273666; a footman walking to its captain
+        // counts: c-SEA-4, 42667 at 43481's delivery of 133.820755.)
+        // PROVISIONAL: the worker as what sets them apart is a guess.
         // A builder on its way counts at its last commit (c-SEA-4: farm
         // builder 33659 at 43481's delivery of 49.346096).
         // PROVISIONAL: read on this one; why builders, open.
@@ -349,6 +351,7 @@ fn ring_place_on(
             .is_some_and(|m| matches!(m.order, super::movement::Order::Build { .. }));
         let walking = except.is_some()
             && !builder
+            && u.harvest.is_some()
             && (u.movement.is_some_and(|m| m.velocity != [0, 0]) || state.paths.contains_key(&o));
         if Some(o) != except && !walking && u.alive && !u.hidden && !d.building {
             taken.extend(occupied_cells(cells([u.x, u.y]), size_class(d.collision)));

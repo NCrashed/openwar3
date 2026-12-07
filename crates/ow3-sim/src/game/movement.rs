@@ -2042,6 +2042,20 @@ fn start_construction(state: &mut State, h: u32, type_id: i32, site: [u32; 2]) -
         .map_or(String::new(), |t| t.race.to_ascii_lowercase());
     let other = matches!(race.as_str(), "undead" | "nightelf" | "orc");
     let goes_in = matches!(race.as_str(), "nightelf" | "orc");
+    // A wisp that starts an ancient gives up its food at once; it is
+    // consumed at the finish (c-SEA-4: 41930's Ancient of War at 33.750, 8 ->
+    // 7; 43612's Ancient of Wonders at 110.248, 17 -> 16). One building an
+    // altar or a moon well comes back out and keeps it.
+    if matches!(
+        &type_id.to_be_bytes(),
+        b"eaom" | b"eaoe" | b"eaow" | b"etrp" | b"eden"
+    ) {
+        let food = state
+            .unit(Some(h))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .map_or(0, |t| t.food_used);
+        *state.setup.player_states.entry((owner, 5)).or_default() -= food;
+    }
     let moved = if goes_in {
         let at = state.unit(Some(building)).map(|b| (b.x, b.y));
         if let (Some((x, y)), Some(Object::Unit(u))) = (at, state.objects.get_mut(&h)) {

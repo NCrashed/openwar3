@@ -5218,10 +5218,22 @@ fn register_ai_natives(
                         let kept = starts.then(|| [made[2], made[3]]);
                         (made, kept)
                     } else {
-                        let made = state.table.take_n(tick, 6, "SetProduce");
-                        state.table.defer_at(tick, made[1], "SetProduce");
-                        let kept = Some([made[2], made[3]]);
-                        (made, kept)
+                        // One without room for its food waits as a hero does: four
+                        // records, freed 1, 0, 3, 2 (c-SEA-4: the Night Elf archer of
+                        // 137.597900 at 20 of 20 food).
+                        if !food_room && starts_worker {
+                            hero_waits = true;
+                            let made = state.table.take_n(tick, 4, "SetProduce");
+                            for i in [1, 0, 3, 2] {
+                                state.table.defer_at(tick, made[i], "SetProduce");
+                            }
+                            (made, None)
+                        } else {
+                            let made = state.table.take_n(tick, 6, "SetProduce");
+                            state.table.defer_at(tick, made[1], "SetProduce");
+                            let kept = Some([made[2], made[3]]);
+                            (made, kept)
+                        }
                     };
                     if wisp_reserved {
                         for entry in state

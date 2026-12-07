@@ -725,6 +725,29 @@ fn place(
     rally: Option<[u32; 2]>,
     skip: usize,
 ) -> [u32; 2] {
+    place_round(state, building, type_id, rally, skip, false)
+}
+
+/// Where a worker that built `building` from inside comes out at its
+/// completion: as [`place`] with no rally point, on the rings round the
+/// building's blocked cells (c-SEA-4: peon 42019 at (-112, -144) from its
+/// barracks at 141.883209; c-SEA-1: peon 11299 at (-80, -112) from its
+/// Altar of Storms at 61.499996).
+///
+/// PROVISIONAL: read on these two buildings and on the moon well and the
+/// burrow of SPEC-0026.
+pub(super) fn place_out(state: &State, building: u32, type_id: i32) -> [u32; 2] {
+    place_round(state, building, type_id, None, 0, true)
+}
+
+fn place_round(
+    state: &State,
+    building: u32,
+    type_id: i32,
+    rally: Option<[u32; 2]>,
+    skip: usize,
+    blocked: bool,
+) -> [u32; 2] {
     let Some(Object::Unit(b)) = state.objects.get(&building) else {
         return [0, 0];
     };
@@ -752,7 +775,19 @@ fn place(
         }
         None => 2,
     };
-    let (x0, x1, y0, y1) = footprint.rect;
+    let red = footprint.red();
+    let (x0, x1, y0, y1) = if blocked && !red.is_empty() {
+        let xs = red.iter().map(|c| c.0);
+        let ys = red.iter().map(|c| c.1);
+        (
+            xs.clone().min().unwrap_or(0),
+            xs.max().unwrap_or(0),
+            ys.clone().min().unwrap_or(0),
+            ys.max().unwrap_or(0),
+        )
+    } else {
+        footprint.rect
+    };
     let Some((x, y)) = free_ring_cell((x0, x1, y0, y1), first, skip, free) else {
         return [bx, by];
     };

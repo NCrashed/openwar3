@@ -1566,7 +1566,7 @@ pub(super) fn ai_build_order(
     let Some(worker) = worker else {
         return Vec::new();
     };
-    let Some(start) = state.unit(Some(worker)).map(|u| [u.x, u.y, u.facing]) else {
+    let Some(mut start) = state.unit(Some(worker)).map(|u| [u.x, u.y, u.facing]) else {
         return Vec::new();
     };
     let hhou = human;
@@ -1773,6 +1773,36 @@ pub(super) fn ai_build_order(
         set_attack_move(state, worker, None);
     }
     if checked {
+        // It stands and turns to the site by its turn rate at its updates
+        // until the angle left is within the arrival's 0.2, and goes in
+        // with that heading (c-SEA-4: peon 42019 from 3.064258 by four
+        // turns of 0.6 to 5.464258, 0.1943 left at 81.383484).
+        // PROVISIONAL: only the heading is kept; the updates of the turn
+        // are not played.
+        let rate = state
+            .unit(Some(worker))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .map_or(PI, |t| t.turn_rate);
+        if let Some(u) = state.unit(Some(worker))
+            && let Some(m) = u.movement
+        {
+            let a = angle(sub(site[0], u.x), sub(site[1], u.y));
+            let mut h = m.heading;
+            loop {
+                let d = super::facing::angle_difference(a, h);
+                if real_of(d).abs() < ATTACK_ANGLE {
+                    break;
+                }
+                h = wrapped(if real_of(d).abs() <= real_of(rate) {
+                    add(h, d)
+                } else if real_of(d) > 0.0 {
+                    add(h, rate)
+                } else {
+                    add(h, rate ^ SIGN)
+                });
+            }
+            start[2] = h;
+        }
         state.paths.remove(&worker);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&worker) {
             u.movement = None;
@@ -3189,12 +3219,12 @@ pub(super) fn ai_reassigned(state: &mut State, h: u32, repeated: bool) {
         .is_some_and(|m| m.ai_worker_produced);
     let at = if produced {
         add(state.last_move_clock, crate::timers::TICK)
-    } else if std::mem::take(&mut state.table.captain_given_up) {
-        // One on a move stops where the tick's step left it (c-SEA-4: ghoul
-        // 43414 on its captain's move, at (8751.85, 4155.40) at 81.098640).
-        state.move_clock
     } else {
-        state.timers.time()
+        // It stops where its motion is at the world time of the order, the
+        // tick's step taken (c-SEA-4: ghoul 43414 on its captain's move, at
+        // (8751.85, 4155.40) at 81.098640; peon 42019's wood order of queue
+        // 143.1, cut at world 143.096466, 0.947 past its update).
+        state.move_clock
     };
     stop_at(state, h, at);
     // Only the AI's first reassignment of a worker still on its game-start

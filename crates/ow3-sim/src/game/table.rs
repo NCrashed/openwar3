@@ -127,9 +127,6 @@ pub struct ObjectTable {
     /// The next harvest order is a worker's going back to its gathering
     /// after a move off a building's site (`harvest_ordered`).
     pub site_resuming: bool,
-    /// The harvest order just given gave up a captain order's records: its
-    /// unit was on its captain's move (`movement::ai_reassigned`).
-    pub captain_given_up: bool,
     /// The worker whose repeated assignment left those records.
     pub ai_harvest_cleanup_owner: Option<u32>,
     /// Non-transient completion records of AI-produced workers, by player,
@@ -354,7 +351,6 @@ impl ObjectTable {
             ai_produce_keeps_cleanup: false,
             ai_produce_builder_first: false,
             site_resuming: false,
-            captain_given_up: false,
             ai_harvest_cleanup_owner: None,
             ai_worker_completion_retained: std::collections::BTreeMap::new(),
             retained_harvest_cleanup: None,
@@ -3800,7 +3796,6 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         })
         .unwrap_or_default();
     let front = if own.len() > 7 { 2 } else { 1 }.min(own.len());
-    state.table.captain_given_up = !own.is_empty();
     // It leaves its captain's group: not ordered again at the whole seconds
     // (c-SEA-4: ghoul 43414 not with ghoul 43329 at 98.0), also with no
     // captain records left (c-SEA-4: the ghoul at (9469, 4402) not in the

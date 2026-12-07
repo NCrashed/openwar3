@@ -672,15 +672,17 @@ pub(super) fn finish_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, h: u3
             s.ai_human_returns
                 .push((add(s.timers.time(), 0.01f32.to_bits()), c.builder, owner));
         }
-        // A wisp or a peon inside comes out at (-80, -112) from the
-        // building, alive, and stands (SPEC-0026, "Other races").
-        // PROVISIONAL: the free place next to the building is taken as that
-        // offset; the order 0 comes in this tick, the game's in the next.
+        // A wisp or a peon inside comes out alive at the first free place
+        // of the rings round the building's blocked cells, and stands
+        // (SPEC-0026, "Other races"; `training::place_out`).
+        // PROVISIONAL: the order 0 comes in this tick, the game's in the next.
         if let Some(w) = c.inside {
-            let at = s.unit(Some(h)).map(|b| (b.x, b.y));
-            if let (Some((x, y)), Some(Object::Unit(u))) = (at, s.objects.get_mut(&w)) {
-                u.x = add(x, (-80.0f32).to_bits());
-                u.y = add(y, (-112.0f32).to_bits());
+            let at = s
+                .unit(Some(w))
+                .map(|u| training::place_out(s, h, u.type_id));
+            if let (Some([x, y]), Some(Object::Unit(u))) = (at, s.objects.get_mut(&w)) {
+                u.x = x;
+                u.y = y;
                 u.hidden = false;
                 // Its build order ends with it: the AI's wood pass takes it as
                 // idle (c-SEA-1: wisp 11938 at 62.099998).
@@ -694,16 +696,10 @@ pub(super) fn finish_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, h: u3
                 s.table.ai_builder_released = true;
                 harvest::order_harvest(s, w, mine);
                 s.table.ai_builder_released = false;
-                // Out of its building with no movement before, it stands
-                // its first update and steps from the second (c-SEA-1: peon
-                // 10494, search at 69.205177, velocity at 69.235161).
-                // PROVISIONAL: its heading turns one update later in the
-                // game.
-                if let Some(Object::Unit(u)) = s.objects.get_mut(&w)
-                    && let Some(m) = u.movement.as_mut()
-                {
-                    m.ai_restart = true;
-                }
+                // Out of its building it turns and walks by the ordinary
+                // rules from its first update, with the heading it went in
+                // with (c-SEA-4: peon 42019 at 141.893967, velocity set with
+                // its first turn of 0.6, its first step at 141.923904).
             }
             // An AI's wisp with a tree for it gets a wood order (c-SEA-4: wisp
             // 43365 from the Altar of Elders at 61.499996).

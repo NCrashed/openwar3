@@ -2688,6 +2688,13 @@ impl<'a> Game<'a> {
                 .into_iter()
                 .partition(|&(at, _)| at <= tick);
             state.table.late_frees = later;
+            // At the movement update of the tick: the critters due before it
+            // come first (c-SEA-4: nsea 41006 at q 146.330185 before 70518 at
+            // q 146.334579; 62644 at 110.572441 before a critter due later).
+            if !due.is_empty() {
+                let update = movement::coming_update_time(&state).unwrap_or(clock);
+                widgets::critters_due(&mut state, Some(update), update);
+            }
             for (_, e) in due {
                 state.table.free(tick, e, "AI captain: late record");
             }

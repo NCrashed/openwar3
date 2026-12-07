@@ -3022,10 +3022,15 @@ fn critter_wait(state: &mut State) -> u32 {
 /// PROVISIONAL: whether the centre is where it stands or its start point
 /// is not read (the one wander read had not moved yet).
 pub(super) fn critters_before(state: &mut State, before: Option<u32>) {
+    let now = add(state.move_clock, crate::timers::TICK);
+    critters_due(state, before, now);
+}
+
+/// The same, with those due by `now`.
+pub(super) fn critters_due(state: &mut State, before: Option<u32>, now: u32) {
     const TWO: u32 = 0x4000_0000;
     const ONE: u32 = 0x3F80_0000;
     const REACH: u32 = 0x437A_0000;
-    let now = add(state.move_clock, crate::timers::TICK);
     let mut due: Vec<(u32, u32)> = state
         .critters
         .iter()

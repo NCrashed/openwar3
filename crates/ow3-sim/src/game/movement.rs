@@ -5394,6 +5394,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             u.entries.early_walk = false;
             super::table::walk_dropped(state, h);
         }
+        // A member of an assault group at its captain keeps its order and walk
+        // to the group's re-order (c-SEA-4: the Keeper of the Grove in reach
+        // at 141.6, its walk freed by the re-order of 142.0 at 142.013718).
+        let assault_member =
+            super::table::captain_key(state, h).is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
         let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
             continue;
         };
@@ -5427,6 +5432,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 } else if !u.entries.captain_cleanup.is_empty() && u.harvest.is_none() {
                     // At its AI's captain after the re-order.
                     super::table::ai_captain_arrived(state, h);
+                } else if assault_member {
+                    // (Its order and walk wait for the group's re-order.)
                 } else if !u.entries.order.is_empty() && u.harvest.is_none() {
                     // (A worker at its mine: its order and walk go on to its
                     // going in, `harvest::start_waiting`.)

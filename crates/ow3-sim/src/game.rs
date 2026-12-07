@@ -4684,7 +4684,7 @@ fn assault_joined(state: &mut State, h: u32, player: i32, key: i32) {
     };
     let type_id = state.unit(Some(h)).map_or(0, |u| u.type_id);
     movement::point_order(state, h, "move", place);
-    let reach = training::captain_reach_of(state, type_id, false);
+    let reach = training::captain_reach(state, type_id);
     state.captain_walkers.insert(h, reach);
     table::ai_assault_ordered(state, h);
 }

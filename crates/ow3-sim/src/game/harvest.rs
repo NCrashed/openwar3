@@ -2053,6 +2053,14 @@ fn deliver(state: &mut State, h: u32) {
     if g.no_deliver {
         g.no_deliver = false;
         g.load_kept = true;
+        // A load of lumber is gone there (c-SEA-4: peasant 41372, its 5 lumber
+        // at the hall at 129.265228, ten hits of its next tree from 138.05 to
+        // its turn back of 149.34).
+        // PROVISIONAL: whether the player gets it is not read.
+        if matches!(g.carry, Some((Resource::Lumber, _))) {
+            g.carry = None;
+            g.load_kept = false;
+        }
         set(state, h, Some(g));
         // The kept records of the order that brought it go 0.0001 s later,
         // the newest first, and its walk at its movement's visit an update

@@ -8836,6 +8836,16 @@ mod tests {
     }
 }
 
+/// Whether unit `h` is on its captain's move to `target` already (the
+/// AI's move order, shown as 851988).
+pub(super) fn on_captain_move(state: &State, h: u32, target: [u32; 2]) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        u.shown_order.is_some_and(|(id, _)| id == 851_988)
+            && u.movement
+                .is_some_and(|m| m.order == Order::Point && m.target == target)
+    })
+}
+
 /// The melee AI orders unit `h` to its captain's place `target` again at
 /// queue time `at`, between the unit's updates: it moves on by its velocity
 /// to `at`, stops there and searches at its next update; its order shown is

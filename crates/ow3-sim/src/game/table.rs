@@ -3063,6 +3063,20 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
         if key < ATTACK_CAPTAIN {
             group.sort_by_key(|&(_, h)| std::cmp::Reverse(h));
         }
+        // A member already on this same move gets a fresh order record only,
+        // after the others; its old one goes with the tick's frees (c-SEA-4:
+        // ghoul 42460's 73690 at 155.0, 73356 freed, the Crypt Lord ordered
+        // alone).
+        let point = state
+            .ai_captains
+            .get(&key)
+            .copied()
+            .filter(|_| key < ATTACK_CAPTAIN);
+        let (same, fresh): (Vec<_>, Vec<_>) = group.into_iter().partition(|&(_, h)| {
+            point.is_some_and(|p| super::movement::on_captain_move(state, h, p))
+        });
+        let group = fresh;
+        let same: Vec<u32> = same.into_iter().map(|(_, h)| h).collect();
         let n = group.len();
         let ordered: Vec<u32> = group.iter().map(|&(_, h)| h).collect();
         let mut record = None;
@@ -3270,6 +3284,14 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             super::movement::form_clusters(state, &ordered, captain, first);
             let given = state.orders_given;
             state.ai_group_orders.insert(given);
+        }
+        for h in same {
+            let order = state.table.take(tick, "AI captain: order");
+            if let Some(e) = entries(state, h)
+                && let Some(at) = e.captain_cleanup.len().checked_sub(7)
+            {
+                frees.push(std::mem::replace(&mut e.captain_cleanup[at], order));
+            }
         }
     }
     for e in frees {

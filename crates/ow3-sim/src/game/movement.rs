@@ -5309,31 +5309,22 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         }
                         follow::Steer::Arrived => {}
                     }
-                    // An attack group's arrival pair goes when its last member's
-                    // walk turns after its search (`table::ai_captain_reorders`).
-                    // (A turn, not the drift of a straight walk's heading.)
-                    if (real_of(m.heading) - real_of(start_heading)).abs() > 0.01
-                        && let Some((pair, searched)) = state.assault_pairs.get_mut(&h)
-                    {
-                        if *searched {
-                            let pair = std::mem::take(pair);
-                            state.assault_pairs.remove(&h);
-                            let now = state.table.now;
-                            for e in pair {
-                                state.table.free(now, e, "AI captain: arrival");
-                            }
-                        } else {
-                            *searched = true;
-                        }
+                    // A captain's re-order's arrival pair is its own agent's
+                    // move: the agent searches at the first of these updates
+                    // that finds its player's window budget open, turns, and
+                    // the pair goes at the update after the turn
+                    // (`table::ai_captain_reorders`).
+                    if let Some(to) = state.captain_group_searches.remove(&h) {
+                        follow::captain_group_search(state, h, to);
                     }
-                    // So too a Human captain's one member's pair, after the
-                    // turn of its captain (`table::ai_captain_reorders`).
+                    let waits = state.member_pairs.contains_key(&h)
+                        && follow::captain_search_waits(state, h);
                     if let Some((pair, searched, left)) = state.member_pairs.get_mut(&h) {
                         let done = if *searched {
                             *left -= 1;
                             *left == 0
                         } else {
-                            *searched = true;
+                            *searched = !waits;
                             false
                         };
                         if done {

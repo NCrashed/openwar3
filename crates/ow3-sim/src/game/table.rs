@@ -3151,13 +3151,22 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 .unit(Some(h))
                 .and_then(|u| state.data.units.get(&u.type_id))
                 .is_some_and(|t| t.race.eq_ignore_ascii_case("human"));
-            // An attack group's pair waits for its last member's walk to turn after
-            // its search (`movement::updates`; c-SEA-4: the Blood Mage's first aim
-            // at 134.090195, the Keeper's second turn step at 142.043655).
+            // An attack group's pair is its captain's agent's move to the place
+            // it stands on, with no turn, checked at its last member's updates
+            // (`movement::updates`; c-SEA-4: the Human attack captain at (8330.23,
+            // -9491.97), freed at 152.092758 after its search waited two
+            // updates for the budget).
             if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
                 if let Some(&last_member) = ordered.last() {
                     let pair = arrival.iter().skip(1).rev().copied().collect();
-                    state.assault_pairs.insert(last_member, (pair, false));
+                    state.member_pairs.insert(last_member, (pair, false, 1));
+                    // Its group's high-level search from a member to that place
+                    // comes first, in the same window (c-SEA-4: 5001 at 134.000381,
+                    // the agent's own search waiting to 134.060257).
+                    // PROVISIONAL: which member it starts from is not read.
+                    if let Some(&place) = state.ai_captain_places.get(&key) {
+                        state.captain_group_searches.insert(last_member, place);
+                    }
                 }
             } else if human
                 && n == 1

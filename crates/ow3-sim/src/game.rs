@@ -1318,13 +1318,13 @@ pub struct State {
     pub(super) members_at_waypoint: BTreeSet<u32>,
     /// Units whose last arrival came on a walking update (`movement::updates`).
     pub(super) walking_arrivals: BTreeSet<u32>,
-    /// An attack group's arrival pair, kept by its last member until its
-    /// walk turns after its search (`table::ai_captain_reorders`).
-    pub(super) assault_pairs: BTreeMap<u32, (Vec<u32>, bool)>,
-    /// A Human captain's arrival pair for its one re-ordered member: freed
-    /// at that member's updates after its search, once the given number
-    /// of them has passed (`table::ai_captain_reorders`).
+    /// A melee AI captain's arrival pair, its own agent's move, kept by the
+    /// member whose updates check it: whether the agent has searched, and
+    /// the checks left after that (`table::ai_captain_reorders`).
     pub(super) member_pairs: BTreeMap<u32, (Vec<u32>, bool, u32)>,
+    /// An attack group's high-level search to its captain's place, made at
+    /// the first check of its pair (`follow::captain_group_search`).
+    pub(super) captain_group_searches: BTreeMap<u32, [u32; 2]>,
     /// The heading of each melee AI captain's own agent (0 at the start).
     pub(super) captain_headings: BTreeMap<i32, u32>,
     /// Late captain records due in this tick, freed at its update.
@@ -1695,8 +1695,8 @@ impl State {
             ai_assault_full: BTreeMap::new(),
             members_at_waypoint: BTreeSet::new(),
             walking_arrivals: BTreeSet::new(),
-            assault_pairs: BTreeMap::new(),
             member_pairs: BTreeMap::new(),
+            captain_group_searches: BTreeMap::new(),
             captain_headings: BTreeMap::new(),
             late_due: Vec::new(),
             ai_reassigned_fresh: BTreeSet::new(),

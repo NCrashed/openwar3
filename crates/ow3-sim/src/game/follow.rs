@@ -175,6 +175,9 @@ pub struct Budget {
     /// keep a table of their own (limit 400, budget 900; SPEC-0021,
     /// "High-level budgets").
     high_wander: u32,
+    /// The same first high-level searches by the window, for the melee AI
+    /// captains' own agents (`captain_search_waits`).
+    window_high: [u32; 16],
 }
 
 impl Budget {
@@ -186,9 +189,43 @@ impl Budget {
         if number % 2 == 1 {
             self.window = number;
             self.used = [0; 16];
+            self.window_high = [0; 16];
         }
     }
 }
+
+/// Whether the melee AI captain of member `h` waits with its own agent's
+/// search: the first high-level searches of its player's paths in this
+/// window are over 800 (c-SEA-4: the Human attack captain at 152.002944
+/// and 152.032883 after a search of 5001, searched in the window of
+/// 152.062820).
+pub(super) fn captain_search_waits(state: &State, h: u32) -> bool {
+    state.budget.window_high[usize::from(move_kind(state, h) & 0xF)] > CAPTAIN_BUDGET
+}
+
+/// The high-level search of a melee AI attack group's re-order from member
+/// `h`'s place to its captain's place `to` (world), limit 5000, counted in
+/// its player's window table (c-SEA-4: from (8808.56, -9864.84) to the Human
+/// attack home at 134.000381, 5001).
+pub(super) fn captain_group_search(state: &mut State, h: u32, to: [u32; 2]) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(u) = state.unit(Some(h)) else {
+        return;
+    };
+    let from = to_cells(super::movement::relative([u.x, u.y], min));
+    let class = path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
+    let to = to_cells(super::movement::relative(to, min));
+    let kind = usize::from(move_kind(state, h) & 0xF);
+    let Some(grid) = state.grid.as_ref() else {
+        return;
+    };
+    let cost = path::high_level_cost(grid, from, to, class);
+    state.budget.window_high[kind] += cost;
+}
+
+/// The budget of the window's first high-level searches for a captain's
+/// own agent.
+const CAPTAIN_BUDGET: u32 = 800;
 
 pub(super) fn to_cells(p: [u32; 2]) -> [u32; 2] {
     p.map(|c| mul(c, CELL))
@@ -925,6 +962,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             state.budget.high_wander += cost;
         } else {
             state.budget.high[usize::from(move_kind(state, walker.handle) & 0xF)] += cost;
+            state.budget.window_high[usize::from(move_kind(state, walker.handle) & 0xF)] += cost;
         }
         found
     });

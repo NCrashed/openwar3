@@ -5253,7 +5253,17 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     // A computer player's new hero stands and turns to its
                     // captain until the re-order (`State::ai_heroes_held`).
                     // PROVISIONAL: why it does not search is not read.
-                    let mut steer = if held || state.ai_heroes_held.contains(&h) {
+                    // One sent to its captain already within its reach of the
+                    // captain's point makes no search: it stands and turns to
+                    // it (c-SEA-4: the Crypt Lord joining the Undead attack
+                    // group at 159.432495).
+                    // PROVISIONAL: when it counts as arrived is not read.
+                    let captain_near = !state.paths.contains_key(&h)
+                        && state
+                            .captain_walkers
+                            .get(&h)
+                            .is_some_and(|&r| distance <= real_of(mul(r, r)));
+                    let mut steer = if held || state.ai_heroes_held.contains(&h) || captain_near {
                         follow::Steer::Stand(goal)
                     } else if state.grid.is_some() {
                         follow::steer(state, &walker(goal), tick)

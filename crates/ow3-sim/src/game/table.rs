@@ -2942,6 +2942,19 @@ pub(super) fn captain_key(state: &super::State, h: u32) -> Option<i32> {
 /// PROVISIONAL: read on this one call; what the records are is not read.
 pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     let tick = state.table.now;
+    // Its old order's kept parts go after the captain's, the newest first,
+    // its arrival's first (c-SEA-4: ghoul 42460's 73738 .. 73730 and ghoul
+    // 33702's 74577 .. 74570 at 159.432587).
+    let old_order: Vec<u32> = entries(state, h)
+        .map(|e| {
+            let mut old: Vec<u32> = std::mem::take(&mut e.harvest_arrive)
+                .into_iter()
+                .rev()
+                .collect();
+            old.extend(std::mem::take(&mut e.order));
+            old
+        })
+        .unwrap_or_default();
     // PROVISIONAL: when the first goes is not read (after 134.0).
     state.table.take(tick, "AI assault: kept");
     let head = state.table.take_n(tick, 3, "AI assault: order");
@@ -2966,6 +2979,9 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     state.table.defer(head[1], "AI assault: order");
     for &e in &own[split..] {
         state.table.defer(e, "AI captain: given up");
+    }
+    for e in old_order {
+        state.table.defer(e, "AI assault: old order");
     }
     for e in [head[2], head[0]] {
         state.table.defer(e, "AI assault: order");
@@ -10154,4 +10170,43 @@ fn captain_point(state: &super::State, key: i32) -> Option<[u32; 2]> {
         .get(&key)
         .or_else(|| state.ai_captains.get(&key))
         .copied()
+}
+
+/// A worker carrying a load that its AI's `AddAssault` takes is first sent
+/// home with it (order 852660): a first record, a part, 12 tasks, its walk
+/// and a last record; the part, its old order's kept parts (the newest
+/// first) and tasks 12 .. 8 go at the end of the tick (c-SEA-4: ghoul
+/// 42894's 74755 .. 74772 at 159.432495, freeing 74756, 73053 .. 73046,
+/// 74768 .. 74764).
+/// PROVISIONAL: what the kept ones are and when they go is not read.
+pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let old_order = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
+    // Its old walk goes at its visit (c-SEA-4: 42894's 74585, 74584 at
+    // 159.442474).
+    let old_walk = entries(state, h)
+        .map(|e| std::mem::take(&mut e.walk))
+        .unwrap_or_default();
+    if let Some(e) = entries(state, h) {
+        let before = tick.saturating_sub(1);
+        e.stale
+            .extend(old_walk.into_iter().map(|entry| (before, entry)));
+    }
+    state.table.take(tick, "AI assault: return record");
+    let part = state.table.take(tick, "AI assault: return");
+    let tasks = state.table.take_n(tick, 12, "AI assault: return task");
+    walk_made_at_order(state, h);
+    state.table.take(tick, "AI assault: return record");
+    state.table.defer(part, "AI assault: return");
+    for e in old_order {
+        state.table.defer(e, "AI assault: old order");
+    }
+    for &e in tasks[7..].iter().rev() {
+        state.table.defer(e, "AI assault: return task");
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = tasks[..7].iter().rev().copied().collect();
+    }
 }

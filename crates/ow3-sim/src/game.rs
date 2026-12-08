@@ -4694,17 +4694,24 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
                 .is_some_and(|u| u.owner == player && u.alive && !u.hidden)
         })
         .collect();
-    let free: Vec<u32> = outside
-        .iter()
-        .copied()
-        .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.harvest.is_none()))
-        .collect();
+    // The newest first; one carrying a load is sent home with it and joins
+    // later (c-SEA-4: the Undead AddAssault(6, ugho) of 159.432495, two
+    // joining, four sent home with their lumber).
     let wanted = qty.saturating_sub(have);
-    let taken: Vec<u32> = free.iter().copied().take(wanted).collect();
+    let taken: Vec<u32> = outside.iter().copied().take(wanted).collect();
+    let mut joined = 0;
     for &h in &taken {
-        assault_joined(state, h, player, key);
+        if harvest::carried(state, h).is_some_and(|(_, n)| n > 0) {
+            harvest::order_back(state, h);
+            table::ai_assault_return(state, h);
+            // Its walk is the order's (`table::ai_assault_return`).
+            state.ai_path_priority.insert(h);
+        } else {
+            assault_joined(state, h, player, key);
+            joined += 1;
+        }
     }
-    have + taken.len() >= qty || outside.len() == taken.len()
+    have + joined >= qty || (joined == taken.len() && outside.len() == taken.len())
 }
 
 /// Unit `h` joins its player's attack group `key`.

@@ -1335,6 +1335,8 @@ pub struct State {
     pub(super) ai_attack_targets: BTreeMap<i32, Option<u32>>,
     /// And its target point, where its group goes.
     pub(super) ai_attack_points: BTreeMap<i32, [u32; 2]>,
+    /// The captains' own agents by captain key (SPEC-0027).
+    pub(super) captain_agents: BTreeMap<i32, follow::CaptainAgent>,
     /// Late captain records due in this tick, freed at its update.
     pub(super) late_due: Vec<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
@@ -1710,6 +1712,7 @@ impl State {
             ai_alliance_targets: BTreeMap::new(),
             ai_attack_targets: BTreeMap::new(),
             ai_attack_points: BTreeMap::new(),
+            captain_agents: BTreeMap::new(),
             late_due: Vec::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
@@ -7830,6 +7833,23 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
         return;
     };
     state.ai_attack_points.insert(key, point);
+    // Its own agent walks there with the group, at the slowest member's
+    // speed (SPEC-0027; c-SEA-4: 270 with the footmen and the Blood Mage).
+    // PROVISIONAL: the speed rule is not read.
+    let speed = state
+        .table
+        .captain_members
+        .get(&key)
+        .into_iter()
+        .flatten()
+        .filter_map(|&h| state.unit(Some(h)))
+        .filter_map(|u| state.data.units.get(&u.type_id))
+        .map(|t| t.speed)
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+        .unwrap_or(0);
+    if let Some(&home) = state.ai_captains.get(&key) {
+        follow::agent_order(state, key, player, home, point, speed);
+    }
     let now = state.timers.time();
     let members: Vec<u32> = state
         .table

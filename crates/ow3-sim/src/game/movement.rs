@@ -5560,6 +5560,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     refresh_call_cells(state);
     still.extend(std::mem::take(&mut state.moving));
     state.moving = still;
+    // The captains' own agents update after the units (SPEC-0027).
+    if state.update_now {
+        follow::agents_update(state);
+    }
     // The walks given up at the updates are freed before (c-SCA-1: the
     // archer's face walk at 40.525944, before the turtle's give-up, hub #14).
     if !given_up.is_empty() {

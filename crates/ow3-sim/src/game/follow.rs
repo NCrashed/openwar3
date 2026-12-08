@@ -576,6 +576,32 @@ fn others(state: &State, h: u32) -> Others {
         }
         see(state, &mut others, o, u, min);
     }
+    // The melee AI captains' own agents, one cell each, moving while they
+    // walk (SPEC-0027, "The captain's own agent").
+    if !to_tree {
+        for agent in state.captain_agents.values() {
+            if agent.handle == h {
+                continue;
+            }
+            for cell in path::occupied_cells(to_cells(agent.origin), 0) {
+                // Standing, it closes its cell for searches too.
+                // PROVISIONAL: not read.
+                if agent.velocity == [0, 0] {
+                    others.standing.insert(cell);
+                }
+                others.by_cell.entry(cell).or_default().push(agent.handle);
+            }
+            others.units.insert(
+                agent.handle,
+                Other {
+                    moving: agent.velocity != [0, 0],
+                    squared_speed: squared_speed(agent.velocity),
+                    kind: (agent.owner & 0xF) as u8,
+                    group: None,
+                },
+            );
+        }
+    }
     others
 }
 
@@ -1092,6 +1118,13 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     follow.build_walk = build_walk;
     let decided = decide(&mut follow, grid, &others, &mut shared, walker, tick, limit);
     let events = shared.events;
+    for e in &events {
+        if e.kind == PathEventKind::MadeWait
+            && let Some(agent) = state.captain_agents.values_mut().find(|a| a.handle == e.a)
+        {
+            agent.wait = MADE_TO_WAIT;
+        }
+    }
     // An arrived unit searches a new path at its next update.
     // A worker at its gold mine gives its walk up as it goes in or starts
     // to wait (`harvest::start_waiting`; c-RXI-1: walks freed at 877).
@@ -1717,6 +1750,15 @@ fn decide(
                         .events
                         .push(event(PathEventKind::MadeWait, b, walker.handle));
                 }
+                // So is a captain's own agent, whatever its speed (SPEC-0027;
+                // c-SEA-4: footman 41519 at 158.120224, both at 270), its wait
+                // set after the decision.
+                // PROVISIONAL: read on this one.
+                None if b >= AGENT_BASE => {
+                    shared
+                        .events
+                        .push(event(PathEventKind::MadeWait, b, walker.handle));
+                }
                 _ => {
                     follow.wait = WAIT - 1;
                     follow.made = false;
@@ -2001,4 +2043,184 @@ fn mine_entry_met(
             && (cx - 4..cx + 4).contains(&x)
             && (cy - 4..cy + 4).contains(&y)
     })
+}
+
+/// The handles of the captains' own agents start here; they are no units.
+pub(super) const AGENT_BASE: u32 = 0xFFF0_0000;
+
+/// A melee AI captain's own agent: a mover with no unit at the captain's
+/// point (SPEC-0027, "The captain's own agent").
+#[derive(Clone, Debug, Default)]
+pub struct CaptainAgent {
+    pub(super) handle: u32,
+    pub(super) owner: i32,
+    /// Its place (relative world) at its last update and that update's
+    /// movement clock.
+    pub(super) origin: [u32; 2],
+    since: u32,
+    pub(super) velocity: [u32; 2],
+    heading: u32,
+    speed: u32,
+    /// The point of its order (relative world), and whether the group's
+    /// search and its own are still to come.
+    goal: Option<[u32; 2]>,
+    group_search: bool,
+    searched: bool,
+    /// Its local path in cells and the point aimed at.
+    local: Vec<[u32; 2]>,
+    target: usize,
+    /// Turned to its aim: it takes its velocity at its next update.
+    ready: bool,
+    /// Updates it still stands, made to wait by a unit it blocked.
+    pub(super) wait: u32,
+}
+
+/// The turn of a captain's agent per update.
+const AGENT_TURN: f32 = 0.4;
+
+/// Captain `key` of player `owner` sends its agent from `from` to `goal`
+/// (absolute world), walking at `speed`: the group's search and its own
+/// come at its next update.
+pub(super) fn agent_order(
+    state: &mut State,
+    key: i32,
+    owner: i32,
+    from: [u32; 2],
+    goal: [u32; 2],
+    speed: u32,
+) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let heading = state.captain_headings.get(&key).copied().unwrap_or(0);
+    let clock = state.move_clock;
+    let agent = state
+        .captain_agents
+        .entry(key)
+        .or_insert_with(|| CaptainAgent {
+            handle: AGENT_BASE + key as u32,
+            owner,
+            origin: super::movement::relative(from, min),
+            since: clock,
+            heading,
+            ..CaptainAgent::default()
+        });
+    agent.goal = Some(super::movement::relative(goal, min));
+    agent.speed = speed;
+    agent.group_search = true;
+    agent.searched = false;
+    agent.local.clear();
+    agent.ready = false;
+}
+
+/// The captains' agents' updates, after the units' in an update tick
+/// (SPEC-0027, "The captain's own agent").
+pub(super) fn agents_update(state: &mut State) {
+    let keys: Vec<i32> = state.captain_agents.keys().copied().collect();
+    for key in keys {
+        let clock = state.move_clock;
+        let Some(mut agent) = state.captain_agents.get(&key).cloned() else {
+            continue;
+        };
+        // Its place by its velocity since its last update.
+        let dt = sub(clock, agent.since);
+        agent.origin = [
+            add(agent.origin[0], mul(agent.velocity[0], dt)),
+            add(agent.origin[1], mul(agent.velocity[1], dt)),
+        ];
+        agent.since = clock;
+        if let Some(goal) = agent.goal {
+            agent_step(state, key, &mut agent, goal);
+        }
+        state.captain_headings.insert(key, agent.heading);
+        state.captain_agents.insert(key, agent);
+    }
+}
+
+fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32; 2]) {
+    let at = to_cells(agent.origin);
+    let kind = usize::from((agent.owner & 0xF) as u8);
+    if !agent.searched {
+        // The group's search first, in its player's window table.
+        if std::mem::take(&mut agent.group_search)
+            && let Some(grid) = state.grid.as_ref()
+        {
+            let cost = path::high_level_cost(grid, at, to_cells(goal), 0);
+            state.budget.window_high[kind] += cost;
+        }
+        if state.budget.window_high[kind] > CAPTAIN_BUDGET {
+            return;
+        }
+        let others = others(state, agent.handle);
+        let Some(grid) = state.grid.as_ref() else {
+            return;
+        };
+        let goal_cells = to_cells(goal);
+        let waypoints = path::high_level(grid, at, goal_cells, 0)
+            .map(|f| f.points)
+            .unwrap_or_default();
+        let (_, segment) = next_segment(&waypoints, 0);
+        let segment = segment.unwrap_or(goal_cells);
+        let searched = WithUnits {
+            grid,
+            occupied: &others.standing,
+        };
+        let found = path::local(&searched, at, segment, 0, LOCAL_LIMIT);
+        state.budget.used[kind] += if found.iterations >= LOCAL_LIMIT {
+            LOCAL_LIMIT + 1
+        } else {
+            found.iterations
+        };
+        agent.target = if found.clear {
+            found.points.len().saturating_sub(1)
+        } else {
+            1.min(found.points.len().saturating_sub(1))
+        };
+        agent.local = found.points;
+        agent.searched = true;
+    }
+    let Some(&aim) = agent.local.get(agent.target) else {
+        return;
+    };
+    let aim = if close(at, aim) {
+        let others = others(state, agent.handle);
+        let Some(grid) = state.grid.as_ref() else {
+            return;
+        };
+        let searched = WithUnits {
+            grid,
+            occupied: &others.standing,
+        };
+        agent.target =
+            farthest_seen(&searched, at, &agent.local, agent.target, 0).min(agent.local.len() - 1);
+        agent.local[agent.target]
+    } else {
+        aim
+    };
+    let aim = to_world(aim);
+    let dir = super::movement::angle(sub(aim[0], agent.origin[0]), sub(aim[1], agent.origin[1]));
+    let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
+    let turned = d.abs() <= AGENT_TURN;
+    agent.heading = if turned {
+        dir
+    } else if d > 0.0 {
+        add(agent.heading, AGENT_TURN.to_bits())
+    } else {
+        sub(agent.heading, AGENT_TURN.to_bits())
+    };
+    if agent.wait > 0 {
+        agent.wait -= 1;
+        agent.velocity = [0, 0];
+        agent.ready = false;
+        return;
+    }
+    if turned && agent.ready {
+        use ow3_math::natives::{cos, sin};
+        agent.velocity = [
+            mul(agent.speed, cos(agent.heading)),
+            mul(agent.speed, sin(agent.heading)),
+        ];
+    } else {
+        agent.velocity = [0, 0];
+    }
+    agent.ready = turned;
+    let _ = key;
 }

@@ -2942,11 +2942,15 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     let own = entries(state, h)
         .map(|e| std::mem::take(&mut e.captain_cleanup))
         .unwrap_or_default();
-    if let Some(&first) = own.first() {
-        state.table.defer(first, "AI captain: given up");
+    // Those up to its order go first, also the computer tail before it
+    // (c-SEA-4: footman 43219 at 151.763442, 72028 and its order 72453,
+    // then 72638).
+    let split = own.len().saturating_sub(6);
+    for &e in &own[..split] {
+        state.table.defer(e, "AI captain: given up");
     }
     state.table.defer(head[1], "AI assault: order");
-    for &e in own.iter().skip(1) {
+    for &e in &own[split..] {
         state.table.defer(e, "AI captain: given up");
     }
     for e in [head[2], head[0]] {
@@ -2984,9 +2988,14 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
             e.stale_update = Some(next);
         }
         let owner = state.unit(Some(h)).map(|u| u.owner);
+        // A member ordered alone keeps its own (c-SEA-4: footman 43219's
+        // 72436 at 151.823349).
+        let alone = entries(state, h).and_then(|e| e.captain_late.take());
         if let Some(o) = owner
             && let Some((_, kept)) = state.table.captain_group_late.remove(&o)
         {
+            state.table.late_frees.push((next + 6, kept));
+        } else if let Some(kept) = alone {
             state.table.late_frees.push((next + 6, kept));
         }
     }

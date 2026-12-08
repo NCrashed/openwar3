@@ -4304,7 +4304,24 @@ fn ai_unit_count(state: &State, player: i32, type_id: i32, done: bool) -> i32 {
             .and_then(|records| records.iter().find(|(id, _)| *id == type_id))
             .map_or(0, |(_, record)| record[2] as usize)
     };
-    (present + queued + pending) as i32
+    // So does one ordered whose builder is still on its way (c-SEA-4: the
+    // Human AI's fourth farm, ordered at 143.766663, counted at 151.766647
+    // before its start of 152.541824).
+    let ordered = if done {
+        0
+    } else {
+        state
+            .units
+            .iter()
+            .filter_map(|&h| state.unit(Some(h)))
+            .filter(|u| u.owner == player && u.alive)
+            .filter(|u| {
+                u.movement
+                    .is_some_and(|m| m.order == movement::Order::Build { type_id })
+            })
+            .count()
+    };
+    (present + queued + pending + ordered) as i32
 }
 
 /// The two town markers a computer player's melee AI places as it starts
@@ -6903,8 +6920,19 @@ fn register_natives(
                 }
                 player
             };
+            // Its `MeleeDifficulty` is the slot's (c-SEA-4: normal, 2).
+            let difficulty = player
+                .and_then(|p| {
+                    state
+                        .borrow()
+                        .setup
+                        .slots
+                        .get(p as usize)
+                        .map(|s| s.difficulty)
+                })
+                .unwrap_or(2);
             if let (Some(ai), Some(player), Some(script)) = (ai.as_ref(), player, string(&args[1]))
-                && let Err(error) = ai.borrow_mut().start(state, player, 1, script)
+                && let Err(error) = ai.borrow_mut().start(state, player, difficulty, script)
             {
                 return Err(vm.fail(error.0));
             }

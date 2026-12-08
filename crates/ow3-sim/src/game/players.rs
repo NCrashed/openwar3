@@ -75,6 +75,9 @@ pub struct Slot {
     /// Bit pattern of a real.
     pub handicap: u32,
     pub name: String,
+    /// A computer's difficulty as `MeleeDifficulty` gives it: 1 easy
+    /// (`MELEE_NEWBIE`), 2 normal, 3 insane.
+    pub difficulty: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -130,6 +133,8 @@ pub struct LobbySlot {
     pub color: i32,
     pub handicap: f32,
     pub name: String,
+    /// A computer's difficulty, `MeleeDifficulty`'s value.
+    pub difficulty: i32,
 }
 
 fn default_name(id: i32) -> String {
@@ -165,6 +170,7 @@ impl Setup {
                     color: id,
                     handicap: 1.0f32.to_bits(),
                     name: default_name(id),
+                    difficulty: 2,
                 }
             })
             .collect();
@@ -311,6 +317,7 @@ impl Setup {
                     slot.color = l.color;
                     slot.handicap = l.handicap.to_bits();
                     slot.name = l.name.clone();
+                    slot.difficulty = l.difficulty;
                 }
                 None => {
                     slot.present = false;

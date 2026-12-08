@@ -156,6 +156,9 @@ impl<'a> Playback<'a> {
                     team: i32::from(s.team),
                     color: i32::from(s.color),
                     handicap: f32::from(s.handicap),
+                    // The lobby's 0 easy, 1 normal, 2 insane (c-SEA-4: 1, the Human
+                    // AI's attack loop with no sleep of 60 after each attack).
+                    difficulty: i32::from(s.ai) + 1,
                     name: if s.computer {
                         String::new()
                     } else {

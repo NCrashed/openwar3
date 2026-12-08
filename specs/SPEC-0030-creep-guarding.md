@@ -313,6 +313,64 @@ other one or both, those at 810 to 831.5 woke up, those at 840 and 920
 to 945 did not (tests RVI, RVJ). They woke up in the tick of the damage event
 of the footman's first hit.
 
+### The melee AI's creep targets
+
+The AI natives `GetCreepCamp`, `SetAllianceTarget` and `AttackMoveKill`
+work on the creep groups above. Read in `c-SEA-4` (Human AI, 154.762207
+and 157.765961; vector `c-SEA-4.creep-camps-154.76.tsv`).
+
+**`GetCreepCamp(min, max, allowAir)`** goes through all creep groups in
+the order they were made and returns the first member of the chosen
+group, or none.
+
+1. A group with no members is skipped.
+2. A second test, not read, can skip a group. It skipped none here.
+3. Its distance is the length of a path search from the AI's town point to
+   the group's first member. The first search may use 5000 iterations.
+   After each search the limit for the next ones drops to the
+   distance just found + 36. A search that does not reach the group
+   gives no distance, and the group is skipped.
+   The unit of the distance is not read (114 for a group about 3600
+   world units away).
+4. A group farther than the **distance cap** (at first 999999) is
+   skipped.
+5. Its **level** is the sum of the `level` of its members (`UnitBalance`).
+   Under a condition no member met here, a member counts twice.
+6. A group with level above `max`, or (when `allowAir` is false) with a
+   member that flies (most likely; the test was not decoded), is **too strong**. It is not chosen, and the cap
+   becomes min(cap, its distance + 200). A best choice found so far that
+   is farther than the new cap is dropped.
+7. Otherwise, a group with level below `min` is kept as the nearest weak
+   group, and one with `min <= level <= max` as the nearest group. A tie
+   keeps the earlier group.
+8. The result is the nearest group's first member, else the nearest
+   weak group's first member.
+
+In the call of 154.762207 (0, 8, false), 56 groups:
+- group 0 (`nrvi` and three `ngh1`, level 17, distance 114) is too
+  strong, and the cap becomes 314;
+- group 31 (three `nitt`, level 9, distance 77) is too
+  strong, and the cap becomes 277;
+- group 40 (mud golem `nmrm`, two `nmrr`, one `nmrl`: level 8,
+  distance 192, no air) is chosen;
+- all other groups gave no distance within the search limit.
+The result is unit 36720 (`nmrm`) at (2398, -8431).
+
+**`SetAllianceTarget(unit)`** stores the unit as the alliance target of
+this AI and of the AI of every player allied with it. No other effect
+was seen.
+
+**`AttackMoveKill(unit)`** gives the attack captain the unit as its
+target. If the captain already has that target, nothing happens; the
+second call at 157.765961 changed nothing. Otherwise:
+- the captain's target point becomes the unit's place (2398, -8431);
+- its mode is set to attack;
+- the group order of SPEC-0027 is given with the target.
+Every member gets order 851988 (AImove) to the target point, without a
+target unit. The native returns nothing: its JASS type is `nothing`,
+and the value left in the result register is not a boolean. The AI
+script then waits with its own `Sleep`.
+
 ## Edge cases
 
 - The knight that hit a kobold was not hit back while it fled at 350

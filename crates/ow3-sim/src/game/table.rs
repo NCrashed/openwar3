@@ -2127,6 +2127,19 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
             }
             None => own_abilities(state, type_id).saturating_sub(1) + usize::from(shadowmeld),
         }
+    } else if state.table.training_made
+        && crate::data::is_hero(type_id)
+        && state
+            .data
+            .units
+            .get(&type_id)
+            .is_some_and(|t| t.race == "undead")
+    {
+        // So has a trained Undead hero (c-SEA-4: the Crypt Lord at
+        // 154.428558, 25 with its blight regeneration's ability, modifier
+        // and threshold listener).
+        // PROVISIONAL: read on this one.
+        1
     } else {
         0
     };
@@ -2858,6 +2871,7 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
     let order = state.table.take(tick, "AI captain: order");
     let task = state.table.take(tick, "AI captain: task");
     let parts = state.table.take_n(tick, 13, "AI captain: move");
+    let kept_parts = parts.len() - 6;
     // It is ordered again when its captain's range check finds it newly in
     // range at a whole second (`ai_captain_checks`).
     state.table.ai_captain_moves.push((u32::MAX, h));
@@ -2884,14 +2898,14 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
     state.table.take(tick, "AI captain: kept");
     state.table.defer(task, "AI captain: task");
     state.table.defer(order, "AI captain: order");
-    for &e in parts[7..].iter().rev() {
+    for &e in parts[kept_parts..].iter().rev() {
         state.table.defer(e, "AI captain: move");
     }
     if let Some(e) = autocast {
         state.table.defer(e, "AI captain: autocast order");
     }
     if let Some(e) = entries(state, h) {
-        e.order = parts[..7].iter().rev().copied().collect();
+        e.order = parts[..kept_parts].iter().rev().copied().collect();
     }
 }
 

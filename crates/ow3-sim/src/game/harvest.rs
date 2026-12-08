@@ -554,12 +554,15 @@ pub(super) fn standing_at_work(state: &State, h: u32) -> bool {
 
 /// The workers working at a tree (between their hits), and to the end of
 /// the backswing of their last (c-SEA-4: peasant 43689 full at 117.189,
-/// in peasant 43733's search of 117.203796).
+/// in peasant 43733's search of 117.203796), also of a swing on a tree
+/// felled under them (c-SEA-4: the peasant at (8370.12, -10302.44) in
+/// peasant 41372's search of 149.363434).
 pub(super) fn at_work_on_trees(state: &State) -> impl Iterator<Item = u32> + '_ {
     state.units.iter().copied().filter(move |&h| {
         get(state, h).is_some_and(|g| {
-            (g.next_hit.is_some() || g.back_at.is_some())
-                && g.target.is_some_and(|t| is_tree(state, t))
+            ((g.next_hit.is_some() || g.back_at.is_some())
+                && g.target.is_some_and(|t| is_tree(state, t)))
+                || (g.swing_end.is_some() && g.at_tree)
         })
     })
 }

@@ -3170,7 +3170,14 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             // (`movement::updates`; c-SEA-4: the Human attack captain at (8330.23,
             // -9491.97), freed at 152.092758 after its search waited two
             // updates for the budget).
-            if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
+            // On its way to an attack target the agent walks there: its pair stays
+            // (c-SEA-4: the Human attack on mud golem 36720, 74290 and 74291
+            // kept from 157.765961).
+            // PROVISIONAL: when it goes is not read.
+            let attacking = state.ai_attack_points.contains_key(&key);
+            if key >= ATTACK_CAPTAIN && attacking {
+                // (Its pair is kept.)
+            } else if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
                 if let Some(&last_member) = ordered.last() {
                     let pair = arrival.iter().skip(1).rev().copied().collect();
                     state.member_pairs.insert(last_member, (pair, false, 1));
@@ -3225,10 +3232,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 e.stale
                     .extend(arrival.iter().skip(1).rev().map(|&entry| (tick + 5, entry)));
             }
-            let captain = state
-                .ai_captains
-                .get(&captain_key(state, h).unwrap_or(-1))
-                .copied();
+            let captain = captain_point(state, captain_key(state, h).unwrap_or(-1));
             // One in the list of moving units before, walking or standing,
             // keeps its place there (c-SEA-4: footman 42667 at 129.0, updated
             // after the other two; the Keeper standing at 142.0, after archers
@@ -3273,8 +3277,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
         let captain = ordered
             .first()
             .and_then(|&h| captain_key(state, h))
-            .and_then(|k| state.ai_captains.get(&k))
-            .copied();
+            .and_then(|k| captain_point(state, k));
         if n > 1
             && let Some(captain) = captain
         {
@@ -10141,4 +10144,14 @@ fn graveyard_corpses(state: &super::State, type_id: i32) -> usize {
         .filter(|t| t.abilities.contains(&graveyard))
         .and_then(|_| state.data.abilities.get(&graveyard))
         .map_or(0, |g| f32::from_bits(g.data[0]) as usize)
+}
+
+/// Where captain `key` sends its group: an attack captain's target point
+/// once it has one (`AttackMoveKill`), else its home.
+fn captain_point(state: &super::State, key: i32) -> Option<[u32; 2]> {
+    state
+        .ai_attack_points
+        .get(&key)
+        .or_else(|| state.ai_captains.get(&key))
+        .copied()
 }

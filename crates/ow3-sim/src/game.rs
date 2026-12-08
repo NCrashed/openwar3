@@ -1329,6 +1329,12 @@ pub struct State {
     pub(super) captain_headings: BTreeMap<i32, u32>,
     /// The levels of the researches each player finished, by (player, id).
     pub(super) upgrade_levels: BTreeMap<(i32, i32), i32>,
+    /// The alliance target of each player's AI (`SetAllianceTarget`).
+    pub(super) ai_alliance_targets: BTreeMap<i32, Option<u32>>,
+    /// The target unit of each attack captain (`AttackMoveKill`).
+    pub(super) ai_attack_targets: BTreeMap<i32, Option<u32>>,
+    /// And its target point, where its group goes.
+    pub(super) ai_attack_points: BTreeMap<i32, [u32; 2]>,
     /// Late captain records due in this tick, freed at its update.
     pub(super) late_due: Vec<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
@@ -1701,6 +1707,9 @@ impl State {
             captain_group_searches: BTreeMap::new(),
             captain_headings: BTreeMap::new(),
             upgrade_levels: BTreeMap::new(),
+            ai_alliance_targets: BTreeMap::new(),
+            ai_attack_targets: BTreeMap::new(),
+            ai_attack_points: BTreeMap::new(),
             late_due: Vec::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
@@ -4784,6 +4793,58 @@ fn register_ai_natives(
         "native MeleeDifficulty takes nothing returns integer",
         Rc::new(move |_, _| Ok(Some(Value::Integer(difficulty)))),
     );
+    // The attack group's target (SPEC-0030, "The melee AI's creep targets").
+    let alliance = state.clone();
+    add(
+        "native SetAllianceTarget takes unit id returns nothing",
+        Rc::new(move |_, args| {
+            let target = handle(&args[0]);
+            alliance
+                .borrow_mut()
+                .ai_alliance_targets
+                .insert(player, target);
+            Ok(None)
+        }),
+    );
+    let alliance = state.clone();
+    add(
+        "native GetAllianceTarget takes nothing returns unit",
+        Rc::new(move |_, _| {
+            let target = alliance
+                .borrow()
+                .ai_alliance_targets
+                .get(&player)
+                .copied()
+                .flatten();
+            Ok(Some(Value::Handle(target)))
+        }),
+    );
+    let attack = state.clone();
+    add(
+        "native AttackMoveKill takes unit target returns nothing",
+        Rc::new(move |_, args| {
+            let target = handle(&args[0]);
+            let mut s = attack.borrow_mut();
+            ai_attack_move_kill(&mut s, player, target);
+            Ok(None)
+        }),
+    );
+    // The creep group the AI's attack goes for (SPEC-0030, "The melee AI's
+    // creep targets").
+    let camps = state.clone();
+    add(
+        "native GetCreepCamp takes integer min, integer max, boolean flyers returns unit",
+        Rc::new(move |_, args| {
+            let (min, max, air) = (
+                integer(&args[0]),
+                integer(&args[1]),
+                matches!(args[2], Value::Boolean(true)),
+            );
+            let mut s = camps.borrow_mut();
+            let camp = ai_creep_camp(&mut s, player, min, max, air);
+            Ok(Some(Value::Handle(camp)))
+        }),
+    );
     // Researches (`common.ai`'s StartUpgrade; c-SEA-4: the Undead
     // Cannibalize, Ruac, at the Crypt at 155.430817).
     // A level counts one in progress too (c-SEA-4: GetUpgradeLevel(Ruac) 1
@@ -7671,4 +7732,114 @@ fn start_ai_research(state: &mut State, player: i32, id: i32) -> bool {
         },
     );
     true
+}
+
+/// `GetCreepCamp(min, max, flyers)` of player `player`'s AI (SPEC-0030,
+/// "The melee AI's creep targets"): through the creep groups in their
+/// order, the nearest one by a high-level path from the attack home whose
+/// level is within
+/// `min` .. `max`, else the nearest below `min`; one too strong caps the
+/// distance of those taken at its own + 200. Its first living member.
+/// PROVISIONAL: the search is made for a size class 1; the air test is
+/// taken as a flying member, and the second skip test is not made.
+fn ai_creep_camp(state: &mut State, player: i32, min: i32, max: i32, air: bool) -> Option<u32> {
+    let at = state
+        .ai_captains
+        .get(&(player + table::ATTACK_CAPTAIN))
+        .copied()?;
+    let world = [state.world_bounds[0], state.world_bounds[1]];
+    let cells = |p: [u32; 2]| {
+        movement::relative(p, world).map(|c| ow3_math::mul(c, (1.0f32 / 32.0).to_bits()))
+    };
+    let from = cells(at);
+    let groups = state.creep_groups.clone();
+    let Some(grid) = state.grid.as_ref() else {
+        return None;
+    };
+    let (mut limit, mut cap) = (5000u32, 999_999u32);
+    let (mut best, mut weak): (Option<(u32, u32)>, Option<(u32, u32)>) = (None, None);
+    for group in groups {
+        let living: Vec<u32> = group
+            .iter()
+            .copied()
+            .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.alive))
+            .collect();
+        let Some(&first) = living.first() else {
+            continue;
+        };
+        let Some(goal) = state.unit(Some(first)).map(|u| cells([u.x, u.y])) else {
+            continue;
+        };
+        let found = crate::path::high_level_path_cost(grid, from, goal, 1, limit);
+        let Some((iterations, distance)) = found else {
+            continue;
+        };
+        limit = limit.min(iterations + 100);
+        if distance > cap {
+            continue;
+        }
+        let level: i32 = living
+            .iter()
+            .filter_map(|&h| state.unit(Some(h)))
+            .filter_map(|u| state.data.units.get(&u.type_id))
+            .map(|t| t.level)
+            .sum();
+        let flying = living.iter().any(|&h| {
+            state
+                .unit(Some(h))
+                .and_then(|u| state.data.units.get(&u.type_id))
+                .is_some_and(|t| t.flying)
+        });
+        if std::env::var("OW3_CAMP").is_ok() {
+            eprintln!(
+                "CAMP first {first} n {} level {level} distance {distance} limit {limit} cap {cap}",
+                living.len()
+            );
+        }
+        if level > max || (!air && flying) {
+            cap = cap.min(distance + 200);
+            if best.is_some_and(|(_, d)| d > cap) {
+                best = None;
+            }
+            if weak.is_some_and(|(_, d)| d > cap) {
+                weak = None;
+            }
+            continue;
+        }
+        let slot = if level < min { &mut weak } else { &mut best };
+        if slot.is_none_or(|(_, d)| distance < d) {
+            *slot = Some((first, distance));
+        }
+    }
+    best.or(weak).map(|(h, _)| h)
+}
+
+/// `AttackMoveKill(target)` of player `player`'s AI (SPEC-0030, "The
+/// melee AI's creep targets"): the attack captain takes the unit as its
+/// target and its place as its point, and its group is ordered there at
+/// once; the same target again changes nothing (c-SEA-4: the Human attack
+/// on mud golem 36720 at 157.765961).
+/// PROVISIONAL: the members' records are those of the captain's group order.
+fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
+    let key = player + table::ATTACK_CAPTAIN;
+    if state.ai_attack_targets.get(&key) == Some(&target) {
+        return;
+    }
+    state.ai_attack_targets.insert(key, target);
+    let Some(point) = target.and_then(|t| state.unit(Some(t))).map(|u| [u.x, u.y]) else {
+        return;
+    };
+    state.ai_attack_points.insert(key, point);
+    let now = state.timers.time();
+    let members: Vec<u32> = state
+        .table
+        .captain_members
+        .get(&key)
+        .cloned()
+        .unwrap_or_default();
+    for h in members {
+        state.table.ai_captain_moves.retain(|&(_, m)| m != h);
+        state.table.ai_captain_moves.push((now, h));
+    }
+    table::ai_captain_reorders(state, now);
 }

@@ -9722,6 +9722,7 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
         let changed =
             state.table.captain_range.insert(owner, range.to_bits()) != Some(range.to_bits());
         let mut all = true;
+        let mut newly = false;
         for &h in &members {
             let inside = state.unit(Some(h)).is_some_and(|u| {
                 let (dx, dy) = (
@@ -9732,7 +9733,7 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             });
             let was = state.table.captain_in_range.contains(&h);
             if inside && (!was || changed) {
-                state.table.captain_counted.insert(h);
+                newly |= state.table.captain_counted.insert(h);
             }
             if inside {
                 state.table.captain_in_range.insert(h);
@@ -9741,10 +9742,13 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             }
             all &= state.table.captain_counted.contains(&h);
         }
-        if all {
+        // The count stays after the group order: a later check orders the
+        // group again only when it counts a member newly (c-SEA-4: the
+        // Undead group at 155.0 for the Crypt Lord, the ghoul counted since
+        // 154.0; none at 156.0).
+        if all && newly {
             let at = second.to_bits();
             for &h in &members {
-                state.table.captain_counted.remove(&h);
                 state.table.ai_captain_moves.retain(|&(_, m)| m != h);
                 state.table.ai_captain_moves.push((at, h));
             }

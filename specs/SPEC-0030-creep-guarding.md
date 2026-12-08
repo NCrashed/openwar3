@@ -325,13 +325,27 @@ group, or none.
 
 1. A group with no members is skipped.
 2. A second test, not read, can skip a group. It skipped none here.
-3. Its distance is the length of a path search from the AI's town point to
-   the group's first member. The first search may use 5000 iterations.
-   After each search the limit for the next ones drops to the
-   distance just found + 36. A search that does not reach the group
-   gives no distance, and the group is skipped.
-   The unit of the distance is not read (114 for a group about 3600
-   world units away).
+3. Its distance comes from a high-level (region) search of SPEC-0020.
+   - It runs from the AI's attack home, the attack captain's home
+     (hall - 300 x unit(mine - hall); here (8330.23,
+     -9491.96)), to the group's first member.
+   - It uses the same arguments as the captain's group search of
+     SPEC-0027. No unit's cells are freed for it.
+   - Its iteration limit is 5000 for the first group. After every
+     search the limit becomes min(limit, iterations used + 100). A search
+     that runs out uses limit + 1 iterations, so it leaves the limit
+     unchanged.
+   - A search that does not reach the group gives no distance, and the
+     group is skipped.
+   - If start and goal lie in the same region, the distance is
+     isqrt((2 |dx|)^2 + (2 |dy|)^2), with dx and dy the differences of
+     the two points in region units (world / 64, truncated).
+   - Otherwise the distance is the sum, over the region path from the
+     goal back to the start, of isqrt((2 |dx|)^2 + (2 |dy|)^2) between
+     consecutive region points. isqrt is the integer square root,
+     rounded down. A step from a region marked by the search counts 2
+     instead; no such step occurred here.
+   - So the distance is a path length in cells of 32 world units.
 4. A group farther than the **distance cap** (at first 999999) is
    skipped.
 5. Its **level** is the sum of the `level` of its members (`UnitBalance`).
@@ -353,7 +367,7 @@ In the call of 154.762207 (0, 8, false), 56 groups:
   strong, and the cap becomes 277;
 - group 40 (mud golem `nmrm`, two `nmrr`, one `nmrl`: level 8,
   distance 192, no air) is chosen;
-- all other groups gave no distance within the search limit.
+- all other groups gave no distance within the search limit (5000 for group 0, which used 50 iterations; then 150; 113 after group 31 used 13; group 40 used 70). The region paths of groups 0, 31 and 40 give 114, 77 and 192 by the sum above.
 The result is unit 36720 (`nmrm`) at (2398, -8431).
 
 **`SetAllianceTarget(unit)`** stores the unit as the alliance target of

@@ -260,6 +260,60 @@ The two cases:
   B's range also changed at 119.0 (825 -> 850), so B was then handed
   the peasant 10566 (also new) and its 16 kept units.
 
+#### The captain's own agent
+
+A captain has a movement agent of its own: a mover with no unit, at the
+captain's point. It is the only member of the "arrival three"'s walk
+pair above. Read in `c-SEA-4` (Human defense and attack captains;
+vectors
+`c-SEA-4.captain-pair-turn-107-151.tsv`,
+`c-SEA-4.attack-pair-134.00-134.09.tsv`,
+`c-SEA-4.attack-walk-158.06-158.12.tsv`, `c-SEA-4.captain-agent-157.79-158.45.tsv`).
+
+- **Each group order moves it.** Its target is the order's point. For a
+  defense or attack order that is the captain's home, often its own
+  place. For `AttackMoveKill` (SPEC-0030) it is the target unit's place.
+- **Group search first.** In the order's tick, the walk pair's update
+  makes a high-level search with limit 5000 from the captain's point to
+  the target (`c-SEA-4` 134.000381: cost 5001, the limit hit). That
+  search counts in the player's 5000/800 table.
+- **Then its own walk, like a unit's** (SPEC-0020, SPEC-0021): a
+  high-level search with limit 400 and a local search, both size class
+  0, run when the player's tables allow. At 134.0 and 152.0 the 5000/800
+  table was over 800, so they ran at the next window reset.
+  - 157.790909, in the tick after `AttackMoveKill` of 157.765961: from
+    (8330.23, -9491.96), the high-level search to the target (2398,
+    -8431) gives the segment goal (7664, -9168). The local path to it
+    has 22 points, first aim index 20.
+- **Turn, then go.** It turns in place by 0.4 rad per update toward its
+  aim, without stepping (0 -> 0.4 -> ... -> 2.8 -> 2.9915 at 157.790909
+  .. 158.000473). In the next update it takes its velocity without a
+  step (158.030411), then it steps every update from 158.060349.
+  - Speed 270 here. All members walk at 270 except the Blood Mage
+    (320), so most likely it takes the group's slowest speed; this is
+    not read.
+  - Its aim choice is the unit one: 158.090286, index 20 -> 16, line
+    tests of size class 0.
+  - When it has nothing to do (the target is its own place, no turn
+    needed), it leaves the walk pair at once, and the pair is freed at
+    the next check (152.092758).
+- **Update order.** It updates every update tick, after all of its
+  group's members.
+- **In the cells.** It has one entry, in the cell of its place
+  (floor(world / 32)), updated at its own update. The entry carries the
+  moving flag while it walks.
+  - Members' look-aheads meet it like a moving unit's entry. At
+    158.120224 footman 41519's look-ahead found it in cell (643, 87),
+    from its 158.090286 place, and the footman was blocked.
+  - In the same update the captain's agent got the blocker's wait: its
+    path waits 20 updates (19, 18, ... counted down at its own
+    updates). It stands, turning toward its aim (heading 2.6799) while
+    it waits.
+  - Whether its entry also closes cells for searches was not read.
+- **Members.** Each member makes its own searches to its own point of
+  the group order (for example 41519 to (7591.52, -9118.77) at
+  157.790909). They do not follow the captain's agent.
+
 ### Cancelling
 
 The order 851976 (`cancel`; from the interface key Escape: replay

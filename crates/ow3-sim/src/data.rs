@@ -143,6 +143,8 @@ pub struct UnitType {
     pub upgrades: bool,
     /// It researches (`Researches`).
     pub researches: bool,
+    /// The researches it makes (`Researches`).
+    pub research_list: Vec<i32>,
     /// The pathing texture of a building (`pathTex` of `UnitData.slk`,
     /// SPEC-0022), as a key of [`ObjectData::path_textures`].
     pub path_texture: Option<String>,
@@ -436,7 +438,23 @@ pub struct ObjectData {
     pub occlusion: BTreeMap<i32, u32>,
     /// Abilities by id (SPEC-0029).
     pub abilities: BTreeMap<i32, Ability>,
+    /// Researches by id (`UpgradeData.slk`).
+    pub upgrades: BTreeMap<i32, Upgrade>,
     unit_names: BTreeMap<String, i32>,
+}
+
+/// A research (`UpgradeData.slk`): its cost and time at level `l` (from 0)
+/// are the base plus `l` times the increment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Upgrade {
+    pub max_level: i32,
+    pub gold_base: i32,
+    pub gold_mod: i32,
+    pub lumber_base: i32,
+    pub lumber_mod: i32,
+    /// Seconds.
+    pub time_base: i32,
+    pub time_mod: i32,
 }
 
 /// A row of an SLK table: the raw code and the text of the columns asked
@@ -564,6 +582,39 @@ impl ObjectData {
     /// exist (SPEC-0016). A table imported into the map comes first.
     pub fn load(archives: &mut Archives, melee: bool) -> Result<ObjectData, MapError> {
         let mut data = ObjectData::default();
+        let int = |v: &Option<String>| {
+            v.as_deref()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0)
+        };
+        for (id, values) in rows(
+            archives,
+            melee,
+            "Units\\UpgradeData.slk",
+            "upgradeid",
+            &[
+                "maxlevel",
+                "goldbase",
+                "goldmod",
+                "lumberbase",
+                "lumbermod",
+                "timebase",
+                "timemod",
+            ],
+        )? {
+            data.upgrades.insert(
+                id,
+                Upgrade {
+                    max_level: int(&values[0]),
+                    gold_base: int(&values[1]),
+                    gold_mod: int(&values[2]),
+                    lumber_base: int(&values[3]),
+                    lumber_mod: int(&values[4]),
+                    time_base: int(&values[5]),
+                    time_mod: int(&values[6]),
+                },
+            );
+        }
         for (id, values) in rows(archives, melee, "Units\\unitUI.slk", "unitUIID", &["name"])? {
             data.units.insert(
                 id,
@@ -1200,6 +1251,18 @@ impl ObjectData {
             unit.sells_items = listed("Makeitems");
             unit.upgrades = listed("Upgrade");
             unit.researches = listed("Researches");
+            unit.research_list = functions
+                .get(&section, "Researches")
+                .map(|v| {
+                    v.split(',')
+                        .filter_map(|code| {
+                            let code = code.trim().as_bytes();
+                            (code.len() == 4)
+                                .then(|| i32::from_be_bytes([code[0], code[1], code[2], code[3]]))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             unit.queue = unit.rally || unit.sells_items || unit.researches;
         }
         for (&id, unit) in &data.units {

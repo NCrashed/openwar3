@@ -1353,6 +1353,7 @@ pub(super) fn ai_build_order(
     let obar = i32::from_be_bytes(*b"obar");
     let ofor = i32::from_be_bytes(*b"ofor");
     let ugrv = i32::from_be_bytes(*b"ugrv");
+    let edob = i32::from_be_bytes(*b"edob");
     let (delay, site) = if type_id == usep {
         (
             u64::MAX / 2,
@@ -1493,6 +1494,17 @@ pub(super) fn ai_build_order(
                 add(hall.y, (-96.0f32).to_bits()),
             ],
         )
+    } else if type_id == edob {
+        // The Hunter's Hall (c-SEA-4: ordered at 155.595474, site (8512,
+        // -7104) from the Tree of Life at (8640, -6208)).
+        // PROVISIONAL: the fallback site; the search gives it.
+        (
+            u64::MAX / 2,
+            [
+                add(hall.x, (-128.0f32).to_bits()),
+                add(hall.y, (-896.0f32).to_bits()),
+            ],
+        )
     } else if type_id == ugrv {
         // The Graveyard (c-SEA-4: accepted at 135.432404, site (8064, 4096)
         // from the Necropolis at (8768, 4800), started at 140.032837).
@@ -1591,6 +1603,7 @@ pub(super) fn ai_build_order(
         || type_id == obar
         || type_id == ofor
         || type_id == emow
+        || type_id == edob
         || type_id == eaom
         || type_id == eden
         || type_id == uaod
@@ -1612,9 +1625,10 @@ pub(super) fn ai_build_order(
                 } else if type_id == otrb || type_id == obar || type_id == ofor || hhou {
                     cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
                     cleanup.extend(std::mem::take(&mut unit.entries.order));
-                } else if type_id == emow || type_id == eaom || type_id == eden {
+                } else if type_id == emow || type_id == edob || type_id == eaom || type_id == eden {
                     // A wisp's wood order goes too, the newest first (c-SEA-4:
-                    // 41816's 46560 .. 46553 at the Moon Well of 15.598).
+                    // 41816's 46560 .. 46553 at the Moon Well of 15.598; 40570's
+                    // 70024 .. 70018 at the Hunter's Hall of 155.595474).
                     cleanup = std::mem::take(&mut unit.entries.order);
                 }
                 if hhou || type_id == obar || type_id == ofor {
@@ -1699,7 +1713,16 @@ pub(super) fn ai_build_order(
     // below.
     if matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar" | b"ofor"
+        b"oalt"
+            | b"eate"
+            | b"emow"
+            | b"edob"
+            | b"otrb"
+            | b"halt"
+            | b"hhou"
+            | b"hbar"
+            | b"obar"
+            | b"ofor"
     ) {
         // A builder taken from its place at a haunted mine stops counting
         // there (SPEC-0029; c-SEA-1: acolyte 10269 at 31.430725).
@@ -8909,9 +8932,18 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
     let other = matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar" | b"ofor"
+        b"oalt"
+            | b"eate"
+            | b"emow"
+            | b"edob"
+            | b"otrb"
+            | b"halt"
+            | b"hhou"
+            | b"hbar"
+            | b"obar"
+            | b"ofor"
     );
-    let wisp = type_id == i32::from_be_bytes(*b"emow");
+    let wisp = matches!(&type_id.to_be_bytes(), b"emow" | b"edob");
     state.table.ai_constructing = undead;
     // An Undead supply building starts as the first Ziggurat does (c-SEA-4:
     // the second, at 66.776512, its work order with three parts).

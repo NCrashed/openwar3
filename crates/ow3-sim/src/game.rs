@@ -1327,6 +1327,8 @@ pub struct State {
     pub(super) captain_group_searches: BTreeMap<u32, [u32; 2]>,
     /// The heading of each melee AI captain's own agent (0 at the start).
     pub(super) captain_headings: BTreeMap<i32, u32>,
+    /// The levels of the researches each player finished, by (player, id).
+    pub(super) upgrade_levels: BTreeMap<(i32, i32), i32>,
     /// Late captain records due in this tick, freed at its update.
     pub(super) late_due: Vec<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
@@ -1698,6 +1700,7 @@ impl State {
             member_pairs: BTreeMap::new(),
             captain_group_searches: BTreeMap::new(),
             captain_headings: BTreeMap::new(),
+            upgrade_levels: BTreeMap::new(),
             late_due: Vec::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
@@ -4781,6 +4784,58 @@ fn register_ai_natives(
         "native MeleeDifficulty takes nothing returns integer",
         Rc::new(move |_, _| Ok(Some(Value::Integer(difficulty)))),
     );
+    // Researches (`common.ai`'s StartUpgrade; c-SEA-4: the Undead
+    // Cannibalize, Ruac, at the Crypt at 155.430817).
+    // A level counts one in progress too (c-SEA-4: GetUpgradeLevel(Ruac) 1
+    // from 157.43, the research ending at 185.430817).
+    let upgrades = state.clone();
+    add(
+        "native GetUpgradeLevel takes integer id returns integer",
+        Rc::new(move |_, args| {
+            let id = integer(&args[0]);
+            let s = upgrades.borrow();
+            let done = s.upgrade_levels.get(&(player, id)).copied().unwrap_or(0);
+            let running = s
+                .engine_timers
+                .values()
+                .filter(|t| {
+                    matches!(t, training::EngineTimer::AiResearch { owner, id: r, .. }
+                        if *owner == player && *r == id)
+                })
+                .count() as i32;
+            Ok(Some(Value::Integer(done + running)))
+        }),
+    );
+    let upgrades = state.clone();
+    add(
+        "native GetUpgradeGoldCost takes integer id returns integer",
+        Rc::new(move |_, args| {
+            let s = upgrades.borrow();
+            let (gold, _, _) = upgrade_cost(&s, player, integer(&args[0]));
+            Ok(Some(Value::Integer(gold)))
+        }),
+    );
+    let upgrades = state.clone();
+    add(
+        "native GetUpgradeWoodCost takes integer id returns integer",
+        Rc::new(move |_, args| {
+            let s = upgrades.borrow();
+            let (_, lumber, _) = upgrade_cost(&s, player, integer(&args[0]));
+            Ok(Some(Value::Integer(lumber)))
+        }),
+    );
+    let upgrades = state.clone();
+    add(
+        "native SetUpgrade takes integer id returns boolean",
+        Rc::new(move |_, args| {
+            let id = integer(&args[0]);
+            let mut s = upgrades.borrow_mut();
+            // It gives 0 also when the research starts (c-SEA-4: Ruac at
+            // 155.430817).
+            start_ai_research(&mut s, player, id);
+            Ok(Some(Value::Boolean(false)))
+        }),
+    );
     // The assault group of the attack captain (c-SEA-4: the Human AI's of
     // 133.765869). Its members stay through InitAssault; CaptainIsFull is
     // false once an AddAssault since then left a unit of its type outside.
@@ -5055,7 +5110,15 @@ fn register_ai_natives(
             } else {
                 building_pending
             };
+            // Not while its trainer researches (c-SEA-4: the Crypt on Ruac from
+            // 155.430817, no ghoul started).
+            let researching = trainer.is_some_and(|b| {
+                state.engine_timers.values().any(|t| {
+                    matches!(t, training::EngineTimer::AiResearch { building, .. } if *building == b)
+                })
+            });
             let accepted = !already
+                && !researching
                 && qty > 0
                 && (worker && qty == 1
                     || building
@@ -5072,6 +5135,7 @@ fn register_ai_natives(
                 matches!(t, training::EngineTimer::AiWorker { owner, type_id: id, .. }
                     if *owner == player && *id == type_id)
             });
+            let producer_busy = producer_busy || researching;
             let temporary = !accepted && worker && qty > 1 && !producer_busy;
             let later_temporary_worker = worker
                 && qty == 1
@@ -5189,7 +5253,7 @@ fn register_ai_natives(
                     state.table.defer_at(tick, made[1], "SetProduce");
                     if matches!(
                         &type_id.to_be_bytes(),
-                        b"otrb" | b"uaod" | b"hhou" | b"hbar"
+                        b"otrb" | b"uaod" | b"hhou" | b"hbar" | b"edob"
                     ) {
                         for entry in worker_cleanup {
                             state.table.defer(entry, "AI build: old worker order");
@@ -7514,4 +7578,97 @@ fn late_records_freed(state: &mut State) {
     for e in std::mem::take(&mut state.late_due) {
         state.table.free(tick, e, "AI captain: late record");
     }
+}
+
+/// The gold, lumber and time (seconds) of player `player`'s next level of
+/// research `id` (`UpgradeData.slk`: the base plus the increment for each
+/// level done).
+fn upgrade_cost(state: &State, player: i32, id: i32) -> (i32, i32, i32) {
+    let level = state
+        .upgrade_levels
+        .get(&(player, id))
+        .copied()
+        .unwrap_or(0);
+    state.data.upgrades.get(&id).map_or((0, 0, 0), |u| {
+        (
+            u.gold_base + level * u.gold_mod,
+            u.lumber_base + level * u.lumber_mod,
+            u.time_base + level * u.time_mod,
+        )
+    })
+}
+
+/// Whether building `b` trains or researches for a melee AI now.
+fn ai_producer_busy(state: &State, b: u32) -> bool {
+    state.engine_timers.values().any(|t| {
+        matches!(t, training::EngineTimer::AiWorker { hall, .. } if *hall == b)
+            || matches!(t, training::EngineTimer::AiResearch { building, .. } if *building == b)
+    })
+}
+
+/// A melee AI's `SetUpgrade`: the next level of research `id` starts at
+/// the first of the player's finished buildings that makes it and is
+/// idle, paid at once, with six records as a trained unit's (the second,
+/// first, sixth and fifth freed, the third and fourth kept) and its type
+/// record one in progress (c-SEA-4: Ruac at the Crypt at 155.430817,
+/// 73810 .. 73815).
+fn start_ai_research(state: &mut State, player: i32, id: i32) -> bool {
+    let Some(upgrade) = state.data.upgrades.get(&id).copied() else {
+        return false;
+    };
+    let level = state
+        .upgrade_levels
+        .get(&(player, id))
+        .copied()
+        .unwrap_or(0);
+    if level >= upgrade.max_level {
+        return false;
+    }
+    let building = state.units.iter().copied().find(|&b| {
+        state.unit(Some(b)).is_some_and(|u| {
+            u.owner == player
+                && u.alive
+                && u.construction.is_none()
+                && state
+                    .data
+                    .units
+                    .get(&u.type_id)
+                    .is_some_and(|t| t.research_list.contains(&id))
+        }) && !ai_producer_busy(state, b)
+    });
+    let Some(building) = building else {
+        return false;
+    };
+    let (gold, lumber, time) = upgrade_cost(state, player, id);
+    let have = |state: &State, k: i32| {
+        state
+            .setup
+            .player_states
+            .get(&(player, k))
+            .copied()
+            .unwrap_or(0)
+    };
+    if have(state, 1) < gold || have(state, 2) < lumber {
+        return false;
+    }
+    *state.setup.player_states.entry((player, 1)).or_default() -= gold;
+    *state.setup.player_states.entry((player, 2)).or_default() -= lumber;
+    let tick = state.table.now;
+    let made = state.table.take_n(tick, 6, "SetUpgrade");
+    for i in [1, 0, 5, 4] {
+        state.table.defer_at(tick, made[i], "SetUpgrade");
+    }
+    widgets::type_record(state, player, id, |q| q[2] += 1);
+    let expiry = ow3_math::add(state.move_clock, (time as f32).to_bits());
+    training::start_timer(
+        state,
+        expiry,
+        training::EngineTimer::AiResearch {
+            owner: player,
+            building,
+            id,
+            records: [made[2], made[3]],
+        },
+    );
+    true
 }

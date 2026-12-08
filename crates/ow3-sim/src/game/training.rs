@@ -52,6 +52,14 @@ pub enum EngineTimer {
         type_id: i32,
         records: Option<[u32; 2]>,
     },
+    /// A research a player-bound melee AI started at `building` ends
+    /// (`SetUpgrade`).
+    AiResearch {
+        owner: i32,
+        building: u32,
+        id: i32,
+        records: [u32; 2],
+    },
 }
 
 /// The queue of a building.
@@ -141,6 +149,12 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 type_id,
                 records,
             } => finish_ai_worker(vm, state, owner, hall, type_id, records),
+            EngineTimer::AiResearch {
+                owner,
+                building,
+                id,
+                records,
+            } => finish_ai_research(state, owner, building, id, records),
         }
         state.borrow_mut().move_clock = clock;
     }
@@ -899,4 +913,30 @@ fn cancel_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, building: u32) -
     }
     super::widgets::construction_cancelled(vm, state, building);
     true
+}
+
+/// A research of a melee AI ends: its player has one level more, and its
+/// type record has one fewer in progress and one more done; it takes a
+/// record and frees its two kept ones, the second first (c-SEA-4: Ruac at
+/// 185.430817, 82303, then 73813, 73812).
+/// PROVISIONAL: what the record taken is was not read.
+fn finish_ai_research(
+    state: &Rc<RefCell<State>>,
+    owner: i32,
+    _building: u32,
+    id: i32,
+    records: [u32; 2],
+) {
+    let mut s = state.borrow_mut();
+    *s.upgrade_levels.entry((owner, id)).or_default() += 1;
+    super::widgets::type_record(&mut s, owner, id, |q| {
+        q[1] += 1;
+        q[2] = q[2].saturating_sub(1);
+        q[4] += 1;
+    });
+    let tick = s.table.now;
+    s.table.take(tick, "AI research: end");
+    for e in [records[1], records[0]] {
+        s.table.defer_at(tick, e, "AI research");
+    }
 }

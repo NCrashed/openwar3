@@ -713,8 +713,10 @@ pub(super) fn type_record(
     if !(0..12).contains(&owner) {
         return;
     }
-    // q6 is 4 for a building, 8 for a unit (c-RXI-1: the town hall).
+    // q6 is 4 for a building, 8 for a unit (c-RXI-1: the town hall), 2 for
+    // a research (c-SEA-4: Ruac at 155.430817).
     let building = state.data.units.get(&type_id).is_some_and(|t| t.building);
+    let research = state.data.upgrades.contains_key(&type_id);
     let list = state
         .type_records
         .entry(owner)
@@ -724,7 +726,21 @@ pub(super) fn type_record(
         None => {
             list.push((
                 type_id,
-                [2_147_483_647, 0, 0, 0, 0, 0, if building { 4 } else { 8 }],
+                [
+                    2_147_483_647,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    if research {
+                        2
+                    } else if building {
+                        4
+                    } else {
+                        8
+                    },
+                ],
             ));
             list.len() - 1
         }

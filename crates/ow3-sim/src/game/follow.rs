@@ -2077,6 +2077,8 @@ pub struct CaptainAgent {
 
 /// The turn of a captain's agent per update.
 const AGENT_TURN: f32 = 0.4;
+/// The turn below which a walking agent keeps its speed.
+const AGENT_WINDOW: f32 = 0.2;
 
 /// Captain `key` of player `owner` sends its agent from `from` to `goal`
 /// (absolute world), walking at `speed`: the group's search and its own
@@ -2212,7 +2214,29 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         agent.ready = false;
         return;
     }
-    if turned && agent.ready {
+    // A turn of more than a little stops it for an update (c-SEA-4: 0.27 at
+    // 159.202972 stopping, 0.088 at 158.090286 not).
+    // PROVISIONAL: the limit, taken as 0.2, is not read.
+    let small = d.abs() <= AGENT_WINDOW;
+    // Its look-ahead: a moving unit in its way makes it wait (SPEC-0021;
+    // c-SEA-4: the Blood Mage at 159.352661, a wait of 4).
+    if turned && agent.ready && small {
+        let others = others(state, agent.handle);
+        let ahead = to_cells(aim);
+        let blocked = path::ahead_cells(at, ahead, 0).into_iter().any(|cell| {
+            others.by_cell.get(&cell).is_some_and(|os| {
+                os.iter()
+                    .any(|o| others.units.get(o).is_some_and(|u| u.moving))
+            })
+        });
+        if blocked {
+            agent.wait = WAIT - 1;
+            agent.velocity = [0, 0];
+            agent.ready = false;
+            return;
+        }
+    }
+    if turned && agent.ready && small {
         use ow3_math::natives::{cos, sin};
         agent.velocity = [
             mul(agent.speed, cos(agent.heading)),

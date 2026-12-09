@@ -4394,6 +4394,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             state.harvest_reached.push((h, target, delivering));
             m.order = Order::Work { target };
             m.arrived = false;
+            // A worker whose work at a tree starts now is placed again off
+            // ground another unit holds, its heading kept
+            // (`harvest::placed_at_work`).
+            if super::harvest::placed_at_work(state, h)
+                && let Some(n) = state.unit(Some(h)).and_then(|u| u.movement)
+            {
+                m.origin = n.origin;
+                m.velocity = [0, 0];
+            }
         }
         if let Order::Work { .. } = m.order {
             m.walking = false;
@@ -5402,6 +5411,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             state.harvest_reached.push((h, target, delivering));
             m.order = Order::Work { target };
             m.arrived = false;
+            // A worker whose work at a tree starts now is placed again off
+            // ground another unit holds, its heading kept
+            // (`harvest::placed_at_work`).
+            if super::harvest::placed_at_work(state, h)
+                && let Some(n) = state.unit(Some(h)).and_then(|u| u.movement)
+            {
+                m.origin = n.origin;
+                m.velocity = [0, 0];
+            }
         }
         // So too a worker sent back to its building under construction.
         // Its help starts as in reach (above): facing the building, or after

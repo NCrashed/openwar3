@@ -98,6 +98,9 @@ pub struct Harvest {
     /// 88.044823, from tree 20899 felled at 44.878; c-RYP-1: peasant 0 from
     /// tree 2).
     origin: Option<u32>,
+    /// Its work at a tree starts at this tick, placed again off ground
+    /// another unit holds (`placed_at_work`).
+    place_due: Option<u64>,
     /// The work started out of reach of its tree: the tick of the check
     /// that takes another tree (SPEC-0029, "Another tree").
     switch_at: Option<u64>,
@@ -961,6 +964,13 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
                         Some(after) if f32::from_bits(after) > f32::from_bits(first) => after,
                         _ => first,
                     });
+                    // On ground another unit holds it is placed again as its
+                    // work starts, at its next update (c-SEA-4: ghoul 43329
+                    // off an acolyte's cell, from (9322.62, 4214.29) to
+                    // (9360, 4208) at 149.273666, an update after its
+                    // arrival).
+                    // PROVISIONAL: read on this one.
+                    g.place_due = Some(tick + UPDATE);
                 }
                 set(s, h, Some(g));
             }
@@ -3981,4 +3991,34 @@ pub(super) fn drop_off_reached(state: &State, h: u32, here: [u32; 2], building: 
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let reach = collision(u.type_id) + collision(b.type_id);
     squared(here, relative([b.x, b.y], min)) <= reach * reach
+}
+
+/// Worker `h` at its update: its work at a tree starting now, it is placed
+/// again off ground another unit holds (`Harvest::place_due`). Returns
+/// whether it moved.
+pub(super) fn placed_at_work(state: &mut State, h: u32) -> bool {
+    let tick = state.ticks;
+    let Some(mut g) = get(state, h).filter(|g| g.place_due.is_some_and(|t| t <= tick)) else {
+        return false;
+    };
+    g.place_due = None;
+    set(state, h, Some(g));
+    // Its walk stays (c-SEA-4: ghoul 43329's 71915, 71914 freed at
+    // 149.303558 as without the placement).
+    let Some(at) = super::widgets::placed_again(state, h) else {
+        return false;
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
+        return false;
+    };
+    if (u.x, u.y) == at {
+        return false;
+    }
+    (u.x, u.y) = at;
+    if let Some(m) = u.movement.as_mut() {
+        m.origin = relative([at.0, at.1], min);
+        m.velocity = [0, 0];
+    }
+    true
 }

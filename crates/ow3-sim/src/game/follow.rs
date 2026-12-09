@@ -493,7 +493,13 @@ fn others(state: &State, h: u32) -> Others {
         // mine places; its searches before do not (c-SEA-4: ghoul 43329's
         // search of 101.872223 round acolyte 42945, its walk from 100.1
         // straight into it).
-        if to_tree && super::harvest::at_tree(state, h) {
+        // Not on its way back with a load (c-SEA-4: ghoul 43329's search of
+        // 159.442474 home past the acolyte at its haunted mine).
+        let returning = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .is_some_and(|m| matches!(m.order, super::movement::Order::Return { .. }));
+        if to_tree && super::harvest::at_tree(state, h) && !returning {
             for &o in &state.units {
                 if o == h
                     || !super::harvest::paid_working(state, o)

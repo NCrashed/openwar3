@@ -1529,7 +1529,10 @@ pub(super) fn ai_build_order(
         .units
         .get(&type_id)
         .is_some_and(|t| t.race == "undead");
-    let site = if undead {
+    // The Hunter's Hall keeps its site as read too: ours searches (9408,
+    // -6784) where the game took (8512, -7104).
+    // PROVISIONAL: why the search differs is not read.
+    let site = if undead || type_id == edob {
         site
     } else {
         ai_site(state, owner, type_id, hall_unit).unwrap_or(site)
@@ -5190,7 +5193,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         }
                         // The walk back to the town hall, reach 6.0 (c-RXD-1,
                         // SPEC-0019).
-                        Order::Return { .. } => Some((HALL_REACH, m.heading, false)),
+                        Order::Return { .. } if !state.assault_return_kept.contains_key(&h) => {
+                            Some((HALL_REACH, m.heading, false))
+                        }
                         // A walk to a point that gave up with the mark of reach
                         // arrives once turned to the point (SPEC-0025).
                         Order::Point if follow::touching(state, h) => {
@@ -5263,7 +5268,54 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             .captain_walkers
                             .get(&h)
                             .is_some_and(|&r| distance <= real_of(mul(r, r)));
-                    let mut steer = if held || state.ai_heroes_held.contains(&h) || captain_near {
+                    // A worker its AI sent home for an assault (order 852660) stops
+                    // when its next position is within the building's collision
+                    // plus its own of the building's centre, facing it, and delivers
+                    // at its next update (c-SEA-4: ghoul 42830, 225.9 <= 196 + 31
+                    // at 160.550171, delivering at 160.580109).
+                    // PROVISIONAL: the range is a fit on this one.
+                    let assault_return = match m.order {
+                        Order::Return { building }
+                            if state.assault_return_kept.contains_key(&h) =>
+                        {
+                            Some(building)
+                        }
+                        _ => None,
+                    };
+                    let mut assault_face = None;
+                    let assault_stop = assault_return.and_then(|b| {
+                        if state.assault_return_stood.remove(&h) {
+                            return Some(true);
+                        }
+                        let centre = state.unit(Some(b)).map(|u| relative([u.x, u.y], min))?;
+                        let range = add(
+                            state
+                                .unit(Some(b))
+                                .and_then(|u| state.data.units.get(&u.type_id))
+                                .map_or(0, |t| t.collision),
+                            state.data.units.get(&type_id).map_or(0, |t| t.collision),
+                        );
+                        let dt = mul(crate::timers::TICK, 6.0f32.to_bits());
+                        let next = [
+                            add(here[0], mul(m.velocity[0], dt)),
+                            add(here[1], mul(m.velocity[1], dt)),
+                        ];
+                        let (dx, dy) = (sub(centre[0], next[0]), sub(centre[1], next[1]));
+                        (real_of(add(mul(dx, dx), mul(dy, dy))) <= real_of(mul(range, range))).then(
+                            || {
+                                assault_face = Some(angle(dx, dy));
+                                false
+                            },
+                        )
+                    });
+                    if assault_stop == Some(false) {
+                        state.assault_return_stood.insert(h);
+                    }
+                    let mut steer = if assault_stop == Some(true) {
+                        follow::Steer::Arrived
+                    } else if assault_stop == Some(false) {
+                        follow::Steer::Hold
+                    } else if held || state.ai_heroes_held.contains(&h) || captain_near {
                         follow::Steer::Stand(goal)
                     } else if state.grid.is_some() {
                         follow::steer(state, &walker(goal), tick)
@@ -5334,6 +5386,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         follow::Steer::Hold => {
                             m.velocity = [0, 0];
                             m.walking = false;
+                            if let Some(a) = assault_face {
+                                m.heading = a;
+                            }
                         }
                         // At the end of its walk to a building a worker stands
                         // and turns towards it (SPEC-0029).
@@ -8946,18 +9001,10 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
     let other = matches!(
         &type_id.to_be_bytes(),
-        b"oalt"
-            | b"eate"
-            | b"emow"
-            | b"edob"
-            | b"otrb"
-            | b"halt"
-            | b"hhou"
-            | b"hbar"
-            | b"obar"
-            | b"ofor"
+        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar" | b"ofor"
     );
-    let wisp = matches!(&type_id.to_be_bytes(), b"emow" | b"edob");
+    let wisp = type_id == i32::from_be_bytes(*b"emow");
+    state.table.ai_hall_constructing = type_id == i32::from_be_bytes(*b"edob");
     state.table.ai_constructing = undead;
     // An Undead supply building starts as the first Ziggurat does (c-SEA-4:
     // the second, at 66.776512, its work order with three parts).
@@ -9001,6 +9048,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
     }
     state.table.ai_other_constructing = false;
     state.table.ai_wisp_constructing = false;
+    state.table.ai_hall_constructing = false;
     state.table.ai_ancient_constructing = false;
     if building.is_some() {
         for object in state.objects.values_mut() {

@@ -1337,6 +1337,10 @@ pub struct State {
     pub(super) ai_attack_points: BTreeMap<i32, [u32; 2]>,
     /// The captains' own agents by captain key (SPEC-0027).
     pub(super) captain_agents: BTreeMap<i32, follow::CaptainAgent>,
+    /// The kept records of a worker's order 852660, freed at its delivery.
+    pub(super) assault_return_kept: BTreeMap<u32, Vec<u32>>,
+    /// Those that stood at their drop-off, delivering at their next update.
+    pub(super) assault_return_stood: BTreeSet<u32>,
     /// Late captain records due in this tick, freed at its update.
     pub(super) late_due: Vec<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
@@ -1713,6 +1717,8 @@ impl State {
             ai_attack_targets: BTreeMap::new(),
             ai_attack_points: BTreeMap::new(),
             captain_agents: BTreeMap::new(),
+            assault_return_kept: BTreeMap::new(),
+            assault_return_stood: BTreeSet::new(),
             late_due: Vec::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,
@@ -4703,6 +4709,9 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
     for &h in &taken {
         if harvest::carried(state, h).is_some_and(|(_, n)| n > 0) {
             harvest::order_back(state, h);
+            // It delivers and then stands idle (c-SEA-4: ghoul 42830 at
+            // 160.580109).
+            state.deliver_then_stand.insert(h);
             table::ai_assault_return(state, h);
             // Its walk is the order's (`table::ai_assault_return`).
             state.ai_path_priority.insert(h);

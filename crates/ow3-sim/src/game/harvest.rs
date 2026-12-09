@@ -707,6 +707,11 @@ fn squared(a: [u32; 2], b: [u32; 2]) -> f32 {
 /// texture, a tree within reach.
 pub(super) fn reached(state: &State, h: u32, here: [u32; 2], target: u32) -> bool {
     let min = [state.world_bounds[0], state.world_bounds[1]];
+    // One its AI sent home for an assault stops by its own range
+    // (`movement::updates`; c-SEA-4: ghoul 42830 at 160.550171).
+    if state.assault_return_kept.contains_key(&h) {
+        return false;
+    }
     // An acolyte reaches a haunted mine within its ability's range and the
     // two collision sizes of the mine's centre (c-SDA-1: 260 to 268 for
     // 200 + 50 + 16).
@@ -2150,6 +2155,17 @@ fn deliver(state: &mut State, h: u32) {
         g.target = None;
         g.home = None;
         set(state, h, Some(g));
+        // One its AI sent home for an assault (order 852660) takes a task and
+        // frees its order's kept records (c-SEA-4: ghoul 42830 at 160.580109,
+        // 75159, then 74837 .. 74831, 74829, 74846).
+        if let Some(kept) = state.assault_return_kept.remove(&h) {
+            let tick = state.table.now;
+            let task = state.table.take(tick, "AI assault: return delivered");
+            state.table.defer(task, "AI assault: return delivered");
+            for e in kept {
+                state.table.defer(e, "AI assault: return");
+            }
+        }
         super::table::kept_given_up(state, h);
         replace(state, h);
         movement::stop(state, h);

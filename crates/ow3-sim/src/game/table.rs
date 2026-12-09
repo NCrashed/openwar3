@@ -224,6 +224,8 @@ pub struct ObjectTable {
     /// starting. Its construction layout includes a retained work order in
     /// addition to the compact layouts of the earlier AI building plans.
     pub ai_wisp_constructing: bool,
+    /// A wisp starts a Hunter's Hall (`construction_rest`).
+    pub ai_hall_constructing: bool,
     /// A computer unit's kept tail, until `unit_made` stores it.
     computer_kept: Vec<u32>,
     /// A computer's wisp starts an Ancient (`construction_rest`).
@@ -398,6 +400,7 @@ impl ObjectTable {
             human_work_delay: 0,
             human_work_steps: Vec::new(),
             ai_wisp_constructing: false,
+            ai_hall_constructing: false,
             computer_kept: Vec::new(),
             ai_ancient_constructing: false,
             ai_ancient_tail: Vec::new(),
@@ -8467,6 +8470,7 @@ pub(super) fn construction_begun(state: &mut super::State, h: u32, building: u32
     let event = state.table.take(tick, "construction: event");
     if state.table.ai_constructing
         || state.table.ai_wisp_constructing
+        || state.table.ai_hall_constructing
         || state.table.ai_other_constructing
         || state.table.ai_ancient_constructing
     {
@@ -8488,6 +8492,17 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
     let order = entries(state, h)
         .map(|e| std::mem::take(&mut e.build_order))
         .unwrap_or_default();
+    // A wisp's Hunter's Hall: the start and event kept (its build-in-progress
+    // ability and progress), its timer of three, no work order: the wisp is
+    // inside (c-SEA-4: edob 40860 at 160.280731, 75115 .. 75119).
+    if std::mem::take(&mut state.table.ai_hall_constructing) {
+        state.table.take_n(tick, 3, "construction: timer");
+        state.table.ai_construction_start = None;
+        for entry in order {
+            state.table.defer(entry, "build order");
+        }
+        return;
+    }
     // An Ancient's start takes only the progress pair; the building's and
     // its tail's objects go in the next tick between the build order's two
     // (c-SEA-1: the Ancient of War at 33.115017).
@@ -10194,11 +10209,11 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
         e.stale
             .extend(old_walk.into_iter().map(|entry| (before, entry)));
     }
-    state.table.take(tick, "AI assault: return record");
+    let first = state.table.take(tick, "AI assault: return record");
     let part = state.table.take(tick, "AI assault: return");
     let tasks = state.table.take_n(tick, 12, "AI assault: return task");
     walk_made_at_order(state, h);
-    state.table.take(tick, "AI assault: return record");
+    let last = state.table.take(tick, "AI assault: return record");
     state.table.defer(part, "AI assault: return");
     for e in old_order {
         state.table.defer(e, "AI assault: old order");
@@ -10206,7 +10221,13 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
     for &e in tasks[7..].iter().rev() {
         state.table.defer(e, "AI assault: return task");
     }
-    if let Some(e) = entries(state, h) {
-        e.order = tasks[..7].iter().rev().copied().collect();
-    }
+    // The rest go at its delivery (`harvest::deliver`; c-SEA-4: 42830's
+    // 74837 .. 74831, 74829, 74846 at 160.580109).
+    let kept = tasks[..7]
+        .iter()
+        .rev()
+        .copied()
+        .chain([first, last])
+        .collect();
+    state.assault_return_kept.insert(h, kept);
 }

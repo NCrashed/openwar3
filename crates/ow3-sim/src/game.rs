@@ -7885,6 +7885,13 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
         .get(&key)
         .cloned()
         .unwrap_or_default();
+    // Not those still on their way to the captain from AddAssault (c-SEA-4:
+    // the four ghouls sent at 162.431259, the attack order of that tick
+    // giving the Crypt Lord and ghouls 33702, 42460 alone).
+    let members: Vec<u32> = members
+        .into_iter()
+        .filter(|h| !state.captain_walkers.contains_key(h))
+        .collect();
     for h in members {
         state.table.ai_captain_moves.retain(|&(_, m)| m != h);
         state.table.ai_captain_moves.push((now, h));

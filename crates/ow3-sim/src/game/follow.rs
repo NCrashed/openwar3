@@ -1338,27 +1338,6 @@ fn decide(
     let held = tick < follow.hold_until && !follow.local.is_empty() && !follow.new_group;
     if follow.next == Next::Search && !held {
         if tick < follow.hold_until {
-            // A walk to a tree at P = 1 gives up while its search is held,
-            // as it would at the end of its path (c-SEA-4: peasant 33135,
-            // its 700-iteration search of 161.423355 ending at its start,
-            // the reach passing at 161.453293).
-            if follow.patience == 1
-                && follow.final_goal
-                && walker.tree.is_some()
-                && let Some((_, direction, _)) = walker.arrive
-            {
-                follow.touching = true;
-                let (dx, dy) = (
-                    sub(walker.order[0], walker.here[0]),
-                    sub(walker.order[1], walker.here[1]),
-                );
-                let off =
-                    super::facing::angle_difference(super::movement::angle(dx, dy), direction);
-                if real(off).abs() <= 0.2 {
-                    return Steer::Arrived;
-                }
-                return Steer::Stand(walker.order);
-            }
             return Steer::Stand(segment_goal);
         }
         if shared.budget.used[usize::from(shared.kind & 0xF)] > BUDGET {

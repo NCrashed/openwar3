@@ -3475,6 +3475,15 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
             .is_some_and(|m| matches!(state.objects.get(&m), Some(Object::Unit(_))));
         t == tree && w != h && !on_gold && state.unit(Some(w)).is_some_and(|u| u.alive)
     });
+    // Only under its AI's smart order on the tree: under a harvest order it
+    // goes into a tree no wisp sits in (c-SEA-4: wisp 43321 into tree 8439
+    // at 162.231674, the wisp last named for it building a Hunter's Hall).
+    // PROVISIONAL: what stops the wisp under the smart order is not read.
+    let smart = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| m.last_order_id() == movement::ORDER_SMART);
+    let held = held && smart;
     // A tree another wisp sits in: it takes another tree at once (c-SEA-4:
     // wisp 43612 at tree 8600 at 95.335815, 16 records, its walk to tree
     // 8558).

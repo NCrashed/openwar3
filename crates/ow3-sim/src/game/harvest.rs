@@ -2156,13 +2156,18 @@ fn deliver(state: &mut State, h: u32) {
         g.home = None;
         set(state, h, Some(g));
         // One its AI sent home for an assault (order 852660) takes a task and
-        // frees its order's kept records (c-SEA-4: ghoul 42830 at 160.580109,
-        // 75159, then 74837 .. 74831, 74829, 74846).
-        if let Some(kept) = state.assault_return_kept.remove(&h) {
+        // frees its order's kept records, the task before the last of them
+        // (c-SEA-4: ghoul 42830 at 160.580109, 75159 taken, then 74837 ..
+        // 74831, 74829, 75159, 74846 freed).
+        if let Some(mut kept) = state.assault_return_kept.remove(&h) {
             let tick = state.table.now;
             let task = state.table.take(tick, "AI assault: return delivered");
-            state.table.defer(task, "AI assault: return delivered");
+            let last = kept.pop();
             for e in kept {
+                state.table.defer(e, "AI assault: return");
+            }
+            state.table.defer(task, "AI assault: return delivered");
+            if let Some(e) = last {
                 state.table.defer(e, "AI assault: return");
             }
         }

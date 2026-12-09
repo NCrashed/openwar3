@@ -5308,13 +5308,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             },
                         )
                     });
-                    if assault_stop == Some(false) {
-                        state.assault_return_stood.insert(h);
-                    }
-                    let mut steer = if assault_stop == Some(true) {
+                    let mut steer = if assault_stop.is_some() {
                         follow::Steer::Arrived
-                    } else if assault_stop == Some(false) {
-                        follow::Steer::Hold
                     } else if held || state.ai_heroes_held.contains(&h) || captain_near {
                         follow::Steer::Stand(goal)
                     } else if state.grid.is_some() {
@@ -5350,6 +5345,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             }
                             m.arrived = true;
                             m.gave_up = follow::touching(state, h);
+                            if let Some(a) = assault_face {
+                                m.heading = a;
+                            }
                             m.walking = false;
                             m.velocity = [0, 0];
                             // A worker at its gold mine keeps its walk to its going

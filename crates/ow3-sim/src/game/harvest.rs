@@ -2180,6 +2180,11 @@ fn deliver(state: &mut State, h: u32) {
         && !is_tree(state, t)
     {
         g.target = Some(t);
+        // A tree found felled at a delivery is one felled under it too:
+        // the searches after its next deliveries start there (c-SEA-4:
+        // peasant 41459 at 158.180099 from (8320, -10304), its tree of
+        // 113.1, not from the one felled at 149.6).
+        g.origin = g.origin.or(Some(t));
         set(state, h, Some(g));
         take_another_tree(state, h, true);
         super::table::lumber_delivered(state, h);

@@ -393,7 +393,14 @@ fn others(state: &State, h: u32) -> Others {
         .unit(Some(h))
         .and_then(|u| u.movement)
         .is_some_and(|m| matches!(m.order, super::movement::Order::Build { .. }));
-    if super::harvest::passes_through(state, h) && !building {
+    // Off its work on another order it sees them as anyone (c-SEA-4: ghoul
+    // 33702 sent to its captain at 159.442474, its search closed by the
+    // Crypt Lord's cells).
+    let off_work = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| m.order == super::movement::Order::Point);
+    if super::harvest::passes_through(state, h) && !building && !off_work {
         // So are the workers working at a tree (c-RYP-1: peasant 2 at its
         // tree in peasant 5's search of 3537).
         // Waiting from the update after its arrival (c-SDE-1: unit 3,
@@ -554,10 +561,13 @@ fn others(state: &State, h: u32) -> Others {
             continue;
         }
         // A worker in the gathering cycle is seen by no one (SPEC-0029),
-        // but when it stands at its work.
+        // but when it stands at its work, or stands with no work after a
+        // delivery (c-SEA-4: ghoul 43414, home for an assault, met by ghoul
+        // 33702's look-ahead at 161.273666).
         if !u.alive
             || u.hidden
             || (super::harvest::passes_through(state, o)
+                && super::harvest::target_of(state, o).is_some()
                 && !super::harvest::standing_at_work(state, o))
             || super::harvest::gone_in_now(state, o)
             // Nor a worker on a build order (c-SEA-4: peasant 41372 met by

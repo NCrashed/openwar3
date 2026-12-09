@@ -707,8 +707,9 @@ fn squared(a: [u32; 2], b: [u32; 2]) -> f32 {
 /// texture, a tree within reach.
 pub(super) fn reached(state: &State, h: u32, here: [u32; 2], target: u32) -> bool {
     let min = [state.world_bounds[0], state.world_bounds[1]];
-    // One its AI sent home for an assault stops by its own range
-    // (`movement::updates`; c-SEA-4: ghoul 42830 at 160.550171).
+    // One its AI sent home for an assault reaches its drop-off by the two
+    // collision sizes (`drop_off_reached`; c-SEA-4: ghoul 43414 at
+    // 161.243729).
     if state.assault_return_kept.contains_key(&h) {
         return false;
     }
@@ -987,6 +988,26 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
             }
         }
     }
+}
+
+/// Worker `h` its AI sent home for an assault, within reach of its
+/// building at its own update, delivers there among the updates of the
+/// tick (c-SEA-4: ghoul 42830's task 75159 at 160.580109 before Human
+/// peasant 41459's walk, updated after it).
+pub(super) fn assault_delivered_at_update(state: &mut State, h: u32) {
+    if !state.assault_return_kept.contains_key(&h) || !state.deliver_at_once.contains(&h) {
+        return;
+    }
+    let Some(i) = state
+        .harvest_reached
+        .iter()
+        .position(|&(w, _, delivering)| w == h && delivering)
+    else {
+        return;
+    };
+    state.harvest_reached.remove(i);
+    state.deliver_at_once.remove(&h);
+    deliver(state, h);
 }
 
 /// Worker `h` that reached its tree at its own update has its arrival

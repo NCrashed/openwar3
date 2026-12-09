@@ -1339,8 +1339,6 @@ pub struct State {
     pub(super) captain_agents: BTreeMap<i32, follow::CaptainAgent>,
     /// The kept records of a worker's order 852660, freed at its delivery.
     pub(super) assault_return_kept: BTreeMap<u32, Vec<u32>>,
-    /// Those that stood at their drop-off, delivering at their next update.
-    pub(super) assault_return_stood: BTreeSet<u32>,
     /// Late captain records due in this tick, freed at its update.
     pub(super) late_due: Vec<u32>,
     /// Workers the melee AI reassigned whose path its order dropped: their
@@ -1718,7 +1716,6 @@ impl State {
             ai_attack_points: BTreeMap::new(),
             captain_agents: BTreeMap::new(),
             assault_return_kept: BTreeMap::new(),
-            assault_return_stood: BTreeSet::new(),
             late_due: Vec::new(),
             ai_reassigned_fresh: BTreeSet::new(),
             hit_trace: None,

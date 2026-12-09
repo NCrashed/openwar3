@@ -4371,7 +4371,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 let centre = relative([b.x, b.y], min);
                 let to = angle(sub(centre[0], here[0]), sub(centre[1], here[1]));
                 let off = super::facing::angle_difference(to, m.heading);
-                if real_of(off).abs() <= 0.2 {
+                // One its AI sent home for an assault faces the centre at
+                // once and delivers (c-SEA-4: ghoul 42830 at 160.580109).
+                if state.assault_return_kept.contains_key(&h) {
+                    m.heading = to;
+                    state.deliver_at_once.insert(h);
+                } else if real_of(off).abs() <= 0.2 {
                     state.deliver_at_once.insert(h);
                 } else {
                     // Else it turns to the centre this update, by its turn
@@ -5268,49 +5273,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             .captain_walkers
                             .get(&h)
                             .is_some_and(|&r| distance <= real_of(mul(r, r)));
-                    // A worker its AI sent home for an assault (order 852660) stops
-                    // when its next position is within the building's collision
-                    // plus its own of the building's centre, facing it, and delivers
-                    // at its next update (c-SEA-4: ghoul 42830, 225.9 <= 196 + 31
-                    // at 160.550171, delivering at 160.580109).
-                    // PROVISIONAL: the range is a fit on this one.
-                    let assault_return = match m.order {
-                        Order::Return { building }
-                            if state.assault_return_kept.contains_key(&h) =>
-                        {
-                            Some(building)
-                        }
-                        _ => None,
-                    };
-                    let mut assault_face = None;
-                    let assault_stop = assault_return.and_then(|b| {
-                        if state.assault_return_stood.remove(&h) {
-                            return Some(true);
-                        }
-                        let centre = state.unit(Some(b)).map(|u| relative([u.x, u.y], min))?;
-                        let range = add(
-                            state
-                                .unit(Some(b))
-                                .and_then(|u| state.data.units.get(&u.type_id))
-                                .map_or(0, |t| t.collision),
-                            state.data.units.get(&type_id).map_or(0, |t| t.collision),
-                        );
-                        let dt = mul(crate::timers::TICK, 6.0f32.to_bits());
-                        let next = [
-                            add(here[0], mul(m.velocity[0], dt)),
-                            add(here[1], mul(m.velocity[1], dt)),
-                        ];
-                        let (dx, dy) = (sub(centre[0], next[0]), sub(centre[1], next[1]));
-                        (real_of(add(mul(dx, dx), mul(dy, dy))) <= real_of(mul(range, range))).then(
-                            || {
-                                assault_face = Some(angle(dx, dy));
-                                false
-                            },
-                        )
-                    });
-                    let mut steer = if assault_stop.is_some() {
-                        follow::Steer::Arrived
-                    } else if held || state.ai_heroes_held.contains(&h) || captain_near {
+                    let mut steer = if held || state.ai_heroes_held.contains(&h) || captain_near {
                         follow::Steer::Stand(goal)
                     } else if state.grid.is_some() {
                         follow::steer(state, &walker(goal), tick)
@@ -5345,9 +5308,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             }
                             m.arrived = true;
                             m.gave_up = follow::touching(state, h);
-                            if let Some(a) = assault_face {
-                                m.heading = a;
-                            }
                             m.walking = false;
                             m.velocity = [0, 0];
                             // A worker at its gold mine keeps its walk to its going
@@ -5384,9 +5344,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         follow::Steer::Hold => {
                             m.velocity = [0, 0];
                             m.walking = false;
-                            if let Some(a) = assault_face {
-                                m.heading = a;
-                            }
                         }
                         // At the end of its walk to a building a worker stands
                         // and turns towards it (SPEC-0029).
@@ -5619,6 +5576,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             state.table.site_resuming = false;
         }
         super::harvest::tree_reached_at_update(state, h);
+        super::harvest::assault_delivered_at_update(state, h);
     }
     if let Some(p) = visited {
         attack_move_visited(state, p);

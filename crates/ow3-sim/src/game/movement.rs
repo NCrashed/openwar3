@@ -5507,6 +5507,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             u.entries.early_walk = false;
             super::table::walk_dropped(state, h);
         }
+        // A worker taken off its work by its AI counts as one without a
+        // harvest at its captain (c-SEA-4: ghoul 42460 at its group point at
+        // 161.153915, 75308 taken, then 74999 .. 74995, 74993, 75308, 75008).
+        let off_work = super::harvest::target_of(state, h).is_none();
         // A member of an assault group at its captain keeps its order and walk
         // to the group's re-order (c-SEA-4: the Keeper of the Grove in reach
         // at 141.6, its walk freed by the re-order of 142.0 at 142.013718).
@@ -5542,7 +5546,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     super::table::walk_dropped(state, h);
                 } else if state.table.recycled_guard_unit == Some(h) && u.harvest.is_none() {
                     super::table::recycled_guard_ended(state, h);
-                } else if !u.entries.captain_cleanup.is_empty() && u.harvest.is_none() {
+                } else if !u.entries.captain_cleanup.is_empty() && (u.harvest.is_none() || off_work)
+                {
                     // At its AI's captain after the re-order.
                     super::table::ai_captain_arrived(state, h);
                 } else if assault_member {

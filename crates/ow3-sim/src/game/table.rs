@@ -3245,6 +3245,9 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                     };
                 }
                 state.captain_headings.insert(key, a);
+                if let Some(agent) = state.captain_agents.get_mut(&key) {
+                    agent.heading = a;
+                }
                 let pair = arrival.iter().skip(1).rev().copied().collect();
                 state.member_pairs.insert(h, (pair, false, turns + 1));
             } else if let Some(e) = entries(state, h) {

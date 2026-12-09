@@ -4386,6 +4386,9 @@ fn town_markers(state: &mut State, player: i32) {
     // PROVISIONAL: its placement is not read.
     let place = widgets::marker_place(state, mid);
     state.ai_captain_places.insert(player, place);
+    // Each captain's own agent stands at its place from the start
+    // (SPEC-0027; c-SEA-4: all six in the cells from the first tick).
+    follow::agent_stand(state, player, player, place);
     // The attack captain's home is the other marker's point (c-SEA-4: the
     // Human (8330.23, -9491.96), the Undead and Night Elf ones alike).
     state
@@ -4395,6 +4398,7 @@ fn town_markers(state: &mut State, player: i32) {
     state
         .ai_captain_places
         .insert(player + table::ATTACK_CAPTAIN, place);
+    follow::agent_stand(state, player + table::ATTACK_CAPTAIN, player, place);
 }
 
 fn ai_town_halls(state: &State, player: i32) -> Vec<u32> {

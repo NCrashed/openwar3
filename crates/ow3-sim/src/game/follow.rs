@@ -584,9 +584,13 @@ fn others(state: &State, h: u32) -> Others {
                 continue;
             }
             for cell in path::occupied_cells(to_cells(agent.origin), 0) {
-                // Standing, it closes its cell for searches too.
-                // PROVISIONAL: not read.
-                if agent.velocity == [0, 0] {
+                // Standing, it closes its cell for searches with the ground
+                // kind (c-SEA-4: an AImove to a captain's point ending at the
+                // nearest node), not for a worker's harvest walk (c-SEA-4:
+                // peasant 43689's search of 84.686668 through the Human attack
+                // agent's cell (644, 87)).
+                // PROVISIONAL: the closing test itself is not read.
+                if agent.velocity == [0, 0] && !gathering {
                     others.standing.insert(cell);
                 }
                 others.by_cell.entry(cell).or_default().push(agent.handle);
@@ -693,6 +697,9 @@ struct Shared<'a> {
     /// a path; they do not end a local search (SPEC-0020: the tree's own
     /// layer that closes its cells comes first in its cells).
     tree: Vec<(i32, i32)>,
+    /// The cell of the captain's agent a unit sent to its captain walks
+    /// to: its local search ends touching it.
+    captain: Vec<(i32, i32)>,
 }
 
 /// What a unit decided at an update, for comparing with the game's
@@ -1077,6 +1084,21 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             _ => None,
         })
         .unwrap_or_default();
+    // A unit sent to its captain ends its local search touching the
+    // captain's own agent (SPEC-0027; c-SEA-4: ghoul 42460's search of
+    // 159.442474 ending at (8720, 5104), 80 short of the agent).
+    let captain_cells = if state.captain_walkers.contains_key(&walker.handle) {
+        state
+            .table
+            .captain_members
+            .iter()
+            .find(|(_, members)| members.contains(&walker.handle))
+            .and_then(|(key, _)| state.captain_agents.get(key))
+            .map(|agent| path::occupied_cells(to_cells(agent.origin), 0))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let group = super::movement::group_of(state, walker.handle);
     let kind = move_kind(state, walker.handle);
     let mut shared = Shared {
@@ -1104,6 +1126,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
                 }
             }),
         tree: tree_cells,
+        captain: captain_cells,
         group,
         kind,
         // After a push the end of its walk is its arrival too (c-SEA-2: peon
@@ -1347,6 +1370,14 @@ fn decide(
                 class,
                 limit,
                 &shared.building,
+            ),
+            None if follow.final_goal && !shared.captain.is_empty() => path::local_touching(
+                &searched,
+                search_at,
+                follow.goal,
+                class,
+                limit,
+                &shared.captain,
             ),
             _ => path::local(&searched, search_at, follow.goal, class, limit),
         };
@@ -2059,7 +2090,7 @@ pub struct CaptainAgent {
     pub(super) origin: [u32; 2],
     since: u32,
     pub(super) velocity: [u32; 2],
-    heading: u32,
+    pub(super) heading: u32,
     speed: u32,
     /// The point of its order (relative world), and whether the group's
     /// search and its own are still to come.
@@ -2111,6 +2142,23 @@ pub(super) fn agent_order(
     agent.searched = false;
     agent.local.clear();
     agent.ready = false;
+}
+
+/// Captain `key` of player `owner` gets its agent standing at `at`
+/// (absolute world), if it has none yet.
+pub(super) fn agent_stand(state: &mut State, key: i32, owner: i32, at: [u32; 2]) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let clock = state.move_clock;
+    state
+        .captain_agents
+        .entry(key)
+        .or_insert_with(|| CaptainAgent {
+            handle: AGENT_BASE + key as u32,
+            owner,
+            origin: super::movement::relative(at, min),
+            since: clock,
+            ..CaptainAgent::default()
+        });
 }
 
 /// The captains' agents' updates, after the units' in an update tick

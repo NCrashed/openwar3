@@ -278,6 +278,9 @@ pub struct ObjectTable {
     pub dispel_marks: Vec<(u32, Vec<u32>)>,
     /// Objects freed at the start of a tick (`ai_captain_arrived`).
     pub late_frees: Vec<(u64, u32)>,
+    /// The walk pair of an attack captain's agent on its way to its target,
+    /// by captain (`ai_captain_reorders`, `game::ai_attack_move_kill`).
+    pub attack_pairs: std::collections::BTreeMap<i32, Vec<u32>>,
     /// The hit buffs of Shockwaves: caster, unit, object.
     pub shock_buffs: Vec<(u32, u32, u32)>,
     /// Objects freed by a timer of the world clock (`free_at_clock`).
@@ -427,6 +430,7 @@ impl ObjectTable {
             timed_q: Vec::new(),
             dispel_marks: Vec::new(),
             late_frees: Vec::new(),
+            attack_pairs: Default::default(),
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
             ends_late: Vec::new(),
@@ -3195,7 +3199,11 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             // PROVISIONAL: when it goes is not read.
             let attacking = state.ai_attack_points.contains_key(&key);
             if key >= ATTACK_CAPTAIN && attacking {
-                // (Its pair is kept.)
+                // (Its pair is kept: `game::ai_attack_move_kill`.)
+                state
+                    .table
+                    .attack_pairs
+                    .insert(key, arrival.iter().skip(1).copied().collect());
             } else if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
                 if let Some(&last_member) = ordered.last() {
                     let pair = arrival.iter().skip(1).rev().copied().collect();

@@ -7888,13 +7888,64 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     // Not those still on their way to the captain from AddAssault (c-SEA-4:
     // the four ghouls sent at 162.431259, the attack order of that tick
     // giving the Crypt Lord and ghouls 33702, 42460 alone).
-    let members: Vec<u32> = members
-        .into_iter()
+    let ordered: Vec<u32> = members
+        .iter()
+        .copied()
         .filter(|h| !state.captain_walkers.contains_key(h))
         .collect();
-    for h in members {
+    let gathered = ordered.len() == members.len();
+    for h in ordered {
         state.table.ai_captain_moves.retain(|&(_, m)| m != h);
         state.table.ai_captain_moves.push((now, h));
     }
     table::ai_captain_reorders(state, now);
+    // A group not gathered at its captain: the agent is put by the member
+    // nearest the target point, on the first free spot round it, and starts
+    // its walk again from there; its first walk goes at the next update
+    // (c-SEA-4: the Undead agent put at (9008, 4752) by ghoul 43414 at
+    // 162.431259, 75751 .. 75753, its 75703, 75704 freed at 162.441238; the
+    // Human one of 157.765961, its group gathered, stays).
+    // PROVISIONAL: the test of a gathered group is a guess.
+    if gathered {
+        return;
+    }
+    let squared = |h: &u32| {
+        state.unit(Some(*h)).map_or(f32::MAX, |u| {
+            let (dx, dy) = (sub(point[0], u.x), sub(point[1], u.y));
+            f32::from_bits(add(mul(dx, dx), mul(dy, dy)))
+        })
+    };
+    let mut nearest: Option<(u32, f32)> = None;
+    for h in &members {
+        let d = squared(h);
+        if nearest.is_none_or(|(_, n)| d < n) {
+            nearest = Some((*h, d));
+        }
+    }
+    let Some((near, _)) = nearest else {
+        return;
+    };
+    let Some(at) = state.unit(Some(near)).map(|u| [u.x, u.y]) else {
+        return;
+    };
+    let spot = widgets::marker_place(state, at);
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let clock = state.move_clock;
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.origin = movement::relative(spot, min);
+        agent.since = clock;
+    }
+    let tick = state.table.now;
+    let helper = state.table.take(tick, "AI captain: agent walk");
+    state.table.free(tick, helper, "AI captain: agent walk");
+    let pair = state.table.take_n(tick, 2, "AI captain: agent walk");
+    let old = state
+        .table
+        .attack_pairs
+        .insert(key, pair)
+        .unwrap_or_default();
+    let next = state.ticks + 1;
+    for &e in old.iter().rev() {
+        state.table.late_frees.push((next, e));
+    }
 }

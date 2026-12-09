@@ -2112,7 +2112,7 @@ pub struct CaptainAgent {
     /// Its place (relative world) at its last update and that update's
     /// movement clock.
     pub(super) origin: [u32; 2],
-    since: u32,
+    pub(super) since: u32,
     pub(super) velocity: [u32; 2],
     pub(super) heading: u32,
     speed: u32,

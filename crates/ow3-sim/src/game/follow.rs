@@ -1510,6 +1510,14 @@ fn decide(
                     follow.touching = true;
                     return Steer::Stand(walker.order);
                 }
+                // So does one whose walk's first search found no node closer
+                // than its start: it stands at that one-point path's end with
+                // the mark (c-SEA-4: peasant 33135's search of 161.423355,
+                // its reach passing at 161.453293 at 4.23 cells).
+                if follow.patience == 0 && last == 0 && walker.tree.is_some() {
+                    follow.touching = true;
+                    return Steer::Stand(walker.order);
+                }
                 // Set and lowered in the same update (P = 2 -> 1 for a
                 // unit alone near its goal: peasant 4 at 1225).
                 let fresh = follow.patience == 0;

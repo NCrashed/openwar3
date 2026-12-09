@@ -4708,7 +4708,18 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
     let mut joined = 0;
     for &h in &taken {
         if harvest::carried(state, h).is_some_and(|(_, n)| n > 0) {
+            let walking = state
+                .unit(Some(h))
+                .and_then(|u| u.movement)
+                .is_some_and(|m| m.velocity != [0, 0]);
             harvest::order_back(state, h);
+            // Placed again off a standing unit (c-SEA-4: ghoul 42830 from
+            // (9167.31, 4504.58) to (9168, 4464) at 159.432495, ghoul 33702
+            // standing 27.1 away).
+            // PROVISIONAL: only a walking one; one at its tree is not moved.
+            if walking {
+                harvest::replace(state, h);
+            }
             // It delivers and then stands idle (c-SEA-4: ghoul 42830 at
             // 160.580109).
             state.deliver_then_stand.insert(h);

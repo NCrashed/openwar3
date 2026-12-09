@@ -3707,7 +3707,7 @@ fn turn_started(state: &mut State, h: u32) {
 /// Worker `h` placed again by the occupied-ground rule: moved to the
 /// centre of the first free cell, standing, its path dropped
 /// (`widgets::placed_again`).
-fn replace(state: &mut State, h: u32) {
+pub(super) fn replace(state: &mut State, h: u32) {
     let Some(at) = super::widgets::placed_again(state, h) else {
         return;
     };

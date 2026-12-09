@@ -4150,6 +4150,23 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // The walk objects it gave up are freed at its update (SPEC-0024).
         super::table::unit_updated(state, h);
         super::table::follow_leg_ended(state, h);
+        // A move on the captain follows the captain's own agent where it
+        // stands now (c-SEA-4: ghoul 43329 at 162.441238 within reach of the
+        // agent put at (9008, 4752), turning in place; its search of
+        // 162.950201 to the agent walked on to (9111.53, 4769.92)).
+        if m.order == Order::Point
+            && state.captain_walkers.contains_key(&h)
+            && let Some(key) = super::table::captain_key(state, h)
+            && let Some(agent) = state.captain_agents.get(&key)
+        {
+            let min = [state.world_bounds[0], state.world_bounds[1]];
+            let dt = sub(state.move_clock, agent.since);
+            let now = [
+                add(agent.origin[0], mul(agent.velocity[0], dt)),
+                add(agent.origin[1], mul(agent.velocity[1], dt)),
+            ];
+            m.target = absolute(now, min);
+        }
         let Some(Object::Unit(u)) = state.objects.get(&h) else {
             continue;
         };

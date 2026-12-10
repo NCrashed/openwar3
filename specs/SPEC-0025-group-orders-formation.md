@@ -75,6 +75,25 @@ footmen; one case each):
   `A = angle(sub(Wx, Lx), sub(Wy, Ly))`, with `L` the leader's position
   and `W` the cluster's current waypoint (on open ground the goal `T`).
   The layout below is computed with this angle.
+- Exactly: `L` is fixed when the order is given. At the order the
+  cluster stores the position (committed plus velocity times the
+  elapsed time) of the member nearest to the goal as it is at that
+  moment. A member whose current path carries the "hierarchical" mark
+  is preferred: the nearest marked member is taken if there is one,
+  else the nearest of all. Distances are squared, and a later member
+  replaces the best only when strictly nearer. The angle at the first
+  update is taken from that stored point to `W`.
+- When the goal is a unit that moves between the order and the first
+  update, the choice is made again with the new goal at the first
+  update, but the angle still starts from the stored point. Example:
+  c-SEA-4, Undead AImove on the captain at 162.431259. At the order
+  the goal is the captain's place (8643.86, 5073.11) and the Crypt Lord
+  (164.3 away) is nearest. AttackMoveKill then moves the captain's agent
+  to (9008, 4752), and at 162.441238 ghoul 33702 is nearest (260.0).
+  `A` = 5.3587 is taken from the Crypt Lord's stored place
+  (659.0403, 541.0618) cells to `W` = (665.5, 532.5).
+- In c-SEA-4 all member paths read carried the mark, so the preference
+  did not decide anything there.
 
 Example (test RSO, four footmen at x = -150, -50, 50, 150, y = 0, order
 to (13.79, -464.70)): `C` = (0, 0) gives `A` = `0x4097BEDC` (-88.3

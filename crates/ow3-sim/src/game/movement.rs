@@ -964,6 +964,13 @@ pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2], 
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
             && let Some(m) = u.movement.as_mut()
         {
+            // A member that keeps its place in the list keeps it under the
+            // group's order (c-SEA-4: ghoul 42830 before 43329 at 163.399246).
+            if let Some(kept) = state.kept_agents.get_mut(&h)
+                && kept.0 == m.given
+            {
+                kept.0 = given;
+            }
             m.given = given;
         }
     }
@@ -5393,7 +5400,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             .captain_walkers
                             .get(&h)
                             .is_some_and(|&r| distance <= real_of(mul(r, r)));
-                    let mut steer = if held || state.ai_heroes_held.contains(&h) || captain_near {
+                    // Turned to within 0.2 its reach test passes and it turns
+                    // no further (c-SEA-4: ghoul 43329 at heading 0.8567 from
+                    // 162.531052, 0.071 off the agent).
+                    let turned_near = captain_near && {
+                        let to = angle(sub(goal[0], here[0]), sub(goal[1], here[1]));
+                        real_of(super::facing::angle_difference(to, m.heading)).abs() <= 0.2
+                    };
+                    let mut steer = if turned_near {
+                        follow::Steer::Hold
+                    } else if held || state.ai_heroes_held.contains(&h) || captain_near {
                         follow::Steer::Stand(goal)
                     } else if state.grid.is_some() {
                         follow::steer(state, &walker(goal), tick)

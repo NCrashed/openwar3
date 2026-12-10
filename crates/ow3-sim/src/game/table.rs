@@ -3310,11 +3310,17 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             // keeps its place there (c-SEA-4: footman 42667 at 129.0, updated
             // after the other two; the Keeper standing at 142.0, after archers
             // 42659 and 40844).
+            // One kept so before keeps that place again (c-SEA-4: ghoul 42830
+            // updated before 43329 at 163.399246, by their moves on the
+            // captain of 162.431259).
             let walking = state
                 .unit(Some(h))
                 .and_then(|u| u.movement)
                 .filter(|m| state.moving.contains(&h) || m.velocity != [0, 0])
-                .map(|m| m.given);
+                .map(|m| match state.kept_agents.get(&h) {
+                    Some(&(new, old)) if new == m.given => old,
+                    _ => m.given,
+                });
             if let Some(captain) = captain {
                 super::movement::captain_reordered(state, h, at, captain);
             }

@@ -1489,9 +1489,15 @@ pub fn high_level_best(
     class: u8,
     limit: u32,
 ) -> Option<[u32; 2]> {
-    let found = high_level_limited(grid, s, g, class, limit)?;
+    let (found, chain) = high_level_chain(grid, s, g, class, limit)?;
     if found.reached {
         return None;
     }
-    found.points.last().map(|&p| p.map(|c| add(c, c)))
+    // The centre of the best node's block (c-SEA-4: block (328, 270) at
+    // 160.011292, (657, 541) cells); the start itself when none is nearer.
+    if chain.len() < 2 {
+        return Some(s);
+    }
+    let (_, (bx, by)) = *chain.last()?;
+    Some([i2r(2 * bx + 1), i2r(2 * by + 1)])
 }

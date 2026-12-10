@@ -3913,6 +3913,18 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     }
     refresh_call_cells(state);
     let tick = state.ticks;
+    // The sweep of the group records with no walks left
+    // (`table::group_sweeps`).
+    if state.update_now {
+        let sweeps = std::mem::take(&mut state.table.group_sweeps);
+        for (e, left) in sweeps {
+            if left <= 1 {
+                state.table.free(tick, e, "AI captain: group record");
+            } else {
+                state.table.group_sweeps.push((e, left - 1));
+            }
+        }
+    }
     let control = update_clusters(state, tick);
     let min = [state.world_bounds[0], state.world_bounds[1]];
     // Units updating in the same tick go by their orders, the newest first,
@@ -5372,7 +5384,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             m.velocity = [0, 0];
                             // A worker at its gold mine keeps its walk to its going
                             // in (`harvest::start_waiting`; c-RXI-1: walks freed at 877).
-                            if matches!(m.order, Order::Gather { target } | Order::Work { target } | Order::Return { building: target } | Order::Resume { building: target } if super::harvest::is_mine(state, target) || state.unit(Some(target)).is_some_and(|b| b.footprint.is_some()))
+                            // So does one moving on its attack captain, standing
+                            // within its reach (c-SEA-4: ghoul 42830's 75700,
+                            // 75701 from 162.680699 to its new order's search of
+                            // 163.010056).
+                            let on_captain = state.captain_walkers.contains_key(&h)
+                                && super::table::captain_key(state, h)
+                                    .is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
+                            if on_captain
+                                || matches!(m.order, Order::Gather { target } | Order::Work { target } | Order::Return { building: target } | Order::Resume { building: target } if super::harvest::is_mine(state, target) || state.unit(Some(target)).is_some_and(|b| b.footprint.is_some()))
                             {
                                 state.paths.remove(&h);
                             } else {
@@ -5542,6 +5562,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // at 141.6, its walk freed by the re-order of 142.0 at 142.013718).
         let assault_member =
             super::table::captain_key(state, h).is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
+        let on_captain_walk = state.captain_walkers.contains_key(&h);
         let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
             continue;
         };
@@ -5572,7 +5593,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     super::table::walk_dropped(state, h);
                 } else if state.table.recycled_guard_unit == Some(h) && u.harvest.is_none() {
                     super::table::recycled_guard_ended(state, h);
-                } else if !u.entries.captain_cleanup.is_empty() && (u.harvest.is_none() || off_work)
+                } else if !u.entries.captain_cleanup.is_empty()
+                    && (u.harvest.is_none() || off_work)
+                    && !(assault_member && on_captain_walk)
                 {
                     // At its AI's captain after the re-order.
                     super::table::ai_captain_arrived(state, h);

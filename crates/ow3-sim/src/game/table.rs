@@ -158,12 +158,17 @@ pub struct ObjectTable {
     /// The first member and the kept object of a captain's group order to
     /// more members, by player (`ai_captain_arrived`).
     pub captain_group_late: std::collections::BTreeMap<i32, (u32, u32)>,
+    /// Old group records of captains' group orders whose walks all went,
+    /// freed at the update sweep after the given number of updates.
+    pub group_sweeps: Vec<(u32, u32)>,
     /// Whether a member of that group has arrived (`ai_captain_arrived`).
     pub captain_group_arrived: std::collections::BTreeMap<i32, bool>,
     /// The members of that group yet to arrive, and the walks of those that
     /// have (`captain_walks_freed`).
     pub captain_group_left: std::collections::BTreeMap<i32, usize>,
     pub captain_group_walks: std::collections::BTreeMap<i32, Vec<u32>>,
+    /// The unit each of those walks belongs to.
+    pub captain_group_walkers: std::collections::BTreeMap<u32, u32>,
     pub captain_members: std::collections::BTreeMap<i32, Vec<u32>>,
     pub captain_range: std::collections::BTreeMap<i32, u32>,
     /// The two records made after the second initial wisp enters an
@@ -372,6 +377,7 @@ impl ObjectTable {
             captain_group_arrived: Default::default(),
             captain_group_left: Default::default(),
             captain_group_walks: Default::default(),
+            captain_group_walkers: Default::default(),
             pushed_held: Default::default(),
             captain_range: Default::default(),
             late_entangled_records: Vec::new(),
@@ -430,6 +436,7 @@ impl ObjectTable {
             timed_q: Vec::new(),
             dispel_marks: Vec::new(),
             late_frees: Vec::new(),
+            group_sweeps: Vec::new(),
             attack_pairs: Default::default(),
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
@@ -3154,10 +3161,29 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 && let Some(kept) = kept
                 && let Some(owner) = captain_key(state, h)
             {
-                state.table.captain_group_late.insert(owner, (h, kept));
+                // The group record of the order before, its walks replaced by
+                // this one, goes at the sweep of the second update (c-SEA-4:
+                // the Undead 74963 of 160.0 at 162.471176, after the
+                // AttackMoveKill order of 162.431259).
+                if let Some((_, old)) = state.table.captain_group_late.insert(owner, (h, kept)) {
+                    state.table.group_sweeps.push((old, 2));
+                }
                 state.table.captain_group_arrived.insert(owner, false);
                 state.table.captain_group_left.insert(owner, n);
-                state.table.captain_group_walks.remove(&owner);
+                // The walks of the order before still kept go at their units'
+                // next updates (c-SEA-4: ghoul 42460's 75007, 75006 of 160.0
+                // at 162.441238).
+                let pending = state
+                    .table
+                    .captain_group_walks
+                    .remove(&owner)
+                    .unwrap_or_default();
+                for e in pending {
+                    let unit = state.table.captain_group_walkers.remove(&e);
+                    if let Some(e2) = unit.and_then(|u| entries(state, u)) {
+                        e2.stale.push((tick, e));
+                    }
+                }
             }
             let (old, old_walk) = entries(state, h)
                 .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
@@ -10137,6 +10163,9 @@ fn captain_walks_freed(
     let mut all = Vec::new();
     match (owner, left) {
         (Some(o), Some(n)) if n > 0 => {
+            for &e in &walk {
+                state.table.captain_group_walkers.insert(e, h);
+            }
             state
                 .table
                 .captain_group_walks

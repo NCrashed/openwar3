@@ -7900,8 +7900,8 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     }
     table::ai_captain_reorders(state, now);
     // A group not gathered at its captain: the agent is put by the member
-    // nearest the target point, on the first free spot round it, and starts
-    // its walk again from there; its first walk goes at the next update
+    // nearest the members' mean place, on the first free spot round it, and
+    // starts its walk again from there; its first walk goes at the next update
     // (c-SEA-4: the Undead agent put at (9008, 4752) by ghoul 43414 at
     // 162.431259, 75751 .. 75753, its 75703, 75704 freed at 162.441238; the
     // Human one of 157.765961, its group gathered, stays).
@@ -7909,9 +7909,24 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     if gathered {
         return;
     }
+    // Nearest the members' mean place (c-SEA-4: (8845.01, 4848.56) of the
+    // seven Undead members, ghoul 43414 at 162.0 from it).
+    let places: Vec<[u32; 2]> = members
+        .iter()
+        .filter_map(|&h| state.unit(Some(h)).map(|u| [u.x, u.y]))
+        .collect();
+    if places.is_empty() {
+        return;
+    }
+    let count = i2r(places.len() as i32);
+    let mut sum = [0u32; 2];
+    for p in &places {
+        sum = [add(sum[0], p[0]), add(sum[1], p[1])];
+    }
+    let centre = [div(sum[0], count), div(sum[1], count)];
     let squared = |h: &u32| {
         state.unit(Some(*h)).map_or(f32::MAX, |u| {
-            let (dx, dy) = (sub(point[0], u.x), sub(point[1], u.y));
+            let (dx, dy) = (sub(centre[0], u.x), sub(centre[1], u.y));
             f32::from_bits(add(mul(dx, dx), mul(dy, dy)))
         })
     };

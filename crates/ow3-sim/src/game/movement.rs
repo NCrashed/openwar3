@@ -4196,15 +4196,23 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // The walk objects it gave up are freed at its update (SPEC-0024).
         super::table::unit_updated(state, h);
         super::table::follow_leg_ended(state, h);
-        // A move on the captain follows the captain's own agent where it
-        // stands now (c-SEA-4: ghoul 43329 at 162.441238 within reach of the
-        // agent put at (9008, 4752), turning in place; its search of
-        // 162.950201 to the agent walked on to (9111.53, 4769.92)).
+        // A move on the captain follows the captain's own agent: its target
+        // point is the agent's place at its first update and again every
+        // 0.5 s (c-SEA-4: ghoul 43329 at 162.441238 within reach of the
+        // agent put at (9008, 4752), turning in place; ghoul 42830 measuring
+        // to (9008, 4752) to 162.920242, its search of 162.950180 to the
+        // agent walked on to (9111.53, 4769.92)).
+        // PROVISIONAL: the 0.5 s refresh is read on this one pair.
+        let due = state.captain_targets.get(&h).is_none_or(|&(given, at)| {
+            given != m.given || real_of(sub(state.move_clock, at)) >= 0.5
+        });
         if m.order == Order::Point
+            && due
             && state.captain_walkers.contains_key(&h)
             && let Some(key) = super::table::captain_key(state, h)
             && let Some(agent) = state.captain_agents.get(&key)
         {
+            state.captain_targets.insert(h, (m.given, state.move_clock));
             let min = [state.world_bounds[0], state.world_bounds[1]];
             let dt = sub(state.move_clock, agent.since);
             let now = [
@@ -5567,6 +5575,20 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             continue;
         };
         if m.arrived && (facing_done || plain_move) && begin_attack.is_none() {
+            // One moving on its attack captain stays on its move within the
+            // agent's reach, testing it again at each update, and searches
+            // again once the agent has walked out of it (c-SEA-4: ghoul 42830
+            // standing from 162.680699, its search of 162.950201).
+            if assault_member && on_captain_walk && m.order == Order::Point {
+                let mut kept = m;
+                kept.arrived = false;
+                // Its next search keeps that walk (c-SEA-4: ghoul 42830's of
+                // 162.950180, no record taken).
+                u.entries.walk_ready = true;
+                u.movement = Some(kept);
+                still.push(h);
+                continue;
+            }
             // A plain move that ended before its facing: the unit still
             // turns to its heading at its updates (c-RTW-3: footman (825,
             // 828), facing 5.754847 at 2227, 5.754558 at 2233).

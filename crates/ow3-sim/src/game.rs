@@ -1562,6 +1562,9 @@ pub struct State {
     /// Units walking on a move to their captain object (`training`), with
     /// the reach in cells they arrive within at their cluster's places.
     captain_walkers: BTreeMap<u32, u32>,
+    /// The order and movement clock at which each unit moving on its
+    /// captain last took the agent's place as its target point.
+    captain_targets: BTreeMap<u32, (u64, u32)>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1796,6 +1799,7 @@ impl State {
             paid_walking: BTreeSet::new(),
             deliver_at_once: BTreeSet::new(),
             captain_walkers: BTreeMap::new(),
+            captain_targets: BTreeMap::new(),
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),

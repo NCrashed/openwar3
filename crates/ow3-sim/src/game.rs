@@ -7861,20 +7861,7 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
         return;
     };
     state.ai_attack_points.insert(key, point);
-    // Its own agent walks there with the group, at the slowest member's
-    // speed (SPEC-0027; c-SEA-4: 270 with the footmen and the Blood Mage).
-    // PROVISIONAL: the speed rule is not read.
-    let speed = state
-        .table
-        .captain_members
-        .get(&key)
-        .into_iter()
-        .flatten()
-        .filter_map(|&h| state.unit(Some(h)))
-        .filter_map(|u| state.data.units.get(&u.type_id))
-        .map(|t| t.speed)
-        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
-        .unwrap_or(0);
+    let speed = attack_agent_speed(state, key, point);
     if let Some(&home) = state.ai_captains.get(&key) {
         follow::agent_order(state, key, player, home, point, speed);
     }
@@ -7962,5 +7949,37 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     let next = state.ticks + 1;
     for &e in old.iter().rev() {
         state.table.late_frees.push((next, e));
+    }
+}
+
+/// The speed of attack captain `key`'s own agent walking to `point` at a
+/// group order: the members' lowest move speed, scaled by (68 + n) / 92
+/// for n members when not all of them are counted at the captain and the
+/// point is not its home (SPEC-0027; c-SEA-4: the Undead 270 x 75 / 92 =
+/// 220.11 at 162.431259 with 3 of 7 counted, 270 at 163.000; the Human 270
+/// at 157.765961, all counted).
+pub(super) fn attack_agent_speed(state: &State, key: i32, point: [u32; 2]) -> u32 {
+    let members = state.table.captain_members.get(&key);
+    let lowest = members
+        .into_iter()
+        .flatten()
+        .filter_map(|&h| state.unit(Some(h)))
+        .filter_map(|u| state.data.units.get(&u.type_id))
+        .map(|t| t.speed)
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+        .unwrap_or(0);
+    let n = members.map_or(0, |m| m.len());
+    let ready = members.map_or(0, |m| {
+        m.iter()
+            .filter(|h| state.table.captain_counted.contains(h))
+            .count()
+    });
+    let home = state.ai_captains.get(&key).copied().unwrap_or(point);
+    let away = (f32::from_bits(sub(point[0], home[0]))).abs() > 0.001
+        || (f32::from_bits(sub(point[1], home[1]))).abs() > 0.001;
+    if ready < n && away {
+        div(mul(lowest, i2r(68 + n as i32)), i2r(92))
+    } else {
+        lowest
     }
 }

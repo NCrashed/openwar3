@@ -4124,6 +4124,40 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         let Some(mut m) = u.movement else {
             continue;
         };
+        // A member of an attack group whose captain's agent walks, faster
+        // than it and with its next place within its reach plus 4 cells of
+        // its goal, walks at 0.95 of the agent's speed (SPEC-0027; c-SEA-4:
+        // ghoul 42830 at 209.10 at 162.561, 5.00 cells from the agent).
+        let speed = match super::table::captain_key(state, h)
+            .filter(|&k| k >= super::table::ATTACK_CAPTAIN)
+            .and_then(|k| state.captain_agents.get(&k))
+        {
+            Some(agent)
+                if agent.velocity != [0, 0]
+                    && real_of(speed) > real_of(agent.speed)
+                    && matches!(m.order, Order::Point) =>
+            {
+                let reach = state.captain_walkers.get(&h).copied().unwrap_or(ARRIVAL);
+                let dt = mul(crate::timers::TICK, 6.0f32.to_bits());
+                let here = relative([u.x, u.y], min);
+                let goal = relative(m.target, min);
+                let next = [
+                    add(here[0], mul(m.velocity[0], dt)),
+                    add(here[1], mul(m.velocity[1], dt)),
+                ];
+                let (dx, dy) = (
+                    mul(sub(goal[0], next[0]), CELL),
+                    mul(sub(goal[1], next[1]), CELL),
+                );
+                let limit = add(reach, 4.0f32.to_bits());
+                if real_of(add(mul(dx, dx), mul(dy, dy))) <= real_of(mul(limit, limit)) {
+                    mul(0.95f32.to_bits(), agent.speed)
+                } else {
+                    speed
+                }
+            }
+            _ => speed,
+        };
         // The stored heading at the start of the update (SPEC-0024 below).
         let start_heading = m.heading;
         let class = crate::path::size_class(data.map_or(0, |t| t.collision));

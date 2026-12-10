@@ -3199,11 +3199,28 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             // PROVISIONAL: when it goes is not read.
             let attacking = state.ai_attack_points.contains_key(&key);
             if key >= ATTACK_CAPTAIN && attacking {
-                // (Its pair is kept: `game::ai_attack_move_kill`.)
-                state
-                    .table
-                    .attack_pairs
-                    .insert(key, arrival.iter().skip(1).copied().collect());
+                // (Its pair is kept: `game::ai_attack_move_kill`.) Each group
+                // order sets the agent's speed again (c-SEA-4: the Undead
+                // agent back at 270 at 163.000).
+                if !arrival.is_empty() {
+                    // Its old pair goes at the next update (c-SEA-4: the
+                    // Undead agent's 75753, 75752 at 163.010056).
+                    let old = state
+                        .table
+                        .attack_pairs
+                        .insert(key, arrival.iter().skip(1).copied().collect())
+                        .unwrap_or_default();
+                    let next = state.ticks + 1;
+                    for &e in old.iter().rev() {
+                        state.table.late_frees.push((next, e));
+                    }
+                    if let Some(&point) = state.ai_attack_points.get(&key) {
+                        let speed = super::attack_agent_speed(state, key, point);
+                        if let Some(agent) = state.captain_agents.get_mut(&key) {
+                            agent.speed = speed;
+                        }
+                    }
+                }
             } else if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
                 if let Some(&last_member) = ordered.last() {
                     let pair = arrival.iter().skip(1).rev().copied().collect();

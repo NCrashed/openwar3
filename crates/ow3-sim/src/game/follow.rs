@@ -2115,7 +2115,7 @@ pub struct CaptainAgent {
     pub(super) since: u32,
     pub(super) velocity: [u32; 2],
     pub(super) heading: u32,
-    speed: u32,
+    pub(super) speed: u32,
     /// The point of its order (relative world), and whether the group's
     /// search and its own are still to come.
     goal: Option<[u32; 2]>,
@@ -2133,7 +2133,7 @@ pub struct CaptainAgent {
 /// The turn of a captain's agent per update.
 const AGENT_TURN: f32 = 0.4;
 /// The turn below which a walking agent keeps its speed.
-const AGENT_WINDOW: f32 = 0.2;
+const AGENT_WINDOW: f32 = 0.25;
 
 /// Captain `key` of player `owner` sends its agent from `from` to `goal`
 /// (absolute world), walking at `speed`: the group's search and its own
@@ -2287,8 +2287,9 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         return;
     }
     // A turn of more than a little stops it for an update (c-SEA-4: 0.27 at
-    // 159.202972 stopping, 0.088 at 158.090286 not).
-    // PROVISIONAL: the limit, taken as 0.2, is not read.
+    // 159.202972 stopping; 0.088 at 158.090286 and the Undead agent's 0.2107
+    // at 162.531052 not).
+    // PROVISIONAL: the limit, taken as 0.25, is not read.
     let small = d.abs() <= AGENT_WINDOW;
     // Its look-ahead: a moving unit in its way makes it wait (SPEC-0021;
     // c-SEA-4: the Blood Mage at 159.352661, a wait of 4).

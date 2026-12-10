@@ -1260,18 +1260,33 @@ fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
             real_of(place[0]).floor() as i32,
             real_of(place[1]).floor() as i32,
         );
-        let blocked = state.building_cells.contains_key(&cell)
-            || state
-                .grid
-                .as_ref()
-                .is_some_and(|g| !g.passable(cell.0, cell.1));
+        // The place is checked by a high-level search of limit 30 from the
+        // waypoint: kept when reached at a cost of 20 or less, the waypoint
+        // when reached at more, and the best node reached when not reached
+        // (SPEC-0025; c-SEA-4: the Crypt Lord's place of 160.0 on the
+        // Necropolis moved to (657, 541) cells; the Blood Mage's of 134.0 on
+        // the town hall to the waypoint, no node nearer).
+        let class = state
+            .unit(Some(h))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .map_or(0, |t| crate::path::size_class(t.collision));
+        let moved = match state.grid.as_ref() {
+            _ if o[0] == 0 && o[1] == 0 => None,
+            Some(g) => match crate::path::high_level_path_cost(g, w, place, class, 30) {
+                Some((_, cost)) if cost <= 20 => None,
+                Some(_) => Some(w),
+                None => Some(crate::path::high_level_best(g, w, place, class, 30).unwrap_or(w)),
+            },
+            None => state.building_cells.contains_key(&cell).then_some(w),
+        };
+        let blocked = moved.is_some();
         state.member_now.insert(h, place);
         if blocked {
             state.members_at_waypoint.insert(h);
         } else {
             state.members_at_waypoint.remove(&h);
         }
-        let place = if blocked { w } else { place };
+        let place = moved.unwrap_or(place);
         // A member whose new place lies in the square of the place of its
         // last search keeps its path and that place (SPEC-0025, "When a
         // member searches again"; c-RTW-3 tick 5539).

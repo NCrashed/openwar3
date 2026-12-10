@@ -1477,3 +1477,21 @@ mod tests {
         assert!(found.points.len() > 2);
     }
 }
+
+/// Where a group member's place is moved by its check (SPEC-0025): a
+/// high-level search with limit `limit` from the formation's centre `s` to
+/// the place `g` (cells). `None` when it reaches the place; else the best
+/// node it reached, in cells (the start when it got no nearer).
+pub fn high_level_best(
+    grid: &Grid,
+    s: [u32; 2],
+    g: [u32; 2],
+    class: u8,
+    limit: u32,
+) -> Option<[u32; 2]> {
+    let found = high_level_limited(grid, s, g, class, limit)?;
+    if found.reached {
+        return None;
+    }
+    found.points.last().map(|&p| p.map(|c| add(c, c)))
+}

@@ -10238,8 +10238,9 @@ fn graveyard_corpses(state: &super::State, type_id: i32) -> usize {
 /// once it has one (`AttackMoveKill`), else its home.
 fn captain_point(state: &super::State, key: i32) -> Option<[u32; 2]> {
     state
-        .ai_attack_points
+        .captain_goal_override
         .get(&key)
+        .or_else(|| state.ai_attack_points.get(&key))
         .or_else(|| state.ai_captains.get(&key))
         .copied()
 }

@@ -778,6 +778,9 @@ pub struct Cluster {
     /// The members' positions at the order, in cells: the first update
     /// lays the cluster out from them (c-RTW-3 tick 5497).
     at_order: Vec<[u32; 2]>,
+    /// The position, in cells, of the member nearest the goal as it was at
+    /// the order: the formation angle starts there (SPEC-0025).
+    lead: Option<[u32; 2]>,
     /// The waypoints in cells relative to the world corner, from the
     /// first update on, and the current one.
     waypoints: Vec<[u32; 2]>,
@@ -916,10 +919,32 @@ pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2], 
             .iter()
             .map(|m| m.position)
             .collect();
+            // The leader's place as at the order, against the goal of that
+            // moment (c-SEA-4: the Crypt Lord at 162.431259, nearest the
+            // captain agent's place before AttackMoveKill moved it).
+            let lead_goal = state.cluster_lead_goal.unwrap_or(target);
+            let lead_goal = mul_both(
+                relative(lead_goal, [state.world_bounds[0], state.world_bounds[1]]),
+                CELL,
+            );
+            let lead = {
+                let squared = |p: [u32; 2]| {
+                    let (dx, dy) = (sub(lead_goal[0], p[0]), sub(lead_goal[1], p[1]));
+                    real_of(add(mul(dx, dx), mul(dy, dy)))
+                };
+                let mut best: Option<[u32; 2]> = None;
+                for &p in &at_order {
+                    if best.is_none_or(|b| squared(p) < squared(b)) {
+                        best = Some(p);
+                    }
+                }
+                best
+            };
             state.clusters.push(Cluster {
                 members,
                 goal: target,
                 first,
+                lead,
                 at_order,
                 waypoints: Vec::new(),
                 current: 0,
@@ -1000,7 +1025,7 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 .unwrap_or(0);
             cluster.waypoints = cluster_path(state, members[leader].position, goal, class);
             let w = cluster.waypoints[0];
-            let lead = members[leader].position;
+            let lead = cluster.lead.unwrap_or(members[leader].position);
             cluster.angle = angle(sub(w[0], lead[0]), sub(w[1], lead[1]));
             cluster.offsets = super::formation::offsets(&members, cluster.angle);
             send_to_places(state, cluster, min);

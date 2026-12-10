@@ -1565,6 +1565,12 @@ pub struct State {
     /// The order and movement clock at which each unit moving on its
     /// captain last took the agent's place as its target point.
     captain_targets: BTreeMap<u32, (u64, u32)>,
+    /// The goal of an attack captain's group order other than its target, for
+    /// the call that lays it out (`ai_attack_move_kill`).
+    pub(super) captain_goal_override: BTreeMap<i32, [u32; 2]>,
+    /// The goal a group order's cluster leaders are chosen against at the
+    /// order, when it differs from the goal they walk to (`form_clusters`).
+    pub(super) cluster_lead_goal: Option<[u32; 2]>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1800,6 +1806,8 @@ impl State {
             deliver_at_once: BTreeSet::new(),
             captain_walkers: BTreeMap::new(),
             captain_targets: BTreeMap::new(),
+            captain_goal_override: BTreeMap::new(),
+            cluster_lead_goal: None,
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),
@@ -7889,52 +7897,32 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
         state.table.ai_captain_moves.retain(|&(_, m)| m != h);
         state.table.ai_captain_moves.push((now, h));
     }
-    table::ai_captain_reorders(state, now);
     // A group not gathered at its captain: the agent is put by the member
     // nearest the members' mean place, on the first free spot round it, and
     // starts its walk again from there; its first walk goes at the next update
     // (c-SEA-4: the Undead agent put at (9008, 4752) by ghoul 43414 at
     // 162.431259, 75751 .. 75753, its 75703, 75704 freed at 162.441238; the
-    // Human one of 157.765961, its group gathered, stays).
+    // Human one of 157.765961, its group gathered, stays). The members'
+    // group goal is then that place (c-SEA-4: the Crypt Lord, 33702 and
+    // 42460 laid out round (9008, 4752) at 162.441238).
     // PROVISIONAL: the test of a gathered group is a guess.
-    if gathered {
-        return;
+    let spot = (!gathered).then(|| agent_spot(state, &members)).flatten();
+    if let Some(spot) = spot {
+        state.captain_goal_override.insert(key, spot);
+        // Its leader is chosen against the agent's place before it moves
+        // (SPEC-0025, "Formation angle and leader").
+        let min = [state.world_bounds[0], state.world_bounds[1]];
+        state.cluster_lead_goal = state
+            .captain_agents
+            .get(&key)
+            .map(|a| movement::absolute(a.origin, min));
     }
-    // Nearest the members' mean place (c-SEA-4: (8845.01, 4848.56) of the
-    // seven Undead members, ghoul 43414 at 162.0 from it).
-    let places: Vec<[u32; 2]> = members
-        .iter()
-        .filter_map(|&h| state.unit(Some(h)).map(|u| [u.x, u.y]))
-        .collect();
-    if places.is_empty() {
-        return;
-    }
-    let count = i2r(places.len() as i32);
-    let mut sum = [0u32; 2];
-    for p in &places {
-        sum = [add(sum[0], p[0]), add(sum[1], p[1])];
-    }
-    let centre = [div(sum[0], count), div(sum[1], count)];
-    let squared = |h: &u32| {
-        state.unit(Some(*h)).map_or(f32::MAX, |u| {
-            let (dx, dy) = (sub(centre[0], u.x), sub(centre[1], u.y));
-            f32::from_bits(add(mul(dx, dx), mul(dy, dy)))
-        })
-    };
-    let mut nearest: Option<(u32, f32)> = None;
-    for h in &members {
-        let d = squared(h);
-        if nearest.is_none_or(|(_, n)| d < n) {
-            nearest = Some((*h, d));
-        }
-    }
-    let Some((near, _)) = nearest else {
+    table::ai_captain_reorders(state, now);
+    state.captain_goal_override.remove(&key);
+    state.cluster_lead_goal = None;
+    let Some(spot) = spot else {
         return;
     };
-    let Some(at) = state.unit(Some(near)).map(|u| [u.x, u.y]) else {
-        return;
-    };
-    let spot = widgets::marker_place(state, at);
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let clock = state.move_clock;
     if let Some(agent) = state.captain_agents.get_mut(&key) {
@@ -7954,6 +7942,42 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     for &e in old.iter().rev() {
         state.table.late_frees.push((next, e));
     }
+}
+
+/// Where an attack captain's agent is put for a group not gathered: the
+/// first free spot round the member nearest the members' mean place
+/// (c-SEA-4: (8845.01, 4848.56) of the seven Undead members, ghoul 43414
+/// at 162.0 from it).
+fn agent_spot(state: &State, members: &[u32]) -> Option<[u32; 2]> {
+    let places: Vec<[u32; 2]> = members
+        .iter()
+        .filter_map(|&h| state.unit(Some(h)).map(|u| [u.x, u.y]))
+        .collect();
+    if places.is_empty() {
+        return None;
+    }
+    let count = i2r(places.len() as i32);
+    let mut sum = [0u32; 2];
+    for p in &places {
+        sum = [add(sum[0], p[0]), add(sum[1], p[1])];
+    }
+    let centre = [div(sum[0], count), div(sum[1], count)];
+    let squared = |h: &u32| {
+        state.unit(Some(*h)).map_or(f32::MAX, |u| {
+            let (dx, dy) = (sub(centre[0], u.x), sub(centre[1], u.y));
+            f32::from_bits(add(mul(dx, dx), mul(dy, dy)))
+        })
+    };
+    let mut nearest: Option<(u32, f32)> = None;
+    for h in members {
+        let d = squared(h);
+        if nearest.is_none_or(|(_, n)| d < n) {
+            nearest = Some((*h, d));
+        }
+    }
+    let (near, _) = nearest?;
+    let at = state.unit(Some(near)).map(|u| [u.x, u.y])?;
+    Some(widgets::marker_place(state, at))
 }
 
 /// The speed of attack captain `key`'s own agent walking to `point` at a

@@ -4197,13 +4197,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     && matches!(m.order, Order::Point) =>
             {
                 let reach = state.captain_walkers.get(&h).copied().unwrap_or(ARRIVAL);
-                let dt = mul(crate::timers::TICK, 6.0f32.to_bits());
+                // Its next place: where this update's step puts it, its place
+                // now (c-SEA-4: ghoul 42894 uncapped at 162.560989, 8.90 cells
+                // from the agent, capped at 162.590927, 8.68).
                 let here = relative([u.x, u.y], min);
                 let goal = relative(m.target, min);
-                let next = [
-                    add(here[0], mul(m.velocity[0], dt)),
-                    add(here[1], mul(m.velocity[1], dt)),
-                ];
+                let next = here;
                 let (dx, dy) = (
                     mul(sub(goal[0], next[0]), CELL),
                     mul(sub(goal[1], next[1]), CELL),
@@ -4266,7 +4265,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 add(agent.origin[0], mul(agent.velocity[0], dt)),
                 add(agent.origin[1], mul(agent.velocity[1], dt)),
             ];
-            m.target = absolute(now, min);
+            let refreshed = absolute(now, min);
+            // A walker whose target point moved searches again at once,
+            // keeping its walk (c-SEA-4: ghoul 42894 at 162.950201, its path
+            // to the agent's new place, no record taken).
+            if refreshed != m.target && state.paths.remove(&h).is_some() {
+                if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                    u.entries.walk_ready = true;
+                }
+            }
+            m.target = refreshed;
         }
         let Some(Object::Unit(u)) = state.objects.get(&h) else {
             continue;

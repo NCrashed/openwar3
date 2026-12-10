@@ -4491,7 +4491,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 let off = super::facing::angle_difference(to, m.heading);
                 // One its AI sent home for an assault faces the centre at
                 // once and delivers (c-SEA-4: ghoul 42830 at 160.580109).
-                if state.assault_return_kept.contains_key(&h) {
+                // Turned to within 0.2 it keeps its heading (c-SEA-4: ghoul
+                // 42894 at 161.752716, 0.0726 off, heading 1.5707 kept).
+                if state.assault_return_kept.contains_key(&h) && real_of(off).abs() > 0.2 {
                     m.heading = to;
                     state.deliver_at_once.insert(h);
                 } else if real_of(off).abs() <= 0.2 {

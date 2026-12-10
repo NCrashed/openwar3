@@ -156,6 +156,22 @@ behind it, each 5.5 cells further back plus the rows inside a rank; the
 places of a row are spread evenly over the width of the widest rank,
 and a single member stands in the middle.
 
+Example (c-SEA-4, the Undead attack group's whole-second order of
+163.000 to (10847, 6049), 7 members, all rank 0, `r` = 1.0): the leader
+is ghoul 33702 (nearest to the goal), at (667.1803, 538.4213) cells;
+the first waypoint of the cluster's path from it is `W` = (690.5,
+542.5), so `A` = 0.1732 (`S` = 0.17229528, `Co` = 0.98504519). `Dk` =
+2, `cols` = 3, `Wmax` = 14, rows at depth 0, -4.5, -9. Sorted by `u`
+the rows are (33702, 43414, Crypt Lord), (43329, 42830, 42894),
+(42460); sorted by `w` inside a row the places are 43414 (0, 1), 33702
+(0, 7), Crypt Lord (0, 13), 42894 (-4.5, 1), 42830 (-4.5, 7), 43329
+(-4.5, 13), 42460 (-9, 7). The means are (-3.2142859, 7.0), and the
+offsets in cells are 42830 (-1.2665, -0.2215), 43414 (4.2000,
+-5.3565), 43329 (-2.3003, 5.6887), 42894 (-0.2327, -6.1318), Crypt
+Lord (2.1324, 6.4641), 33702 (3.1662, 0.5538), 42460 (-5.6992,
+-0.9969); the game's values agree to 0.001. Each member walks to `W`
+plus its offset.
+
 ### Where the members walk
 
 Each member walks to the cluster's current waypoint plus its offset (see

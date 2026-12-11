@@ -490,6 +490,15 @@ moved; hidden units (inside the mine) are not.
   whose footprints share two cells are not pushed (`c-SEA-1` 25.046797
   below), and a worker 51 apart is not pushed either.
 
+The same push is made when a worker arrives at its tree (the update in
+which it takes its records for the tree). `c-SEA-4` 168.533569: peasant
+41372 arrives at its tree at (8310.31, -10180.05). Peasant 43271 of the
+same player, walking past, is 21.1 away after its own step of that tick,
+(8331.36, -10181.93). It is moved to the cell centre (8368, -10224) and
+then waits for 41372 (vector
+`game-data/1.27b/replays/c-SEA-4.peasant43271-167.09-169.26.tsv`). Only this one case was read;
+the distance test was assumed to be the mine's.
+
 Checks (more in `c-SEA-1.push-distance-checks.tsv`, where the split is
 between 31.80, pushed, and 32.65, not pushed):
 

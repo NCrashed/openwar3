@@ -1062,12 +1062,15 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             })
             .collect();
         let w = cluster.waypoints[cluster.current];
-        let distances: Vec<u32> = members
+        // So are the distances of the near test (c-SEA-4: footman 43219 at
+        // 4.04 cells at 161.243729 by its place before the step, the
+        // cluster going on at 161.273666).
+        let distances: Vec<u32> = at_update
             .iter()
             .zip(&cluster.offsets)
-            .map(|(m, o)| {
+            .map(|(p, o)| {
                 let place = [add(w[0], o[0]), add(w[1], o[1])];
-                let (dx, dy) = (sub(place[0], m.position[0]), sub(place[1], m.position[1]));
+                let (dx, dy) = (sub(place[0], p[0]), sub(place[1], p[1]));
                 add(mul(dx, dx), mul(dy, dy))
             })
             .collect();

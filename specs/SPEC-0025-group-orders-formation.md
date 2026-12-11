@@ -510,7 +510,10 @@ At every cluster update, unless the cluster is at its last waypoint:
 
 - `near` = the members that have not arrived and whose squared distance
   from their place is below 256 (16 cells; 16, that is 4 cells, for
-  clusters with a flag not seen set);
+  clusters with a flag that is set for the AI captain's group walk:
+  seen in c-SEA-4, Human attack group of 157.77, where 43219 at 4.04
+  cells kept the cluster waiting at 161.2437 and at 3.79 let it go on
+  at 161.273666);
 - if at least one member has arrived and every other member has arrived
   or is near, the cluster goes on to the next waypoint. While the
   countdown of "Members that wait for their rank to pass" runs, one

@@ -450,6 +450,32 @@ At 168.563507 peasant 43271 (cycle-only cells) waits for 41372 walking
 to its work spot. From 167.9 to 168.4 the two walk side by side, down to
 5.9 apart, both cycle-only, and neither sees the other.
 
+**Place set again from the world position.** At some steps of the cycle
+the game puts the worker's movement place back to the unit's position in
+world units:
+- the end of its work at a tree (`c-SEA-4` peasant 41372: 149.343475,
+  164.432098);
+- its delivery at the hall (151.374252);
+- the start of its next walk to the tree (166.612564).
+In cells of SPEC-0020, with `L` and `B` the map's left and bottom edge in
+world units (`-12288` in `c-SEA-4`) and `P` the unit's world position (the
+cell place converted to world units when it was last stored):
+`T = (sub(Px, L) / 32, sub(Py, B) / 32)` (the division by 32 lowers the
+exponent by 5); `C = add(p, mul(v, e))` (the current place, `e` the
+elapsed time); `delta = sub(T, C)` per coordinate; the new place is
+`add(C, delta)` per coordinate. All operations are those of SPEC-0004.
+Because world units have fewer bits after the point, `T` can differ from
+the old place by a few units of the last place.
+`add` ignores an operand 23 or more binary orders smaller (SPEC-0004), so
+a `delta` of one unit of the last place leaves the place unchanged, and
+two units change it.
+Read in the game for 41372 (velocity 0 at all four):
+- 151.374252: y `0x42966D5E` (75.213608), world -9881.1640625 =
+  `0xC61A64A8`, back `0x42966D60`, `delta` `0x37800000` (2^-16), new y
+  `0x42966D60`; x `0x44215C7A` unchanged;
+- 149.343475 and 164.432098: `delta` y `0x37000000` (2^-17, one unit at
+  y 64.0), so no change; at 166.612564 `delta` is 0.
+
 A worker on a build order checks with the ground kind only, so it passes
 the cells of cycle workers as well; its own cells are ordinary.
 `c-SEA-4` 0.33 .. 0.45:

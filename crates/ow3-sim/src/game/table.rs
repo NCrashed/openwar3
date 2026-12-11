@@ -3057,6 +3057,14 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
 /// PROVISIONAL: read on this one, the rule of whole seconds a guess; when
 /// the kept ones go is not read.
 pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
+    let tick = state.table.now;
+    for e in ai_captain_reorders_held(state, next) {
+        state.table.free(tick, e, "AI captain: order");
+    }
+}
+
+/// The same, the old orders' parts given back to be freed by the caller.
+pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> Vec<u32> {
     ai_captain_checks(state, next);
     let due: Vec<(u32, u32)> = state
         .table
@@ -3066,7 +3074,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
         .filter(|&(at, _)| f32::from_bits(at) <= f32::from_bits(next))
         .collect();
     if due.is_empty() {
-        return;
+        return Vec::new();
     }
     state
         .table
@@ -3138,10 +3146,22 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
                 state.table.free(tick, r, "AI captain: order record");
             }
             let order = state.table.take(tick, "AI captain: order");
+            // A walk of the order before still kept goes at the unit's next
+            // update (c-SEA-4: ghoul 42460's 75749, 75748 of 162.431259 at
+            // 163.010056, after the AttackMoveKill order of 163.0).
+            let next = state.unit(Some(h)).and_then(|u| u.movement).map_or_else(
+                || super::movement::next_update_after(tick),
+                |m| m.next_update,
+            );
             // What its next harvest order frees around its own (c-SEA-1: ghoul
             // 10641 at 82.099998: 21785, 21919, then 21910 .. 21906, 21904; its
             // walk 21918, 21917 in the next tick and 21902 at its next update).
             if let Some(e) = entries(state, h) {
+                let old_walk = std::mem::take(&mut e.captain_walk);
+                if !old_walk.is_empty() {
+                    e.stale.extend(old_walk.into_iter().map(|w| (tick, w)));
+                    e.stale_update = Some(next);
+                }
                 let tail = (e.computer_kept.len() > 2).then(|| e.computer_kept.remove(2));
                 e.captain_cleanup = tail
                     .into_iter()
@@ -3376,9 +3396,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
             }
         }
     }
-    for e in frees {
-        state.table.free(tick, e, "AI captain: order");
-    }
+    frees
 }
 
 /// Unit `h`'s order of the game (a creep's walk home) ends at its point:

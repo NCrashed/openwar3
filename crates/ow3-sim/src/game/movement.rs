@@ -1229,9 +1229,9 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
 }
 
 /// A member has walked once its speed was above 0.01 cells per second
-/// (squared, in world units per second), and all have after this many
+/// (squared, in cells per second), and all have after this many
 /// updates on the first path (SPEC-0025).
-const WALKED_SQUARED: f32 = 0.1024;
+const WALKED_SQUARED: f32 = 0.0001;
 const ALL_WALK_AFTER: u32 = 65;
 
 /// Whether unit `h` is a member of a cluster or follows a group order.

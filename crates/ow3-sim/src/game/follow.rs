@@ -240,9 +240,12 @@ fn close(a: [u32; 2], b: [u32; 2]) -> bool {
     real(add(mul(dx, dx), mul(dy, dy))) <= real(mul(ARRIVAL, ARRIVAL))
 }
 
-/// The squared speed of velocity `v` as SPEC-0021 compares it.
+/// The squared speed of velocity `v` as SPEC-0021 compares it: in cells
+/// per second, each step rounded to a float (c-SEA-4: peasants 43271 and
+/// 41372 both 0x420D03FA at 168.563507, equal, so 43271 waits).
 pub fn squared_speed(v: [u32; 2]) -> u32 {
-    add(mul(v[1], v[1]), mul(v[0], v[0]))
+    let (x, y) = (mul(v[0], CELL), mul(v[1], CELL));
+    add(mul(x, x), mul(y, y))
 }
 
 /// Step 1 of SPEC-0020: from waypoint `current`, the first waypoint at

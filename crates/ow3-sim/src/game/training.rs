@@ -279,6 +279,10 @@ fn finish_ai_worker(
             // It walks to the captain object's place (`town_markers`).
             let place = s.ai_captain_places.get(&owner).copied().unwrap_or(captain);
             super::movement::point_order(&mut s, unit, "move", place);
+            // Its first update is that of this tick if it has one, as a
+            // worker's (c-SEA-4: archer 40021 trained at 161.599579, its
+            // search at 161.602982).
+            super::movement::ordered_before_update(&mut s, unit);
             let reach = captain_reach(&s, type_id);
             s.captain_walkers.insert(unit, reach);
             super::table::ai_captain_ordered(&mut s, unit);

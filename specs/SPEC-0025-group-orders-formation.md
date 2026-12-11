@@ -263,6 +263,20 @@ is in a state that excludes it (blocked, searching or waiting on its
 path, among others; open question 3), the countdown is set to 66
 updates instead.
 
+Another such state: a member whose place `W` plus offset was replaced
+at an earlier step because the short high-level check of that place
+(a search from `W` with a limit of 30 steps) cost more than 20 or found
+no path (the place then becomes `W` or a fallback point); when this
+mark is cleared was not read. Read in
+`c-SEA-4`, Human attack group (footman 43219 rank 0, r 0.96875; Blood
+Mage 42608 rank 2, r 1.0): the mage is held at 161.243729 (axis gap to
+the footman ahead 3.9587 < 0.96875 + 1 + 1.0 + 1 = 3.96875; 3.9933 at
+the update before) and, with the new angle, at 161.273666 (gap 3.7651),
+where it only turns to its new place (heading 2.7856). At 161.273666
+member 42667's place is replaced, so at 161.303604 the rule is
+suspended and the mage searches and walks. Vector:
+`game-data/1.27b/replays/c-SEA-4.human-hold-161.18-161.30.tsv`.
+
 One such state, read in `c-SEA-2`: a member whose current local path
 does not end at its goal (its search ended at the closest node,
 SPEC-0020) excludes it. The captain's group of 119.0 (footman 11951
@@ -512,8 +526,9 @@ At every cluster update, unless the cluster is at its last waypoint:
   from their place is below 256 (16 cells; 16, that is 4 cells, for
   clusters with a flag that is set for the AI captain's group walk:
   seen in c-SEA-4, Human attack group of 157.77, where 43219 at 4.04
-  cells kept the cluster waiting at 161.2437 and at 3.79 let it go on
-  at 161.273666);
+  cells kept the cluster waiting at the update of 161.213791 and at 3.79
+  let it go on at the update of 161.243729; the members use `W'` from
+  161.273666);
 - if at least one member has arrived and every other member has arrived
   or is near, the cluster goes on to the next waypoint. While the
   countdown of "Members that wait for their rank to pass" runs, one
@@ -559,6 +574,13 @@ the first cluster step after its member arrived. Read in the game:
 local search to (448, 384) in 3367; `c-RYP-1` peasant 4, `W` (353.5,
 375.5) until 847, (360, 380) from 853, member search to (180, 190) in
 853. No new 5000 search in either.
+
+The test is made after the members' steps and the group speed of the
+update. When the cluster goes on, every member's own path is dropped at
+that point; the velocities set by the update's steps are kept, so a
+walking member moves on with its last velocity, and at the next update
+it has no path and searches to its new place (c-SEA-4 161.243729:
+43219 keeps (-203.02, 177.99) and searches at 161.273666).
 
 When the cluster goes on to the next waypoint `W'`, the formation angle
 becomes `A = angle(sub(W'x, Wx), sub(W'y, Wy))` (from the old waypoint to

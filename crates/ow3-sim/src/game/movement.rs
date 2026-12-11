@@ -1104,10 +1104,14 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                     .is_some_and(|m| state.ai_group_orders.contains(&m.given))
             });
             let near_place = if ai_walk { 16.0 } else { NEAR_PLACE };
-            let near = arrived
-                .iter()
-                .zip(&distances)
-                .all(|(&a, &d)| a || real_of(d) < near_place);
+            // While the hold rule's countdown runs one arrived member is
+            // enough (SPEC-0025; c-SEA-4: the Human attack cluster going on
+            // at 164.272430 with 42667, its place replaced, far off).
+            let near = cluster.countdown > 0
+                || arrived
+                    .iter()
+                    .zip(&distances)
+                    .all(|(&a, &d)| a || real_of(d) < near_place);
             cluster.stall += 1;
             if near || cluster.stall > STALL {
                 let next = cluster.waypoints[cluster.current + 1];

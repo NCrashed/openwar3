@@ -1085,6 +1085,10 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             })
             .collect();
         let last = cluster.current + 1 == cluster.waypoints.len();
+        // A place replaced as the cluster goes on suspends the hold from the
+        // next update only (c-SEA-4: 42667's at 161.273666, the Blood Mage
+        // held there and walking at 161.303604).
+        let mut went_on = false;
         if !last && arrived.iter().any(|&a| a) {
             // An AI captain's group walk counts members near within 4 cells
             // (SPEC-0025; c-SEA-4: the Human attack cluster going on at
@@ -1113,6 +1117,7 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 cluster.offsets = super::formation::offsets(&members, cluster.angle);
                 send_to_places(state, cluster, min);
                 arrived = ordered.iter().map(|&o| !o).collect();
+                went_on = true;
             }
         }
         // The hold rule is suspended for 66 updates once a member is found
@@ -1127,7 +1132,12 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         } else if cluster
             .members
             .iter()
-            .any(|&h| follow::partial_path(state, h) || state.members_at_waypoint.contains(&h))
+            .any(|&h| follow::partial_path(state, h))
+            || (!went_on
+                && cluster
+                    .members
+                    .iter()
+                    .any(|h| state.members_at_waypoint.contains(h)))
         {
             cluster.countdown = 66;
             true

@@ -1882,7 +1882,14 @@ fn decide(
     });
     follow.next = Next::Search;
     follow.local.clear();
-    Steer::Stand(segment_goal)
+    // A member of a group turns to its own point (c-SEA-4: footman 43219
+    // blocked at 158.479523, heading 2.7465 -> 2.6463 toward (7665.16,
+    // -8945.79)).
+    if walker.cluster > 1 {
+        Steer::Stand(walker.order)
+    } else {
+        Steer::Stand(segment_goal)
+    }
 }
 
 /// The place a member turns to while it goes on waiting: its cluster's

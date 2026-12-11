@@ -4230,6 +4230,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // than it and with its next place within its reach plus 4 cells of
         // its goal, walks at 0.95 of the agent's speed (SPEC-0027; c-SEA-4:
         // ghoul 42830 at 209.10 at 162.561, 5.00 cells from the agent).
+        // Only one moving on its captain: a member sent to its place walks on
+        // at its own speed (c-SEA-4: ghoul 33702 at 270 to 162.980118, 4.3
+        // cells from its place).
         let speed = match super::table::captain_key(state, h)
             .filter(|&k| k >= super::table::ATTACK_CAPTAIN && state.agent_leads.contains(&k))
             .and_then(|k| state.captain_agents.get(&k))
@@ -4237,7 +4240,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             Some(agent)
                 if agent.velocity != [0, 0]
                     && real_of(speed) > real_of(agent.speed)
-                    && matches!(m.order, Order::Point) =>
+                    && matches!(m.order, Order::Point)
+                    && state.captain_walkers.contains_key(&h) =>
             {
                 let reach = state.captain_walkers.get(&h).copied().unwrap_or(ARRIVAL);
                 // Its next place: where this update's step puts it, its place

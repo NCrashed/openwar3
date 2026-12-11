@@ -7881,7 +7881,9 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     if let Some(&home) = state.ai_captains.get(&key) {
         follow::agent_order(state, key, player, home, point, speed);
     }
-    let now = state.timers.time();
+    // Its moves go at the order's world time (c-SEA-4: ghoul 33702's walk cut
+    // at 162.431261, 0.01996 s after its update).
+    let now = state.move_clock;
     let members: Vec<u32> = state
         .table
         .captain_members

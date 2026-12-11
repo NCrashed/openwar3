@@ -2133,12 +2133,30 @@ pub struct CaptainAgent {
     ready: bool,
     /// Updates it still stands, made to wait by a unit it blocked.
     pub(super) wait: u32,
+    /// Its own cluster path to its goal in cells, its current waypoint W,
+    /// whether W moves on at its next update, and whether it is at the
+    /// last.
+    walk: Vec<[u32; 2]>,
+    w: usize,
+    advance: bool,
+    done: bool,
+    /// The span of its last update's step: its place is where that step
+    /// ended, an update ahead of the order-time cut.
+    step: u32,
 }
+
+/// The reach of a captain's agent to its waypoint W, squared cells (6.25
+/// cells, 200 world units; c-SEA-4: the Undead agent arrived 6.20 cells
+/// from (9776, 4912) at 164.751434, 6.18 from (10544, 5680) at 169.072449).
+const AGENT_REACH: f32 = 6.25 * 6.25;
 
 /// The turn of a captain's agent per update.
 const AGENT_TURN: f32 = 0.4;
 /// The turn below which a walking agent keeps its speed.
 const AGENT_WINDOW: f32 = 0.25;
+/// The turn below which a standing agent moves at once (its propWin,
+/// SPEC-0018).
+const AGENT_PROP_WINDOW: f32 = 0.1;
 
 /// Captain `key` of player `owner` sends its agent from `from` to `goal`
 /// (absolute world), walking at `speed`: the group's search and its own
@@ -2165,9 +2183,48 @@ pub(super) fn agent_order(
             heading,
             ..CaptainAgent::default()
         });
+    // A walking agent stops at the order time (c-SEA-4: the Undead agent at
+    // 163.000076, 0.01996 s after its update, then searching at 163.010056).
+    let at = state.move_clock;
+    if agent.velocity != [0, 0] {
+        let dt = sub(sub(at, agent.since), agent.step);
+        agent.origin = [
+            add(agent.origin[0], mul(agent.velocity[0], dt)),
+            add(agent.origin[1], mul(agent.velocity[1], dt)),
+        ];
+        agent.since = at;
+        agent.velocity = [0, 0];
+    }
     agent.goal = Some(super::movement::relative(goal, min));
     agent.speed = speed;
     agent.group_search = true;
+    agent.searched = false;
+    agent.local.clear();
+    agent.ready = false;
+    agent.walk.clear();
+    agent.w = 0;
+    agent.advance = false;
+    agent.done = false;
+}
+
+/// Captain `key`'s group order of queue time `at` on its way to an attack
+/// target: the agent stops there, drops its path and searches again to its
+/// W at its next update (c-SEA-4: the Undead agent at 163.000076, searching
+/// at 163.010056).
+pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
+    let Some(agent) = state.captain_agents.get_mut(&key) else {
+        return;
+    };
+    if agent.goal.is_none() || agent.done {
+        return;
+    }
+    let dt = sub(sub(at, agent.since), agent.step);
+    agent.origin = [
+        add(agent.origin[0], mul(agent.velocity[0], dt)),
+        add(agent.origin[1], mul(agent.velocity[1], dt)),
+    ];
+    agent.since = at;
+    agent.velocity = [0, 0];
     agent.searched = false;
     agent.local.clear();
     agent.ready = false;
@@ -2201,22 +2258,41 @@ pub(super) fn agents_update(state: &mut State) {
         };
         // Its place by its velocity since its last update.
         let dt = sub(clock, agent.since);
+        agent.step = dt;
         agent.origin = [
             add(agent.origin[0], mul(agent.velocity[0], dt)),
             add(agent.origin[1], mul(agent.velocity[1], dt)),
         ];
         agent.since = clock;
         if let Some(goal) = agent.goal {
-            agent_step(state, key, &mut agent, goal);
+            agent_step(state, key, &mut agent, goal, true);
         }
         state.captain_headings.insert(key, agent.heading);
         state.captain_agents.insert(key, agent);
     }
 }
 
-fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32; 2]) {
+fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32; 2], again: bool) {
+    let was_moving = agent.velocity != [0, 0];
     let at = to_cells(agent.origin);
     let kind = usize::from((agent.owner & 0xF) as u8);
+    if agent.done {
+        agent.velocity = [0, 0];
+        return;
+    }
+    // After an arrival W moves on, and it searches to the next one
+    // (SPEC-0025, "After an arrival"; c-SEA-4: the Undead agent at
+    // 164.781372 and 169.102386).
+    if std::mem::take(&mut agent.advance) {
+        agent.w += 1;
+        if agent.w >= agent.walk.len() {
+            agent.done = true;
+            agent.velocity = [0, 0];
+            return;
+        }
+        agent.searched = false;
+    }
+    let searched_now = !agent.searched;
     if !agent.searched {
         // The group's search first, in its player's window table.
         if std::mem::take(&mut agent.group_search)
@@ -2232,12 +2308,22 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         let Some(grid) = state.grid.as_ref() else {
             return;
         };
-        let goal_cells = to_cells(goal);
-        let waypoints = path::high_level(grid, at, goal_cells, 0)
+        // It walks its own cluster path, W after W, each by a high-level
+        // search to W and a local one to that search's segment goal
+        // (c-SEA-4: the Undead agent's W (9776, 4912), (10544, 5680),
+        // (10847, 6049) of the order of 163.0).
+        if agent.walk.is_empty() {
+            agent.walk = segment_goals(grid, at, to_cells(goal), 0);
+            if agent.walk.is_empty() {
+                agent.walk.push(to_cells(goal));
+            }
+        }
+        let w = agent.walk[agent.w.min(agent.walk.len() - 1)];
+        let waypoints = path::high_level(grid, at, w, 0)
             .map(|f| f.points)
             .unwrap_or_default();
         let (_, segment) = next_segment(&waypoints, 0);
-        let segment = segment.unwrap_or(goal_cells);
+        let segment = segment.unwrap_or(w);
         let searched = WithUnits {
             grid,
             occupied: &others.standing,
@@ -2255,6 +2341,45 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         };
         agent.local = found.points;
         agent.searched = true;
+    }
+    // Within 6.25 cells of W it stands and turns to W; turned to within
+    // 0.2 it has arrived (c-SEA-4: the Undead agent at 164.751434).
+    if let Some(&w) = agent.walk.get(agent.w) {
+        let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
+        if real(add(mul(dx, dx), mul(dy, dy))) <= AGENT_REACH {
+            let w_world = to_world(w);
+            let dir = super::movement::angle(
+                sub(w_world[0], agent.origin[0]),
+                sub(w_world[1], agent.origin[1]),
+            );
+            let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
+            agent.velocity = [0, 0];
+            if d.abs() <= 0.2 {
+                agent.advance = true;
+                agent.ready = true;
+                return;
+            }
+            agent.heading = if d.abs() <= AGENT_TURN {
+                dir
+            } else if d > 0.0 {
+                add(agent.heading, AGENT_TURN.to_bits())
+            } else {
+                sub(agent.heading, AGENT_TURN.to_bits())
+            };
+            agent.ready = false;
+            return;
+        }
+        // At the end of a local path short of W: a new search to it
+        // (c-SEA-4: the Undead agent at 167.540634).
+        let last = agent.local.len().saturating_sub(1);
+        if again
+            && agent.target == last
+            && agent.local.last().is_some_and(|&p| close(at, p) && p != w)
+        {
+            agent.searched = false;
+            agent_step(state, key, agent, goal, false);
+            return;
+        }
     }
     let Some(&aim) = agent.local.get(agent.target) else {
         return;
@@ -2296,9 +2421,20 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     // at 162.531052 not).
     // PROVISIONAL: the limit, taken as 0.25, is not read.
     let small = d.abs() <= AGENT_WINDOW;
+    // From standing it moves in this update when its aim lies within 0.1
+    // of its heading at the update's start, else it stands and turns (the
+    // propWin rule of SPEC-0018 with the agent's 0.1; c-SEA-4: the Undead
+    // agent walking at once at 163.010056, 0.0416 off; turning first at
+    // 164.781372, 0.1896 off). After a wait it first turns for an update
+    // (c-SEA-4: the Human agent of 158.12 .. 158.5, PROVISIONAL).
+    let walk = if was_moving {
+        turned && agent.ready && small
+    } else {
+        d.abs() < AGENT_PROP_WINDOW && (agent.ready || searched_now)
+    };
     // Its look-ahead: a moving unit in its way makes it wait (SPEC-0021;
     // c-SEA-4: the Blood Mage at 159.352661, a wait of 4).
-    if turned && agent.ready && small {
+    if walk {
         let others = others(state, agent.handle);
         let ahead = to_cells(aim);
         let blocked = path::ahead_cells(at, ahead, 0).into_iter().any(|cell| {
@@ -2314,7 +2450,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             return;
         }
     }
-    if turned && agent.ready && small {
+    if walk {
         use ow3_math::natives::{cos, sin};
         agent.velocity = [
             mul(agent.speed, cos(agent.heading)),

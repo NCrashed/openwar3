@@ -3280,6 +3280,8 @@ pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> V
                             agent.speed = speed;
                         }
                     }
+                    let now = state.timers.time();
+                    super::follow::agent_reordered(state, key, now);
                 }
             } else if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
                 if let Some(&last_member) = ordered.last() {

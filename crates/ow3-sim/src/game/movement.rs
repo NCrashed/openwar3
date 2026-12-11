@@ -1120,6 +1120,18 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 cluster.stall = 0;
                 cluster.offsets = super::formation::offsets(&members, cluster.angle);
                 send_to_places(state, cluster, min);
+                // An AI group's members search in their own paths: no new
+                // walk (c-SEA-4: the Undead attack cluster going on at
+                // 166.792191, none taken, ghoul 42460 the last).
+                if ai_group {
+                    for &h in &cluster.members {
+                        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+                            && u.entries.walk.is_empty()
+                        {
+                            u.entries.walk_ready = true;
+                        }
+                    }
+                }
                 arrived = ordered.iter().map(|&o| !o).collect();
                 went_on = true;
             }

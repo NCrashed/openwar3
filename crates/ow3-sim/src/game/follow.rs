@@ -1249,6 +1249,12 @@ fn decide(
     }
     if follow.wait > 0 {
         follow.wait -= 1;
+        // A member of a group turns to its own place (SPEC-0021; c-SEA-4:
+        // footman 42667 waiting from 162.141861, heading 2.8164 -> 2.9915
+        // toward (6624, -8992), not its segment goal (6896, -8912)).
+        if walker.cluster > 1 {
+            return Steer::Stand(walker.order);
+        }
         return Steer::Stand(member_place(follow, to_world(follow.goal)));
     }
     let order = to_cells(walker.order);
@@ -1825,16 +1831,21 @@ fn decide(
             }
         }
     }
-    // Blocked by units that made it wait for none: the patience counter
+    // Blocked with no unit to wait for: the patience counter
     // (SPEC-0021, SPEC-0025 "Blocked units") counts such blocks in a row.
     // Either way the unit stands, drops its local path and searches a new
     // one at its next update (SPEC-0020).
     //
-    // PROVISIONAL: the counter is measured with units in the way; that it
-    // does not count for static obstacles follows from the tests of
-    // SPEC-0020 (c-PF1), which match without it. What a unit does at a
-    // block with a counter of 1 is not known (SPEC-0025, open question 5);
-    // here the same, with the counter staying 1.
+    // Whatever closes the cells ahead counts, the static pathing map alone
+    // too (SPEC-0025, "Blocked units"; c-SEA-4: footman 42667 at
+    // 163.733551, cell (603, 103) not walkable and empty, drawing). A
+    // building's red part is an entry of the cell occupancy (SPEC-0022;
+    // c-SEA-1: acolyte 10076 at 35.218861), and so is a town marker
+    // (SPEC-0021).
+    //
+    // PROVISIONAL: what a unit does at a block with a counter of 1 is not
+    // known (SPEC-0025, open question 5); here the same, with the counter
+    // staying 1.
     // An attacker blocked where it touches its target gets the mark of
     // reach, without the patience counter (SPEC-0025, "Blocked units";
     // c-RZH-1: creep 9 at 907 next to the standing footman 5, swinging at
@@ -1848,17 +1859,7 @@ fn decide(
     });
     if touching_target {
         follow.touching = true;
-    } else if !examined.is_empty()
-        || failing
-            .iter()
-            .any(|cell| shared.buildings.contains_key(cell))
-        || failing.iter().any(|cell| shared.trees.contains_key(cell))
-        || failing.iter().any(|cell| others.markers.contains(cell))
-    {
-        // A building's red part is an entry of the cell occupancy, so a
-        // block by it is one by units (SPEC-0022, "Buildings in the cell
-        // occupancy"; c-SEA-1: acolyte 10076 at 35.218861). So is a town
-        // marker (SPEC-0021). PROVISIONAL: no block by a marker is read.
+    } else {
         // It counts for a worker the AI has reassigned too (c-SEA-2: Orc
         // peon at 98.964 blocked by its town's building, drawing).
         // A member of a group standing at its block counts afresh, drawing

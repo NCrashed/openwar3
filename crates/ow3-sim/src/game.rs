@@ -7929,16 +7929,16 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
             .get(&key)
             .map(|a| movement::absolute(a.origin, min));
     }
-    // The old orders' parts go 0.0001 s later, after the agent's walk
-    // (c-SEA-4: 75742 .. 75708 freed at 162.431351, after 75751 .. 75753).
-    let frees = table::ai_captain_reorders_held(state, now);
+    // The old orders' parts go 0.0001 s later, after the attack group's and
+    // the agent's takes (c-SEA-4: 75624 .. 75693, then 75708 .. 75742 at
+    // 162.431351, after 75751 .. 75753).
+    for e in table::ai_captain_reorders_held(state, now) {
+        state.table.defer(e, "AI captain: order");
+    }
     state.captain_goal_override.remove(&key);
     state.cluster_lead_goal = None;
     let tick = state.table.now;
     let Some(spot) = spot else {
-        for e in frees {
-            state.table.free(tick, e, "AI captain: order");
-        }
         return;
     };
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -7955,9 +7955,6 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
         .attack_pairs
         .insert(key, pair)
         .unwrap_or_default();
-    for e in frees {
-        state.table.free(tick, e, "AI captain: order");
-    }
     let next = state.ticks + 1;
     for &e in old.iter().rev() {
         state.table.late_frees.push((next, e));

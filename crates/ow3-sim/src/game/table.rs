@@ -3091,6 +3091,10 @@ pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> V
             None => groups.push((owner, vec![(at, h)])),
         }
     }
+    // The captains by their players (c-SEA-4: the Undead attack group of
+    // 163.0, player 2, before Night Elf archer 40021's captain, player 3).
+    // PROVISIONAL: the order of the range checks' timers is not read.
+    groups.sort_by_key(|&(o, _)| o.rem_euclid(1000));
     // The frees of all of them after all their takes (c-SEA-1: the
     // Blademaster's and the Priestess's re-orders at 125.0, their frees at
     // 125.000099).
@@ -3153,6 +3157,7 @@ pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> V
                 || super::movement::next_update_after(tick),
                 |m| m.next_update,
             );
+            let mut old_cleanup = Vec::new();
             // What its next harvest order frees around its own (c-SEA-1: ghoul
             // 10641 at 82.099998: 21785, 21919, then 21910 .. 21906, 21904; its
             // walk 21918, 21917 in the next tick and 21902 at its next update).
@@ -3162,6 +3167,7 @@ pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> V
                     e.stale.extend(old_walk.into_iter().map(|w| (tick, w)));
                     e.stale_update = Some(next);
                 }
+                old_cleanup = std::mem::take(&mut e.captain_cleanup);
                 let tail = (e.computer_kept.len() > 2).then(|| e.computer_kept.remove(2));
                 e.captain_cleanup = tail
                     .into_iter()
@@ -3208,7 +3214,15 @@ pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> V
             let (old, old_walk) = entries(state, h)
                 .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
                 .unwrap_or_default();
+            // The records of its captain order before go round its task: the
+            // first, the task, the rest (c-SEA-4: the Crypt Lord's 74978,
+            // 75708, 74971 .. 74967, 74965 at 162.431351).
+            // PROVISIONAL: the split as for an order given up, read on the
+            // Crypt Lord and ghoul 33702.
+            let front = if old_cleanup.len() > 7 { 2 } else { 1 }.min(old_cleanup.len());
+            frees.extend(old_cleanup[..front].iter().copied());
             frees.push(task);
+            frees.extend(old_cleanup[front..].iter().copied());
             frees.extend(old);
             frees.extend(run[5..].iter().rev().copied());
             // The old walk goes at the unit's visit of this tick, given up

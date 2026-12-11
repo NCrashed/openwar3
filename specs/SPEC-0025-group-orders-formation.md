@@ -360,15 +360,19 @@ for single units as well as group members; it is given here because it
 draws the script generator.
 
 Every unit following a path has a patience counter `P`, 0 when it is
-not blocked. The counter is used only when the look-ahead is blocked by
-**units**: when the cells ahead are closed by the pathing map (walls,
-and as far as tested buildings), the unit searches again at once as in
-SPEC-0020 and `P` is not touched. (In the game, a blocked look-ahead
-with no unit to wait for first runs a test of the cells ahead against
-the static pathing; when that test fails the unit searches again, when
-it passes the counter below applies.) At an update at which the unit's
-look-ahead is blocked by units and no unit makes it wait by the rules
-of SPEC-0021 ("Blocked by a unit"):
+not blocked. The counter is used at every update at which the unit's
+look-ahead check (SPEC-0020) is blocked and no unit makes it wait by
+the rules of SPEC-0021 ("Blocked by a unit"), whatever closes the
+cells: units, buildings, trees, markers, or the static pathing map
+(cells without the walkable bit) alone. There is no separate test
+against the static pathing. Read in the game, `c-SEA-4` footman 42667
+(Human attack group, 4 members) at 163.733551 at (7099.80, -8929.59):
+its look-ahead met cell (603, 103), whose static flags are 0xDB (not
+walkable; no occupancy entry in it), and no other cell; no unit to wait
+for; `P` was set to 7 + one bit of the script generator, as below. A
+single block of a unit alone near its goal (`P = 2`, no draw) looks
+exactly like "stand and search again": only a second consecutive block
+(case 2) or the draw shows the counter. At such an update:
 
 1. if `P = 0`, it is set:
    - `P = 2` if the squared distance in cells from the unit's position

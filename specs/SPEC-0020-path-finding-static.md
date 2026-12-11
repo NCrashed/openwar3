@@ -463,7 +463,9 @@ the high-level search from its position to the order point. Then:
      a search step; if `c1 = c0`, the whole footprint) must be passable.
      If not, the unit is **blocked**: it stands still for this update,
      drops its local path and at the next update searches again from
-     its position to the same segment goal (step 2).
+     its position to the same segment goal (step 2). The patience
+     counter of SPEC-0025 ("Blocked units") applies to this block too,
+     also when only static cells close the way.
    - Otherwise it turns and moves towards the target by SPEC-0018.
    - **At every update at which the unit stands still** because of one
      of the rules above, its heading still turns towards a point by the

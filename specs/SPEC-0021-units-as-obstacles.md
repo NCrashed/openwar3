@@ -100,8 +100,9 @@ Read in the game, `c-SEA-4` at 89.27 (closed square / texture square):
 The table of all 66 structures (texture squares) is in
 `game-data/1.27b/replays/c-SEA-4.building-occupancy-89.27.tsv`.
 Ghoul 42830 (to a tree) is blocked at 89.274147 at cell (672, 524), a
-closed cell of ziggurat 42128, while the static pathing test of that
-block passes. The starting workers' look-ahead tests at the town hall
+closed cell of ziggurat 42128, which is closed only by the building's
+entries (its static flags are those of the ground round it); the block
+counts like any other (SPEC-0025, "Blocked units"). The starting workers' look-ahead tests at the town hall
 and mine edges (0.12 s) meet only building-only entries there and pass.
 When the entries are added during construction was not read.
 

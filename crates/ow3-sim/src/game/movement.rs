@@ -449,7 +449,7 @@ fn elapsed(clock: u32, since: u32) -> u32 {
 impl Moving {
     /// The position at movement clock `clock`: the committed one moved on
     /// by the velocity.
-    fn position(&self, clock: u32) -> [u32; 2] {
+    pub(super) fn position(&self, clock: u32) -> [u32; 2] {
         let e = elapsed(clock, self.since);
         [
             add(self.origin[0], mul(self.velocity[0], e)),

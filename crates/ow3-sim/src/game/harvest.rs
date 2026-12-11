@@ -1999,6 +1999,7 @@ pub(super) fn trees_hit_before(
             g.at_tree = false;
             g.cycling = true;
             set(&mut s, h, Some(g));
+            place_from_world(&mut s, h);
             walk_back(&mut s, h);
             super::table::harvest_turned_back(&mut s, h);
             continue;
@@ -2090,7 +2091,31 @@ pub(super) fn trees_hit_before(
 
 /// Worker `h` reached the building it carries its load to: its player
 /// gets the load and the worker goes back to work.
+/// Worker `h`'s movement place set again from its world position: the
+/// round trip through world units, the difference committed with the
+/// arithmetic of SPEC-0004 (SPEC-0029, "Place set again from the world
+/// position"; c-SEA-4: peasant 41372's y 0x42966D5E -> 0x42966D60 at its
+/// delivery of 151.374252).
+fn place_from_world(state: &mut State, h: u32) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let clock = state.move_clock;
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        let now = m.position(clock);
+        let world = super::movement::absolute(now, min);
+        let back = relative(world, min);
+        let place = [
+            add(now[0], sub(back[0], now[0])),
+            add(now[1], sub(back[1], now[1])),
+        ];
+        m.put(place, clock);
+        u.rel = Some(place);
+    }
+}
+
 fn deliver(state: &mut State, h: u32) {
+    place_from_world(state, h);
     let Some(mut g) = get(state, h) else {
         return;
     };

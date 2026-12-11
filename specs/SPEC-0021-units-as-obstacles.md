@@ -196,8 +196,12 @@ waiting for another unit at that moment. For a moving unit `B`:
   off, then the rules below apply to members as well; when it is set
   is open (it was clear in all cases measured);
 - if `B`'s squared speed is at least `A`'s (both as
-  `add(mul(vy, vy), mul(vx, vx))` of the velocities at the start of the
-  update, SPEC-0004), or `B`'s owner field differs from `A`'s (below), then **`A`
+  `add(mul(vy, vy), mul(vx, vx))` of the velocities in cells per second,
+  in single precision (SPEC-0004), as stored at the moment of the check:
+  a unit that has had its update earlier in the tick counts with its new
+  velocity; `c-SEA-4` 168.563507, peasant 43271 meets peasant 41372
+  walking off after its update: both give `0x420D03FA`, so 43271 waits),
+  or `B`'s owner field differs from `A`'s (below), then **`A`
   waits**: it stands still at this update and the next 4 updates
   (5 updates in all), keeping its path, and then goes on;
 - otherwise (`B` is slower and of the same class) **`B` is made to

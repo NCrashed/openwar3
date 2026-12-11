@@ -431,6 +431,25 @@ every look-ahead cell test near mine 700:
   - What returns it to the cycle state, and why it came out without
     a load, was not read.
 
+A lumber worker's cells change with its stay at the tree. From its
+arrival at the tree (the update that takes its records for the tree) its
+cells are ordinary unit cells, gathering kind included. This lasts
+through its walk to the work spot and its work, until it leaves with
+its load (its return order). On its walks to the tree and back they are
+cycle-only again. Cycle workers' look-aheads therefore see a lumber
+worker that walks to its work spot after its arrival (as a moving
+unit), but pass one that walks to or from its tree. Read in the game,
+`c-SEA-4`, the cell entries of peasant 41372 at every tick 150 ..
+168.6:
+- cycle-only (0x08) while walking to its tree;
+- ordinary (0xDA) from its arrival at 153.1 until its return order at
+  164.437;
+- cycle-only again on the walk back and on the next walk to the tree;
+- ordinary again from its arrival at 168.533569.
+At 168.563507 peasant 43271 (cycle-only cells) waits for 41372 walking
+to its work spot. From 167.9 to 168.4 the two walk side by side, down to
+5.9 apart, both cycle-only, and neither sees the other.
+
 A worker on a build order checks with the ground kind only, so it passes
 the cells of cycle workers as well; its own cells are ordinary.
 `c-SEA-4` 0.33 .. 0.45:

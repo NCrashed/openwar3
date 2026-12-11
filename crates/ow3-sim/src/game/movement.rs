@@ -1083,10 +1083,24 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             .collect();
         let last = cluster.current + 1 == cluster.waypoints.len();
         if !last && arrived.iter().any(|&a| a) {
+            // An AI captain's group walk counts members near within 4 cells
+            // (SPEC-0025; c-SEA-4: the Human attack cluster going on at
+            // 161.273666, not at 160.819626).
+            // PROVISIONAL: the flag taken for an attack captain's walk to
+            // its target (AttackMoveKill); its other group walks keep 16.
+            let ai_walk = cluster.members.iter().any(|&h| {
+                super::table::captain_key(state, h).is_some_and(|k| {
+                    k >= super::table::ATTACK_CAPTAIN && state.ai_attack_points.contains_key(&k)
+                }) && state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .is_some_and(|m| state.ai_group_orders.contains(&m.given))
+            });
+            let near_place = if ai_walk { 16.0 } else { NEAR_PLACE };
             let near = arrived
                 .iter()
                 .zip(&distances)
-                .all(|(&a, &d)| a || real_of(d) < NEAR_PLACE);
+                .all(|(&a, &d)| a || real_of(d) < near_place);
             cluster.stall += 1;
             if near || cluster.stall > STALL {
                 let next = cluster.waypoints[cluster.current + 1];

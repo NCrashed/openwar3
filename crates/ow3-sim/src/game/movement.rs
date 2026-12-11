@@ -4205,7 +4205,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // its goal, walks at 0.95 of the agent's speed (SPEC-0027; c-SEA-4:
         // ghoul 42830 at 209.10 at 162.561, 5.00 cells from the agent).
         let speed = match super::table::captain_key(state, h)
-            .filter(|&k| k >= super::table::ATTACK_CAPTAIN)
+            .filter(|&k| k >= super::table::ATTACK_CAPTAIN && state.agent_leads.contains(&k))
             .and_then(|k| state.captain_agents.get(&k))
         {
             Some(agent)

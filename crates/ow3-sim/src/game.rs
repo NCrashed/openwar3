@@ -1571,6 +1571,9 @@ pub struct State {
     /// The goal a group order's cluster leaders are chosen against at the
     /// order, when it differs from the goal they walk to (`form_clusters`).
     pub(super) cluster_lead_goal: Option<[u32; 2]>,
+    /// Attack captains whose own agent leads their group's walk (the members'
+    /// speed cap), set by `ai_attack_move_kill` for a group not gathered.
+    pub(super) agent_leads: BTreeSet<i32>,
     /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
     released: Vec<(u32, u64)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
@@ -1808,6 +1811,7 @@ impl State {
             captain_targets: BTreeMap::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,
+            agent_leads: BTreeSet::new(),
             released: Vec::new(),
             entangling: Vec::new(),
             harvest_reached: Vec::new(),
@@ -7907,6 +7911,14 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     // 42460 laid out round (9008, 4752) at 162.441238).
     // PROVISIONAL: the test of a gathered group is a guess.
     let spot = (!gathered).then(|| agent_spot(state, &members)).flatten();
+    // Only then does the agent lead the group's walk (c-SEA-4: no cap on
+    // the Human Blood Mage at 300 in 160.8 .. 161.3, its group gathered at
+    // 157.765961).
+    if spot.is_some() {
+        state.agent_leads.insert(key);
+    } else {
+        state.agent_leads.remove(&key);
+    }
     if let Some(spot) = spot {
         state.captain_goal_override.insert(key, spot);
         // Its leader is chosen against the agent's place before it moves

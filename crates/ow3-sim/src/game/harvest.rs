@@ -945,6 +945,10 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
             walk_to_work(s, h);
             if passes {
                 super::table::tree_arrived(s, h);
+                // It pushes the units on its place aside, as a worker
+                // starting to wait at a mine (SPEC-0029; c-SEA-4: peasant
+                // 43271 moved to (8368, -10224) by 41372 at 168.533569).
+                push_aside(s, h);
             }
             if let Some(mut g) = get(s, h) {
                 g.ready = true;

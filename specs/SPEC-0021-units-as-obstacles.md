@@ -41,7 +41,29 @@ position at the last moment its cells were moved, which is:
 
 (The grid lists a moved unit also on the cells of its previous
 footprint until its next move, but the checks of this spec look only at
-its current footprint.) Read in the game, the pathing grid at every
+its current footprint.)
+
+A look-ahead check visits each unit at most once: the first entry of a
+unit that the check meets, in the order of the cells and of the
+entries listed in a cell, marks that unit for the rest of the check.
+Only an entry of the current footprint closes the cell. So when a cell
+lists a unit's other entry (most likely its previous-footprint entry)
+before its current one, the unit is not seen in that cell, and not in
+the check's later cells either. Read in the game, `c-SEA-4`:
+- 166.163498: the Undead captain's agent checks (694, 541), (693, 541),
+  (694, 540). Cell (693, 541) lists ghoul 33702 (standing) twice, the
+  other entry first, so the agent walks on (no wait, no block).
+- 168.982635: the Crypt Lord's check meets the captain's agent the same
+  way at (709, 554); no wait.
+- 169.102386: (710, 556) lists only the agent's current entry; the
+  Crypt Lord is blocked (SPEC-0025, "Blocked units").
+- 162.141861 / 162.291550: footman 42667 waits for 41519, whose current
+  entries alone are in (605, 104), (605, 105); later it walks through
+  cells where 41519's other entry comes first.
+In which order a cell lists a unit's two entries was not read.
+Vector: `game-data/1.27b/replays/c-SEA-4.lookahead-visits-166-169.tsv`.
+
+Read in the game, the pathing grid at every
 look-ahead check: `c-RXI-1` tick 853, peasant 2 (alone in its cluster)
 moved from cell (346, 385) to (347, 385) at its update; at the next
 unit's check of that tick the grid listed it on x 345..347, and at

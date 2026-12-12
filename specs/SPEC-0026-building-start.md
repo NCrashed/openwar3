@@ -403,6 +403,18 @@ tick from 256 north of their sites; a second peon is ordered to
    - **peon (Orc):** the same as the wisp: hidden inside while it
      builds, out at (720, -400) ((-80, -112) from the building) at the
      completion, order 0 in the next tick.
+   - **shop buildings:** at the completion, before the worker's
+     records, a building with the shop abilities takes one range
+     watcher per ability around its position, kept while the building
+     stands: first one for item purchase (radius 300 plus the
+     building's collision), then one for shop sharing with allies
+     (`Aall`, radius its `DataA`, 600). `c-SEA-4` Ancient of Wonders
+     (`eden`, collision 144) 43057 at 170.242615: 77431 (radius
+     13.875 cells = 444) and 77432 (18.75 cells = 600), both still
+     held at 185.0. An Ancient of War (no shop abilities) takes none.
+     Not per item and not related to the item stock. The Arcane Vault
+     and the Voodoo Lounge have the same two abilities and most likely
+     take the same two (radius 350 for collision 50); not read.
 5. A second Orc worker cannot help: its `repair` order on the burrow
    under construction is refused (`IssueTargetOrder` returns false).
 6. The burrow's own abilities (workers going in to fight) are not

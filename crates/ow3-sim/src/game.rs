@@ -4627,12 +4627,42 @@ fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
         let list = made.into_iter().map(|(_, h)| h).collect();
         state.ai_tree_lists.insert(owner, (list, usize::MAX));
     }
+    ai_tree_list_check(state, worker);
+    let (list, cursor) = state.ai_tree_lists.get(&owner)?.clone();
+    // One taking its lumber back is sent on to the hall: the cursor stays
+    // (c-SEA-4: peasant 41372 at 129.095581, the next pick at 132.099335
+    // the tree after peasant 42087's of 129.095581).
+    // PROVISIONAL: which tree its order holds is not read.
+    if harvest::returning_lumber(state, worker) {
+        let place = cursor.wrapping_add(1) % list.len().max(1);
+        return list.get(place).copied();
+    }
+    let mut place = cursor;
+    for _ in 0..list.len() {
+        place = place.wrapping_add(1) % list.len();
+        let tree = list[place];
+        if matches!(state.objects.get(&tree), Some(Object::Destructable(t)) if t.alive) {
+            state.ai_tree_lists.insert(owner, (list, place));
+            state.ai_tree_holders.insert(worker, tree);
+            return Some(tree);
+        }
+    }
+    None
+}
+
+/// The check of player's wood list at a wood assignment: dead trees' places
+/// are emptied and, if one is, the list is filled again and sorted, its
+/// cursor kept (SPEC-0029, "The melee AI's wood order"; c-SEA-4: the Orc
+/// list at 164.097794, tree 3959 dead since 163.044983).
+fn ai_tree_list_check(state: &mut State, worker: u32) {
+    let Some(owner) = state.unit(Some(worker)).map(|u| u.owner) else {
+        return;
+    };
     // A list with a tree gone is filled again at a pick, its cursor kept:
     // the gone trees' places empty, the others with their values, then the
     // search fills the empty ones and the list is sorted again (c-SEA-4: the
     // Undead list at 81.098640 without 20899, with 20906 in at 30, the
     // others keeping the values of 2.1).
-    // PROVISIONAL: that a pick is what makes it again is not read.
     let gone = state.ai_tree_lists.get(&owner).is_some_and(|(list, _)| {
         list.iter()
             .any(|t| !matches!(state.objects.get(t), Some(Object::Destructable(d)) if d.alive))
@@ -4665,26 +4695,6 @@ fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
             entry.0 = made.into_iter().map(|(_, h)| h).collect();
         }
     }
-    let (list, cursor) = state.ai_tree_lists.get(&owner)?.clone();
-    // One taking its lumber back is sent on to the hall: the cursor stays
-    // (c-SEA-4: peasant 41372 at 129.095581, the next pick at 132.099335
-    // the tree after peasant 42087's of 129.095581).
-    // PROVISIONAL: which tree its order holds is not read.
-    if harvest::returning_lumber(state, worker) {
-        let place = cursor.wrapping_add(1) % list.len().max(1);
-        return list.get(place).copied();
-    }
-    let mut place = cursor;
-    for _ in 0..list.len() {
-        place = place.wrapping_add(1) % list.len();
-        let tree = list[place];
-        if matches!(state.objects.get(&tree), Some(Object::Destructable(t)) if t.alive) {
-            state.ai_tree_lists.insert(owner, (list, place));
-            state.ai_tree_holders.insert(worker, tree);
-            return Some(tree);
-        }
-    }
-    None
 }
 
 /// `AddAssault(qty, id)` of `player`'s AI: its units of type `id` not yet in
@@ -5973,7 +5983,12 @@ fn register_ai_natives(
                         && state.unit(Some(h)).is_some_and(|u| {
                             u.owner == player
                                 && u.alive
-                                && state.data.units.get(&u.type_id).is_some_and(|t| t.worker)
+                                && (state.data.units.get(&u.type_id).is_some_and(|t| t.worker)
+                                    // A ghoul too, while on its harvest (c-SEA-4:
+                                    // five ghouls kept at 150.096909; 42830 on its
+                                    // captain move not at 4.099941).
+                                    || harvest::ai_wood_harvester(&state, h)
+                                        && harvest::ai_wood_gathering(&state, h))
                                 && !u.movement.is_some_and(|m| {
                                     matches!(m.order, movement::Order::Build { .. })
                                 })
@@ -5998,6 +6013,19 @@ fn register_ai_natives(
                     .insert(h, harvest::Resource::Lumber);
             }
             let wanted = wanted - counted.len();
+            // Its count not met, it checks its wood list before it sends
+            // anyone, also when it then finds no one (SPEC-0029; c-SEA-4:
+            // the Orc HarvestWood(0, 10) of 164.097794, tree 3959 dead).
+            if wanted > 0
+                && state.ai_tree_lists.contains_key(&player)
+                && let Some(any) = state
+                    .units
+                    .iter()
+                    .copied()
+                    .find(|&h| state.unit(Some(h)).is_some_and(|u| u.owner == player))
+            {
+                ai_tree_list_check(&mut state, any);
+            }
             // The town's first tree, the same for all its workers.
             let first_tree = std::cell::OnceCell::new();
             let workers: Vec<(u32, Option<u32>)> = state

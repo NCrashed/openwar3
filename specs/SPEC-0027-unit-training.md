@@ -260,7 +260,7 @@ The two cases:
   B's range also changed at 119.0 (825 -> 850), so B was then handed
   the peasant 10566 (also new) and its 16 kept units.
 
-#### The small range check: attack-move when an enemy comes near
+#### The small range check: attack when an enemy comes near
 
 A captain that is out with its group (read for the Undead attack
 captain in `c-SEA-4`, 168.0 .. 174.0) has more checks around its point,
@@ -276,8 +276,19 @@ and 1375. All run at every whole world second. Vectors
   40672, neutral hostile) that it had not found at 169.0. They were
   handed first, then every unit kept from its previous run (the seven
   members), although the range had not changed. The captain then gave
-  its group the attack-move (851983) to the point it was walking to,
-  (10847, 6049), not to the creeps.
+  its group the attack (851983) on the first of them, creep 35748; the
+  order's point (10847, 6049) is that creep's place. Each member takes
+  the creep as its attack target at the order itself (no acquisition
+  check is needed for it) and its acquisition check is restarted with
+  0.01 s (SPEC-0019). That check (170.010498 for all seven) is the
+  one of a unit holding a target: it finds no other enemy within its
+  radius (the creeps were 643 and more away from every member), keeps
+  the target and comes again 1.0 s later (171.008423). No record is
+  taken by these checks.
+- The creeps' own checks (40642 at 170.015488, 35748 at 170.030457,
+  40672 at 170.424637, then every 0.5 s) found no unit in range until
+  171.028381, when 35748 took ghoul 43329 and its camp (40672, 40642)
+  took the same target.
 - At 168.0 the small check handed a member that was new to it (42460)
   and no order followed. So most likely the order needs an enemy among
   the handed units; a creep camp unit counts. Whether a unit of an
@@ -288,7 +299,7 @@ and 1375. All run at every whole world second. Vectors
   40642, 40672). So the order is given once per enemy newly in range,
   not every second it stays in range.
 
-Records of the attack-move re-order at 170.0, in this order:
+Records of the attack re-order at 170.0, in this order:
 
 1. The captain: walk helper (freed at once; its entry is taken again by
    the next record), cluster, path, cluster group.
@@ -313,6 +324,9 @@ Records of the attack-move re-order at 170.0, in this order:
 5. At 170.000519 the captain's old cluster and path, the last member's
    old cluster and path, and the last member's new pair (step 2) are
    freed.
+6. At 170.030457 the new cluster group (step 1) and the old one of the
+   163.0 order are freed, the new one first. Nothing is taken between
+   170.006 and 170.06.
 
 #### The captain's own agent
 

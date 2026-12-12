@@ -260,6 +260,60 @@ The two cases:
   B's range also changed at 119.0 (825 -> 850), so B was then handed
   the peasant 10566 (also new) and its 16 kept units.
 
+#### The small range check: attack-move when an enemy comes near
+
+A captain that is out with its group (read for the Undead attack
+captain in `c-SEA-4`, 168.0 .. 174.0) has more checks around its point,
+which is the place of its own agent (below), so the checks move with
+it. Ranges seen: 487.5 (the small check), 975 (inner), 1175 (outer)
+and 1375. All run at every whole world second. Vectors
+`c-SEA-4.undead-reorder-170-records.tsv`.
+
+- The ready counting above was idle here: all 7 members were counted
+  ready before 168.0, and the inner check handed only the camp's creeps
+  (non-members, skipped).
+- At 170.0 the small check found two of a creep camp's units (35748 and
+  40672, neutral hostile) that it had not found at 169.0. They were
+  handed first, then every unit kept from its previous run (the seven
+  members), although the range had not changed. The captain then gave
+  its group the attack-move (851983) to the point it was walking to,
+  (10847, 6049), not to the creeps.
+- At 168.0 the small check handed a member that was new to it (42460)
+  and no order followed. So most likely the order needs an enemy among
+  the handed units; a creep camp unit counts. Whether a unit of an
+  enemy player counts the same was not read.
+- At 171.0 .. 174.0 the captain was handed nothing by any check and gave
+  no order. Its agent stood at (719.70, 567.81) cells from 171.0 and
+  the small check kept finding the 7 members and three creeps (35748,
+  40642, 40672). So the order is given once per enemy newly in range,
+  not every second it stays in range.
+
+Records of the attack-move re-order at 170.0, in this order:
+
+1. The captain: walk helper (freed at once; its entry is taken again by
+   the next record), cluster, path, cluster group.
+2. Per member, in group order: order target, a transient, task action,
+   task order parameter, two tasks, task point, six transients, order.
+   The first member has the order record before these (freed at once,
+   its entry taken again by the last member's order). Before its order
+   the last member gets a cluster and a path; both are freed at
+   170.000519 with the old order's ones (step 5). So 42460's 15 records up to
+   its order are its first 13, then the cluster and path.
+3. Then each member's order is started, in group order: two tasks, task
+   target, a transient, then a walk helper (freed at once), cluster and
+   path. The tasks, task target, cluster and path were still held at
+   the end of the window (170.0055).
+4. At the next update (170.000092) 105 records are freed, per member in
+   group order: the old order's order, the new first transient, the old
+   task point, two tasks, task order parameter, task action and order
+   target, then the six new transients from the last to the first.
+   After the last member, the transients of step 3 in member order. The
+   old records are the seven kept records of each member's previous
+   group order (163.0), which had the same 14 records per member.
+5. At 170.000519 the captain's old cluster and path, the last member's
+   old cluster and path, and the last member's new pair (step 2) are
+   freed.
+
 #### The captain's own agent
 
 A captain has a movement agent of its own: a mover with no unit, at the

@@ -532,7 +532,13 @@ At every cluster update, unless the cluster is at its last waypoint:
   seen in c-SEA-4, Human attack group of 157.77, where 43219 at 4.04
   cells kept the cluster waiting at the update of 161.213791 and at 3.79
   let it go on at the update of 161.243729; the members use `W'` from
-  161.273666);
+  161.273666. Also the Undead attack group,
+  `c-SEA-4.undead-cluster-169.16-169.97.tsv`: three members arrived,
+  the other four within 4 cells except 42460 (squared distance 17.110)
+  at 169.282013; at 169.311951 42460 was at 15.084 and the cluster went
+  on, with no countdown running; the new places are in use from
+  169.341888, where two of them are replaced by the short check of
+  "Members that wait for their rank to pass" and the countdown is set);
 - if at least one member has arrived and every other member has arrived
   or is near, the cluster goes on to the next waypoint. While the
   countdown of "Members that wait for their rank to pass" runs, one

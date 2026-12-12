@@ -2092,6 +2092,19 @@ pub(super) fn regroup(state: &mut State, h: u32) {
     super::table::walk_dropped(state, h);
 }
 
+/// Unit `h`'s path goes for a new goal, a search of it that is still held
+/// staying held for the next (c-SEA-4: the Crypt Lord's search of 169.132324,
+/// its new place of 169.341888 searched only at 169.431702).
+pub(super) fn renew_keeping_hold(state: &mut State, h: u32) {
+    let tick = state.ticks;
+    if let Some(f) = state.paths.get(&h)
+        && f.hold_until > tick
+    {
+        state.path_holds.insert(h, f.hold_until);
+    }
+    state.drop_path(h);
+}
+
 /// Unit `h`'s new group comes from the chase right after a swing with its
 /// target in reach: its path is not handled until its next group
 /// (SPEC-0021).

@@ -1403,7 +1403,7 @@ fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
         {
             m.target = to;
         }
-        state.drop_path(h);
+        follow::renew_keeping_hold(state, h);
     }
 }
 

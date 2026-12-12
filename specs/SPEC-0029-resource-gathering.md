@@ -1268,7 +1268,11 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
       the first smallest value among it and the places after it is
       swapped into it. Equal values can change order this way.
   - The list is made at the AI's first wood assignment of the game. At
-    every later wood assignment, each place whose tree has no life left
+    every later wood assignment (a `HarvestWood` call whose count is not
+    met by the workers already on wood, at the start of its step that
+    sends new workers, once per finished town hall of the AI, whether or
+    not a worker is then sent; calls whose count is met do not check),
+    each place whose tree has no life left
     (life <= 0) is emptied. If a place is empty then, the tree search is
     made again and fills the list by the same rule; an empty place
     counts as 99999. Then the list is sorted. Otherwise the list stays

@@ -460,6 +460,36 @@ fn others(state: &State, h: u32) -> Others {
             }
             others.standing.extend(cells);
         }
+        // So is a lumber worker from its arrival at its tree to its return
+        // order, walking to its work spot as a moving unit (SPEC-0029;
+        // c-SEA-4: peasant 41372 at 168.563507 in peasant 43271's
+        // look-ahead, which waits).
+        for o in super::harvest::walking_to_work_spot(state) {
+            if o == h {
+                continue;
+            }
+            let Some(u) = state.unit(Some(o)) else {
+                continue;
+            };
+            let Some(m) = u.movement else {
+                continue;
+            };
+            let class =
+                path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
+            let at = super::movement::held_at(state, o, &m);
+            for cell in path::occupied_cells(to_cells(at), class) {
+                others.by_cell.entry(cell).or_default().push(o);
+            }
+            others.units.insert(
+                o,
+                Other {
+                    moving: true,
+                    squared_speed: squared_speed(m.velocity),
+                    kind: move_kind(state, o),
+                    group: None,
+                },
+            );
+        }
         // So is a worker pushed off its mine standing out its 0.5 s, for the
         // searches (c-SEA-2: peon 11119 at (9232, 9008) in peon 10594's
         // search of 115.464752). PROVISIONAL: read on this one.

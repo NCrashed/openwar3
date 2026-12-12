@@ -571,6 +571,26 @@ pub(super) fn at_work_on_trees(state: &State) -> impl Iterator<Item = u32> + '_ 
     })
 }
 
+/// The lumber workers walking at their tree after arriving there, on their
+/// gather order, before their first hit (SPEC-0029; c-SEA-4: peasant 41372
+/// from 168.563507).
+pub(super) fn walking_to_work_spot(state: &State) -> impl Iterator<Item = u32> + '_ {
+    state.units.iter().copied().filter(move |&h| {
+        get(state, h).is_some_and(|g| {
+            g.at_tree
+                && g.next_hit.is_none()
+                && g.back_at.is_none()
+                && g.swing_end.is_none()
+                && g.target.is_some_and(|t| is_tree(state, t))
+        }) && state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .is_some_and(|m| {
+                m.velocity != [0, 0] && matches!(m.order, super::movement::Order::Gather { .. })
+            })
+    })
+}
+
 /// Sends worker `h` to its mine or tree, or with a load from elsewhere
 /// first to deliver it.
 fn walk_to_work(state: &mut State, h: u32) -> bool {
@@ -597,6 +617,12 @@ fn walk_to_work(state: &mut State, h: u32) -> bool {
     let Some(at) = position(state, target) else {
         return false;
     };
+    // A walk to a tree from elsewhere starts from the place set again
+    // from the world position (SPEC-0029; c-SEA-4: peasant 41372 at
+    // 85.766075, y 0x42831D1A -> 0x42831D1C).
+    if !mine && !g.at_tree {
+        place_from_world(state, h);
+    }
     movement::harvest_order(state, h, Order::Gather { target }, ORDER_HARVEST, at)
 }
 
@@ -919,6 +945,9 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
         && g.next_hit.is_none()
     {
         if passes && g.ready {
+            // Its work starts from the place set again from the world
+            // position (SPEC-0029; c-SEA-4: peasant 41372 at 92.722252).
+            place_from_world(s, h);
             // The swing starts; the first hit at its swing point
             // (c-RYP-1: peasant 0 at 1003 -> 1089, peasant 5 at
             // 1351 -> 1437).

@@ -341,9 +341,16 @@ its own cluster's update and before all the members' own updates.
 At 42460's search all seven had velocity 0 (stopped by the order)
 and no mark or moving flag, so the six others were standing obstacles
 (vector `c-SEA-4.ghoul42460-search-170.0005.tsv`). A member whose
-cluster has already updated in this tick has its new velocity, but
-its moving flag is set only at its own update, so it is still a
-standing obstacle for the searches that follow in the same tick.
+cluster has already updated in this tick and set a velocity above 0
+is passed by the searches that follow in the same tick, as a moving
+unit; a member left at velocity 0 is a standing obstacle. Read at the
+last of these searches, 42830's (vector
+`c-SEA-4.ghoul42830-search-170.0005.tsv`): its path crosses the
+cells of 43329 (velocity (6.629, 5.220) cells/s from its cluster's
+update) and goes round those of the Crypt Lord, which had found its
+path but was left at velocity 0 to turn in place first (its path's
+first leg about 1.4 rad from its heading; 0.5 rad per update, moving
+from 170.030457).
 
 In `c-RSP-1` at the first cluster update the knight (50, 0) and the
 footman (150, 0) were marked, the rifleman (-50, 0) and the peasant

@@ -1267,8 +1267,24 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
     - Then the 8 are sorted ascending: for each place from the first,
       the first smallest value among it and the places after it is
       swapped into it. Equal values can change order this way.
-  - The list is made at the AI's first wood assignment of the game and
-    then stays as it is (unchanged in `c-SEA-4` from 0.1 to 46 s).
+  - The list is made at the AI's first wood assignment of the game. At
+    every later wood assignment, each place whose tree has no life left
+    (life <= 0) is emptied. If a place is empty then, the tree search is
+    made again and fills the list by the same rule; an empty place
+    counts as 99999. Then the list is sorted. Otherwise the list stays
+    as it is (unchanged in `c-SEA-4` from 0.1 to 46 s). The cursor is
+    not touched.
+    `c-SEA-4` Orc, wood assignment of 164.097794:
+    - tree 3959 (place 3) died at 163.044983 (its 50th hit);
+    - its place is emptied;
+    - the visited trees 4064 (value 33), 5002 (32), 3966 (30) and 5072
+      (28) take it in turn;
+    - the sort gives 3896 (23), 1061 (24), 5058 (26), 3854 (27), 1117
+      (27), 3910 (27), 5072 (28), 5065 (28);
+    - the cursor stays at 3, and the next pick (166.882004, peon 42019)
+      gets place 4, tree 1117.
+    At the next assignment (165.096) all 8 trees live and nothing
+    changes.
   - The trees are handed out in turn. The AI keeps per player a cursor
     over the 8 places of the list, set before the first place at the
     start.

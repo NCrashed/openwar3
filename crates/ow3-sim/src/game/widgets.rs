@@ -2983,40 +2983,64 @@ pub(super) fn blight_checks_before(state: &mut State, before: Option<u32>) {
     }
     state.blight_checks.retain(|&(at, _)| !due(at));
     checks.sort_by(|a, b| f32::from_bits(a.0).total_cmp(&f32::from_bits(b.0)));
-    for (_, h) in checks {
-        let Some(type_id) = state
+    for (at, h) in checks {
+        let Some((type_id, active)) = state
             .unit(Some(h))
-            .filter(|u| u.alive && !u.blight_regen_active)
-            .map(|u| u.type_id)
+            .filter(|u| u.alive)
+            .map(|u| (u.type_id, u.blight_regen_active))
         else {
             continue;
         };
-        if on_blight(state, h) {
+        // The test comes again every 2.0 s (SPEC-0013).
+        state.blight_checks.push((add(at, 2.0f32.to_bits()), h));
+        let rate = state
+            .data
+            .units
+            .get(&type_id)
+            .map_or(0, |data| data.life_regen);
+        let on = on_blight(state, h);
+        if on && !active {
             let tick = state.table.now;
-            state.table.take(tick, "unit state: rate part");
-            let rate = state
-                .data
-                .units
-                .get(&type_id)
-                .map_or(0, |data| data.life_regen);
+            let e = state.table.take(tick, "unit state: rate part");
             if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
                 u.life.show(rate);
                 u.blight_regen_active = true;
+                u.entries.blight_rate = Some(e);
+            }
+        } else if !on && active {
+            // Off blight its rate record goes (c-SEA-4: the Crypt Lord's
+            // 73497 at 170.429718, tested at 170.428558).
+            let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
+                continue;
+            };
+            u.life.show(rate ^ 0x8000_0000);
+            u.blight_regen_active = false;
+            if let Some(e) = u.entries.blight_rate.take() {
+                state.table.defer(e, "unit state: rate part");
             }
         }
     }
 }
 
-/// Whether unit `h` stands on blight: within the area of a living unit's
-/// blight ability (base `Abli`: the necropolis' and haunted mine's `Abgl`).
-/// PROVISIONAL: the ground's blight is not kept; its area round its maker
-/// stands for it (c-SCC-1: the undead workers by their necropolis, hub #15;
-/// the undead units of the test maps, on bare ground, take no rate).
+/// Whether unit `h` stands on blight: the terrain tile (128 x 128) of the
+/// cell under its place is blighted (SPEC-0013), here a tile whose four
+/// corners lie within the area of a living unit's blight ability (base
+/// `Abli`: the necropolis' and haunted mine's `Abgl`) plus 226.5.
+/// PROVISIONAL: the ground's blight is not kept and the rule that picks the
+/// tiles is not read; the margin fits the Altar of Darkness of c-SEA-4
+/// (corners within 992.5 .. 996.6 for area 768: the Crypt Lord on blight
+/// at (10205.13, 5418.53) at 168.43, 932 from its centre).
 fn on_blight(state: &State, h: u32) -> bool {
+    const MARGIN: f32 = 226.5;
     let Some(u) = state.unit(Some(h)) else {
         return false;
     };
-    let (x, y) = (f32::from_bits(u.x), f32::from_bits(u.y));
+    let min = state.world_bounds.map(f32::from_bits);
+    let tile = |v: f32, m: f32| ((v - m) / 128.0).floor() * 128.0 + m;
+    let (x, y) = (
+        tile(f32::from_bits(u.x), min[0]),
+        tile(f32::from_bits(u.y), min[1]),
+    );
     state.units.iter().any(|&o| {
         let Some(b) = state.unit(Some(o)).filter(|b| b.alive) else {
             return false;
@@ -3028,9 +3052,14 @@ fn on_blight(state: &State, h: u32) -> bool {
             state.data.abilities.get(a).is_some_and(|d| {
                 d.code == i32::from_be_bytes(*b"Abli")
                     && d.per_level.first().is_some_and(|l| {
-                        let area = f32::from_bits(l.area);
-                        let (dx, dy) = (f32::from_bits(b.x) - x, f32::from_bits(b.y) - y);
-                        dx * dx + dy * dy <= area * area
+                        let reach = f32::from_bits(l.area) + MARGIN;
+                        [(0.0, 0.0), (128.0, 0.0), (0.0, 128.0), (128.0, 128.0)]
+                            .iter()
+                            .all(|&(cx, cy)| {
+                                let dx = f32::from_bits(b.x) - (x + cx);
+                                let dy = f32::from_bits(b.y) - (y + cy);
+                                dx * dx + dy * dy <= reach * reach
+                            })
                     })
             })
         })

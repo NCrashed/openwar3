@@ -1032,6 +1032,9 @@ pub struct UnitEntries {
     /// A wisp's objects of its making, freed when an Ancient that used it up
     /// is finished (`construction_finished`).
     pub wisp_made: Vec<u32>,
+    /// The rate record of its blight regeneration while that applies
+    /// (`widgets::blight_checks_before`).
+    pub blight_rate: Option<u32>,
     /// A helper's order part freed when its help starts.
     pub repair_part: Option<u32>,
     /// The rate parts of a building's life set anew by its helpers.
@@ -2293,6 +2296,11 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
         }
     }
     let id = [entries[0], state.table.creation_of(entries[0])];
+    let undead = state
+        .data
+        .units
+        .get(&type_id)
+        .is_some_and(|t| t.race.eq_ignore_ascii_case("undead") && !t.building);
     let wisp = state.data.units.get(&type_id).is_some_and(|t| {
         t.abilities
             .iter()
@@ -2474,6 +2482,12 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
             },
             ..UnitEntries::default()
         };
+        // An Undead unit made on blight holds the rate of its blight
+        // regeneration as its twelfth (SPEC-0013; c-SEA-4: ghoul 33702's 64626
+        // of 117.428566, the Crypt Lord's 73497 of 154.428558).
+        if u.blight_regen_active && undead && entries.len() > at(11) {
+            u.entries.blight_rate = Some(entries[at(11)]);
+        }
     }
 }
 

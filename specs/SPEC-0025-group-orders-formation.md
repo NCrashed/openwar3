@@ -227,6 +227,22 @@ events set them was not read. A change of the cluster's goal serial
 (a new goal for the cluster) makes the member search whatever the
 squares are.
 
+**Order of these searches.** The searches of the member steps are made
+in the cluster's update, in the cluster's member order, before any
+member's own update of that tick. So they take the player's search
+budget (SPEC-0020) in member order, not in the order of the units'
+own updates. Read in `c-SEA-4` at 169.341888, the update after the
+Undead attack cluster went on to its next waypoint (all seven places
+changed; `c-SEA-4.undead-searches-169.34.tsv`): 42830 (701 pops, limit
+700), 43414 (65), 43329 (701), total 1467; then 42894, 33702 and 42460
+found the budget of 1100 used up and got no search (they stand and
+try again at the next updates: 42460 again without a search at
+169.371826, with one at 169.401764); 43213 was refused by the
+per-path throttle test. In the members' own updates of the same tick
+the order was 42460, 33702, 42894, 43414, 42830, 43329, 43213.
+Searches made in a unit's own update (block, path end, throttle retry)
+come in the order of those updates.
+
 ### Members that wait for their rank to pass
 
 At every update of a cluster with more than one member, before the

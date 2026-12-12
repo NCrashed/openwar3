@@ -10336,7 +10336,7 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
 /// check"; c-SEA-4: the Undead attack captain at 170.0, creeps 35748 and
 /// 40672 new in range).
 /// PROVISIONAL: read for one captain out with its group.
-pub(super) fn captain_small_checks(state: &mut super::State) {
+pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
     const SMALL: f32 = 487.5;
     let keys: Vec<i32> = state.ai_attack_points.keys().copied().collect();
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -10368,7 +10368,7 @@ pub(super) fn captain_small_checks(state: &mut super::State) {
                     .is_some_and(|u| super::movement::enemies(state, player, u.owner))
         });
         if let Some(enemy) = fresh_enemy {
-            attack_move_reorder(state, key, enemy);
+            attack_move_reorder(state, key, enemy, second);
         }
     }
 }
@@ -10376,7 +10376,7 @@ pub(super) fn captain_small_checks(state: &mut super::State) {
 /// Attack captain `key` re-orders its group to attack-move to `point`, with
 /// the records of SPEC-0027 ("Records of the attack-move re-order"; c-SEA-4:
 /// the Undead group at 170.0, 77223 .. 77376).
-fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32) {
+fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u32) {
     let tick = state.table.now;
     let members: Vec<u32> = state
         .clusters
@@ -10439,8 +10439,10 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32) {
         }
     }
     // Each member's order started: two tasks, a task target, a transient,
-    // and its walk (helper freed at once, cluster, path).
-    let at = state.timers.time();
+    // and its walk (helper freed at once, cluster, path). A walking member
+    // stops where it is at the whole second itself (c-SEA-4: ghoul 42460,
+    // 0.029419 s after its update at 169.970581).
+    let at = second;
     let mut transients = Vec::new();
     for &h in &members {
         super::movement::captain_attack_moved(state, h, at, enemy);

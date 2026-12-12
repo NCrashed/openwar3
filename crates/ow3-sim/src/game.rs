@@ -2808,7 +2808,7 @@ impl<'a> Game<'a> {
             table::ai_captain_reorders(state, next);
             // At each whole second (SPEC-0027, the range checks).
             if f32::from_bits(next).floor() > f32::from_bits(now) {
-                table::captain_small_checks(state);
+                table::captain_small_checks(state, f32::from_bits(next).floor().to_bits());
             }
             harvest::standby(state);
         }

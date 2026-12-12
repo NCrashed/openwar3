@@ -4061,7 +4061,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // PROVISIONAL: a player's group keeps the cluster's order (c-RTW-3);
         // what sets the two apart is not read.
         let ai_group = state.ai_group_orders.contains(&given);
-        let given = match state.kept_agents.get(h) {
+        // Clusters step newest first, so a kept place orders only within its
+        // group (c-SEA-4: ghoul 33702's group cluster of 160.0163 ahead of
+        // turtle 41102's wander cluster of 159.6969 at 161.273666).
+        let kept = match state.kept_agents.get(h) {
             Some(&(new, old)) if new == given => old,
             _ => given,
         };
@@ -4075,7 +4078,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         } else {
             member
         };
-        (std::cmp::Reverse(given), member)
+        (std::cmp::Reverse(given), std::cmp::Reverse(kept), member)
     };
     moving.sort_by_key(key);
     // The given-up walks are visited at their own movements' places in

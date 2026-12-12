@@ -10329,3 +10329,139 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
         .collect();
     state.assault_return_kept.insert(h, kept);
 }
+
+/// The attack captains' small range checks at a whole second: the units
+/// within 487.5 of each one's agent; one with an enemy new to it re-orders
+/// its group to attack-move to its point (SPEC-0027, "The small range
+/// check"; c-SEA-4: the Undead attack captain at 170.0, creeps 35748 and
+/// 40672 new in range).
+/// PROVISIONAL: read for one captain out with its group.
+pub(super) fn captain_small_checks(state: &mut super::State) {
+    const SMALL: f32 = 487.5;
+    let keys: Vec<i32> = state.ai_attack_points.keys().copied().collect();
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    for key in keys {
+        let Some(agent) = state.captain_agents.get(&key) else {
+            continue;
+        };
+        let centre = super::movement::absolute(agent.origin, min);
+        let player = key - ATTACK_CAPTAIN;
+        let found: std::collections::BTreeSet<u32> = state
+            .units
+            .iter()
+            .copied()
+            .filter(|&h| {
+                state.unit(Some(h)).is_some_and(|u| {
+                    let (dx, dy) = (
+                        f32::from_bits(u.x) - f32::from_bits(centre[0]),
+                        f32::from_bits(u.y) - f32::from_bits(centre[1]),
+                    );
+                    u.alive && !u.hidden && dx * dx + dy * dy <= SMALL * SMALL
+                })
+            })
+            .collect();
+        let seen = state.captain_small_seen.insert(key, found.clone());
+        let fresh_enemy = found.iter().any(|&h| {
+            !seen.as_ref().is_some_and(|s| s.contains(&h))
+                && state
+                    .unit(Some(h))
+                    .is_some_and(|u| super::movement::enemies(state, player, u.owner))
+        });
+        if fresh_enemy && let Some(&point) = state.ai_attack_points.get(&key) {
+            attack_move_reorder(state, key, point);
+        }
+    }
+}
+
+/// Attack captain `key` re-orders its group to attack-move to `point`, with
+/// the records of SPEC-0027 ("Records of the attack-move re-order"; c-SEA-4:
+/// the Undead group at 170.0, 77223 .. 77376).
+fn attack_move_reorder(state: &mut super::State, key: i32, point: [u32; 2]) {
+    let tick = state.table.now;
+    let members: Vec<u32> = state
+        .clusters
+        .iter()
+        .find(|c| {
+            c.members
+                .iter()
+                .any(|&h| captain_key(state, h) == Some(key))
+        })
+        .map(|c| c.members.clone())
+        .unwrap_or_default();
+    if members.is_empty() {
+        return;
+    }
+    // The captain: its walk helper (freed at once), cluster, path and
+    // cluster group.
+    let helper = state.table.take(tick, "AI captain: attack-move walk");
+    state
+        .table
+        .free(tick, helper, "AI captain: attack-move walk");
+    let pair = state.table.take_n(tick, 2, "AI captain: attack-move walk");
+    let _group = state.table.take(tick, "AI captain: attack-move group");
+    let old_pair = state
+        .table
+        .attack_pairs
+        .insert(key, pair)
+        .unwrap_or_default();
+    let record = state.table.take(tick, "AI captain: order record");
+    let n = members.len();
+    let mut frees = Vec::new();
+    let mut late = old_pair;
+    for (i, &h) in members.iter().enumerate() {
+        let last = i + 1 == n;
+        let target = state.table.take(tick, "AI captain: order target");
+        let task = state.table.take(tick, "AI captain: task");
+        let run = state.table.take_n(tick, 11, "AI captain: search");
+        if last {
+            let new_pair = state.table.take_n(tick, 2, "AI captain: attack-move walk");
+            let old_walk = entries(state, h)
+                .map(|e| std::mem::take(&mut e.captain_walk))
+                .unwrap_or_default();
+            late.extend(old_walk);
+            late.extend(new_pair);
+            state.table.free(tick, record, "AI captain: order record");
+        }
+        let order = state.table.take(tick, "AI captain: order");
+        let old_cleanup = entries(state, h)
+            .map(|e| std::mem::take(&mut e.captain_cleanup))
+            .unwrap_or_default();
+        let front = if old_cleanup.len() > 7 { 2 } else { 1 }.min(old_cleanup.len());
+        frees.extend(old_cleanup[..front].iter().copied());
+        frees.push(task);
+        frees.extend(old_cleanup[front..].iter().copied());
+        frees.extend(run[5..].iter().rev().copied());
+        if let Some(e) = entries(state, h) {
+            e.captain_cleanup = std::iter::once(order)
+                .chain(run[..5].iter().rev().copied())
+                .chain([target])
+                .collect();
+        }
+    }
+    // Each member's order started: two tasks, a task target, a transient,
+    // and its walk (helper freed at once, cluster, path).
+    let at = state.timers.time();
+    let mut transients = Vec::new();
+    for &h in &members {
+        super::movement::captain_attack_moved(state, h, at, point);
+        let _tasks = state.table.take_n(tick, 3, "AI captain: attack-move task");
+        transients.push(state.table.take(tick, "AI captain: attack-move task"));
+        let helper = state.table.take(tick, "walk: search helper");
+        state.table.free(tick, helper, "walk: search helper");
+        let walk = state.table.take_n(tick, 2, "walk: cluster and path");
+        if let Some(e) = entries(state, h) {
+            e.captain_walk = walk.iter().rev().copied().collect();
+            e.walk_ready = true;
+        }
+    }
+    for e in frees.into_iter().chain(transients) {
+        state.table.defer(e, "AI captain: attack-move order");
+    }
+    let next = state.ticks + 1;
+    for e in late {
+        state.table.late_frees.push((next, e));
+    }
+    let given = state.orders_given;
+    state.ai_group_orders.insert(given);
+    super::movement::form_clusters(state, &members, point, state.ticks);
+}

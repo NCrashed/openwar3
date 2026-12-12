@@ -1565,6 +1565,9 @@ pub struct State {
     /// The order and movement clock at which each unit moving on its
     /// captain last took the agent's place as its target point.
     captain_targets: BTreeMap<u32, (u64, u32)>,
+    /// Per attack captain, the units its small range check found at its
+    /// last run (`table::captain_small_check`).
+    captain_small_seen: BTreeMap<i32, std::collections::BTreeSet<u32>>,
     /// The goal of an attack captain's group order other than its target, for
     /// the call that lays it out (`ai_attack_move_kill`).
     pub(super) captain_goal_override: BTreeMap<i32, [u32; 2]>,
@@ -1809,6 +1812,7 @@ impl State {
             deliver_at_once: BTreeSet::new(),
             captain_walkers: BTreeMap::new(),
             captain_targets: BTreeMap::new(),
+            captain_small_seen: BTreeMap::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,
             agent_leads: BTreeSet::new(),
@@ -2799,6 +2803,10 @@ impl<'a> Game<'a> {
             }
             table::recycled_guards_prepare(state);
             table::ai_captain_reorders(state, next);
+            // At each whole second (SPEC-0027, the range checks).
+            if f32::from_bits(next).floor() > f32::from_bits(now) {
+                table::captain_small_checks(state);
+            }
             harvest::standby(state);
         }
         // The time-of-day events the running clock passes in this tick

@@ -770,7 +770,7 @@ fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cluster {
     /// In the order of the units in the order.
-    members: Vec<u32>,
+    pub(super) members: Vec<u32>,
     /// The order point.
     goal: [u32; 2],
     /// The tick of the first update.
@@ -9160,6 +9160,37 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
     }
     // A standing member takes it at this tick's update (c-SEA-2: the
     // footman 11951 searching at 119.002808).
+    ordered_before_update(state, h);
+}
+
+/// The same for an attack captain's attack-move re-order: the attack-move
+/// (851983) to `target`, its checks for enemies on the way as for a
+/// player's (SPEC-0027, "The small range check"; c-SEA-4: the Undead
+/// attack group at 170.000519).
+pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: [u32; 2]) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.commit(at);
+        m.velocity = [0, 0];
+        m.walking = false;
+        [u.x, u.y] = absolute(m.origin, min);
+        u.rel = Some(m.origin);
+    }
+    state.ai_path_priority.insert(h);
+    order(state, h, Order::Point, ORDER_ATTACK, target);
+    let attack_move = AttackMove {
+        point: target,
+        next_check: add(state.timers.time(), AFTER_DEATH),
+        resume_at: None,
+        resume_q: None,
+        periodic: None,
+    };
+    set_attack_move(state, h, Some(attack_move));
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.shown_order = Some((ORDER_ATTACK, state.ticks));
+    }
     ordered_before_update(state, h);
 }
 

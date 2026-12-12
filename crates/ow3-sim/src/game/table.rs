@@ -10464,11 +10464,7 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32) {
     // Its cluster group goes 0.03 s later, before the one of its order
     // before (c-SEA-4: 77226, then 75783 of 163.0, at 170.030457).
     state.table.late_frees.push((state.ticks + 6, group));
-    if let Some((_, old)) = state
-        .table
-        .captain_group_late
-        .remove(&(key - ATTACK_CAPTAIN))
-    {
+    if let Some((_, old)) = state.table.captain_group_late.remove(&key) {
         state.table.late_frees.push((state.ticks + 6, old));
     }
     let point = super::movement::position_of(state, enemy).unwrap_or_default();

@@ -7537,7 +7537,7 @@ impl Targets {
         // if that is more (c-RXR-1: troll headhunters, acquire 500 and
         // range 450, looked 450 and both collisions round them).
         let range = |w: &Option<crate::data::Weapon>| w.as_ref().map_or(0.0, |w| real_of(w.range));
-        let half = (real_of(data.acquire) / 2.0)
+        let half = (real_of(u.acquire_range.unwrap_or(data.acquire)) / 2.0)
             .max(range(&data.weapon))
             .max(range(&data.weapon2));
         let mut best = (current, rating(state, h, current, Some(current), threat)?);
@@ -7572,11 +7572,13 @@ impl Targets {
         let data = state.data.units.get(&u.type_id)?;
         // A worker takes no target of its own (c-SBI-1: the peon on hold
         // position, never acquiring).
-        if data.weapon.is_none() || real_of(data.acquire) <= 0.0 || u.attack_removed || data.worker
-        {
+        // Its range set by a script counts (SPEC-0030; c-SEA-4: the camp
+        // trolls at 200).
+        let acquire = u.acquire_range.unwrap_or(data.acquire);
+        if data.weapon.is_none() || real_of(acquire) <= 0.0 || u.attack_removed || data.worker {
             return None;
         }
-        let reach = add(data.acquire, data.collision);
+        let reach = add(acquire, data.collision);
         let widest = self.widest;
         let from = self
             .list

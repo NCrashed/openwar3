@@ -507,6 +507,7 @@ pub(super) fn create_unit(
         stun_dropped_acquired: false,
         holding: false,
         attack_removed: false,
+        acquire_range: None,
         move_slow: None,
         // (One made in the map's init counts from the first tick, whose clock
         // is also 0: c-SCC-1, the creeps' auras first given at 0.5 s.)
@@ -2232,6 +2233,21 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
             }
             if on && !was {
                 super::table::paused(&mut s, h);
+            }
+            Ok(None)
+        }
+    );
+    // The unit's acquisition range from now on (SPEC-0030; c-SEA-4: the
+    // camp trolls placed with 200, taking ghoul 43329 only at 257.78).
+    native!(
+        add,
+        state,
+        "native SetUnitAcquireRange takes unit whichUnit, real newAcquireRange returns nothing",
+        |_vm, state, args| {
+            let mut s = state.borrow_mut();
+            let range = real(&args[1]);
+            if let Some(u) = unit_mut(&mut s, handle(&args[0])) {
+                u.acquire_range = Some(range);
             }
             Ok(None)
         }

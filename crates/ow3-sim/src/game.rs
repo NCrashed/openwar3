@@ -281,6 +281,9 @@ pub struct Unit {
     /// Its attack ability was removed (`UnitRemoveAbility` 'Aatk'): it
     /// takes no targets.
     attack_removed: bool,
+    /// Its acquisition range set by a script (`SetUnitAcquireRange`), in
+    /// place of its type's.
+    acquire_range: Option<u32>,
     /// A thunder clap's movement slow on it: `DataC` (SPEC-0037).
     move_slow: Option<u32>,
     /// The tick its aura was set up in (learned, or the unit made).

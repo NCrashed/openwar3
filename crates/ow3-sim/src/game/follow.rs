@@ -392,11 +392,16 @@ fn others(state: &State, h: u32) -> Others {
             .filter(|&(&k, _)| k >= super::table::ATTACK_CAPTAIN)
             .filter_map(|(k, &home)| {
                 let agent = state.captain_agents.get(k)?;
-                let home = path::cell_of(super::movement::relative(home, min).map(|c| mul(c, CELL)));
+                let home =
+                    path::cell_of(super::movement::relative(home, min).map(|c| mul(c, CELL)));
                 (path::cell_of(agent.origin.map(|c| mul(c, CELL))) != home).then_some(home)
             })
             .collect();
-        let markers = state.town_markers.iter().copied().filter(|c| !left.contains(c));
+        let markers = state
+            .town_markers
+            .iter()
+            .copied()
+            .filter(|c| !left.contains(c));
         others.markers.extend(markers.clone());
         others.standing.extend(markers);
     }

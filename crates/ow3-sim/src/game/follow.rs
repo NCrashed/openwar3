@@ -417,11 +417,17 @@ fn others(state: &State, h: u32) -> Others {
         .is_some_and(|m| matches!(m.order, super::movement::Order::Build { .. }));
     // Off its work on another order it sees them as anyone (c-SEA-4: ghoul
     // 33702 sent to its captain at 159.442474, its search closed by the
-    // Crypt Lord's cells).
+    // Crypt Lord's cells). So on an attack on a unit (c-SEA-4: ghoul 42460's
+    // search of 170.000519 round the standing members of its group).
     let off_work = state
         .unit(Some(h))
         .and_then(|u| u.movement)
-        .is_some_and(|m| m.order == super::movement::Order::Point);
+        .is_some_and(|m| {
+            matches!(
+                m.order,
+                super::movement::Order::Point | super::movement::Order::Attack { .. }
+            )
+        });
     if super::harvest::passes_through(state, h) && !building && !off_work {
         // So are the workers working at a tree (c-RYP-1: peasant 2 at its
         // tree in peasant 5's search of 3537).

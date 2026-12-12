@@ -10361,14 +10361,14 @@ pub(super) fn captain_small_checks(state: &mut super::State) {
             })
             .collect();
         let seen = state.captain_small_seen.insert(key, found.clone());
-        let fresh_enemy = found.iter().any(|&h| {
+        let fresh_enemy = found.iter().copied().find(|&h| {
             !seen.as_ref().is_some_and(|s| s.contains(&h))
                 && state
                     .unit(Some(h))
                     .is_some_and(|u| super::movement::enemies(state, player, u.owner))
         });
-        if fresh_enemy && let Some(&point) = state.ai_attack_points.get(&key) {
-            attack_move_reorder(state, key, point);
+        if let Some(enemy) = fresh_enemy {
+            attack_move_reorder(state, key, enemy);
         }
     }
 }
@@ -10376,7 +10376,7 @@ pub(super) fn captain_small_checks(state: &mut super::State) {
 /// Attack captain `key` re-orders its group to attack-move to `point`, with
 /// the records of SPEC-0027 ("Records of the attack-move re-order"; c-SEA-4:
 /// the Undead group at 170.0, 77223 .. 77376).
-fn attack_move_reorder(state: &mut super::State, key: i32, point: [u32; 2]) {
+fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32) {
     let tick = state.table.now;
     let members: Vec<u32> = state
         .clusters
@@ -10398,7 +10398,7 @@ fn attack_move_reorder(state: &mut super::State, key: i32, point: [u32; 2]) {
         .table
         .free(tick, helper, "AI captain: attack-move walk");
     let pair = state.table.take_n(tick, 2, "AI captain: attack-move walk");
-    let _group = state.table.take(tick, "AI captain: attack-move group");
+    let group = state.table.take(tick, "AI captain: attack-move group");
     let old_pair = state
         .table
         .attack_pairs
@@ -10443,7 +10443,7 @@ fn attack_move_reorder(state: &mut super::State, key: i32, point: [u32; 2]) {
     let at = state.timers.time();
     let mut transients = Vec::new();
     for &h in &members {
-        super::movement::captain_attack_moved(state, h, at, point);
+        super::movement::captain_attack_moved(state, h, at, enemy);
         let _tasks = state.table.take_n(tick, 3, "AI captain: attack-move task");
         transients.push(state.table.take(tick, "AI captain: attack-move task"));
         let helper = state.table.take(tick, "walk: search helper");
@@ -10461,6 +10461,17 @@ fn attack_move_reorder(state: &mut super::State, key: i32, point: [u32; 2]) {
     for e in late {
         state.table.late_frees.push((next, e));
     }
+    // Its cluster group goes 0.03 s later, before the one of its order
+    // before (c-SEA-4: 77226, then 75783 of 163.0, at 170.030457).
+    state.table.late_frees.push((state.ticks + 6, group));
+    if let Some((_, old)) = state
+        .table
+        .captain_group_late
+        .remove(&(key - ATTACK_CAPTAIN))
+    {
+        state.table.late_frees.push((state.ticks + 6, old));
+    }
+    let point = super::movement::position_of(state, enemy).unwrap_or_default();
     let given = state.orders_given;
     state.ai_group_orders.insert(given);
     super::movement::form_clusters(state, &members, point, state.ticks);

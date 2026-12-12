@@ -9163,11 +9163,11 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
     ordered_before_update(state, h);
 }
 
-/// The same for an attack captain's attack-move re-order: the attack-move
-/// (851983) to `target`, its checks for enemies on the way as for a
-/// player's (SPEC-0027, "The small range check"; c-SEA-4: the Undead
-/// attack group at 170.000519).
-pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: [u32; 2]) {
+/// The same for an attack captain's re-order on enemy `target`: the attack
+/// (851983) on it, taken as its target at the order (SPEC-0027, "The small
+/// range check"; c-SEA-4: the Undead attack group on creep 35748 at
+/// 170.000519).
+pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: u32) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()
@@ -9179,15 +9179,11 @@ pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: [
         u.rel = Some(m.origin);
     }
     state.ai_path_priority.insert(h);
-    order(state, h, Order::Point, ORDER_ATTACK, target);
-    let attack_move = AttackMove {
-        point: target,
-        next_check: add(state.timers.time(), AFTER_DEATH),
-        resume_at: None,
-        resume_q: None,
-        periodic: None,
+    let Some(point) = position_of(state, target) else {
+        return;
     };
-    set_attack_move(state, h, Some(attack_move));
+    order(state, h, Order::Attack { target }, ORDER_ATTACK, point);
+    set_attack_move(state, h, None);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((ORDER_ATTACK, state.ticks));
     }

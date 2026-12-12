@@ -42,6 +42,23 @@ time, SPEC-0002), at a constant rate per second:
   part at 12:00); `blight` only on blight (a ghoul off blight: 0).
 - Life of heroes: `regenHP` (under the same `regenType` condition) plus
   0.05 per point of strength (paladin: 0.25 + 22 * 0.05 = 1.35 per s).
+- Records of the `blight` regeneration (read in `c-SEA-4`): a unit with
+  `regenType` `blight` holds one rate record for it while the
+  regeneration applies (ghoul: rate 2.0 per s, no end time; the four
+  Undead start units take theirs at 2.0, a trained unit at its
+  training). The condition is tested every 2.0 s from the record's
+  creation; when it no longer holds, the record is freed (deferred, at
+  the start of the next tick, before the timers), with no other record
+  taken. The seven Undead attack members lost theirs at 169.426804
+  (three ghouls), 169.995621, 170.429718 (Crypt Lord, record taken at
+  154.428558), 171.427643 and 171.432632, always an even number of
+  seconds after the creation, while walking away from their base
+  (vector `c-SEA-4.blight-regen-frees-167-172.tsv`). The exact
+  condition was not settled: the pathing cells' blight flag under the
+  unit fits 3 of 7. The unit's distance from the Altar of Darkness
+  fits all 7: freed between 1095 and 1389, still kept between 563 and
+  932. A guess only, since a blight area is not a circle round one
+  building.
 - Mana of non-heroes: `regenMana` (sorceress: 0.6667 per s).
 - Mana of heroes: 0.05 per point of intelligence only; the `regenMana`
   value of the hero's data is not added (paladin: 0.85 per s, demon

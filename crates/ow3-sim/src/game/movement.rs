@@ -1165,6 +1165,16 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         } else {
             super::formation::holds(&members, &arrived, cluster.angle)
         };
+        // The new places of a cluster gone on are searched in its member
+        // steps, in member order, the held ones not (`member_step_search`).
+        if went_on {
+            let size = cluster.members.len();
+            for (i, h) in cluster.members.clone().into_iter().enumerate() {
+                if !held.get(i).copied().unwrap_or(false) {
+                    member_step_search(state, h, size, tick);
+                }
+            }
+        }
         // Members neither held nor walking yet are marked for the steps of
         // this update: local searches pass them by (SPEC-0025, "Members in
         // each other's searches").
@@ -1294,6 +1304,45 @@ fn cluster_path(state: &State, from: [u32; 2], goal: [u32; 2], class: u8) -> Vec
     }
 }
 
+/// The search of member `h`'s new place in its cluster's member step, before
+/// the units' own updates (SPEC-0025, "Order of these searches"; c-SEA-4:
+/// the Undead attack cluster at 169.341888, 42830, 43414, 43329 searching,
+/// the others finding the budget used up).
+fn member_step_search(state: &mut State, h: u32, size: usize, tick: u64) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if state.paths.contains_key(&h) || state.grid.is_none() {
+        return;
+    }
+    let Some(u) = state.unit(Some(h)) else {
+        return;
+    };
+    let Some(m) = u.movement else {
+        return;
+    };
+    if m.order != Order::Point || m.arrived {
+        return;
+    }
+    let class =
+        crate::path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
+    let walker = follow::Walker {
+        flee: false,
+        handle: h,
+        here: m.position(state.move_clock),
+        order: relative(m.target, min),
+        class,
+        squared_speed: follow::squared_speed(m.velocity),
+        cluster: size,
+        chase: None,
+        building: None,
+        mine: false,
+        heading: m.heading,
+        tree: None,
+        wisp: false,
+        arrive: None,
+        place: state.member_now.get(&h).copied(),
+    };
+    follow::search(state, &walker, tick);
+}
 /// Sends each member of `cluster` to its place: the current waypoint plus
 /// its offset.
 fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {

@@ -42,6 +42,19 @@ had creeps 128 and 400 apart).
 While a creep chases by acquisition its current order is 0
 (`GetUnitCurrentOrder`).
 
+**Camp creeps placed with the map** can have a smaller acquisition
+range. In `c-SEA-4` the three trolls of the camp at (10847, 6049)
+(`nitt`, weapon `acquire` 500, collision 32) acquire with a range of
+200, read in the game at each of their checks 170.03 .. 171.03 (the
+weapon range 500 is not used). Their checks found ghoul 43329
+(collision 31) at no time while it was 532.6, 526.5, 395.6 and 404.0
+away; troll 35748 took it at 171.028381 at 257.78. So the reach is most
+likely `200 + c_a + c_t` = 263, as for the normal range (bounds read:
+above 257.78, below 395.6). The 200 is most likely the map's
+per-unit "target acquisition range" set to the camp value (200 is the
+editor's camp radius); the trolls were not created by a script.
+Vector: `game-data/1.27b/replays/c-SEA-4.creep-checks-170.03-171.03.tsv`.
+
 ### Creep groups
 
 The creeps of the neutral hostile player are kept in groups, which

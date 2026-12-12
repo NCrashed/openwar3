@@ -10505,12 +10505,9 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     if let Some((_, old)) = state.table.captain_group_late.remove(&key) {
         state.table.late_frees.push((state.ticks + 6, old));
     }
-    let point = super::movement::position_of(state, enemy).unwrap_or_default();
+    // Each member walks alone, with a cluster of one, its own order the
+    // newest of the walks made so far: the last member searches first
+    // (SPEC-0025, "Members in each other's searches").
     let given = state.orders_given;
     state.ai_group_orders.insert(given);
-    // Each member walks alone, with a cluster of one (SPEC-0025, "Members
-    // in each other's searches").
-    for &h in &members {
-        super::movement::form_clusters(state, &[h], point, state.ticks);
-    }
 }

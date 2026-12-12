@@ -329,6 +329,22 @@ marked units, as they ignore moving units; the look-ahead check sees
 them. Held members are not marked and are standing obstacles for the
 others.
 
+An attack on a unit given to a group (the captain's re-order of
+SPEC-0027) does not make one cluster for the group: each member gets
+its own walk with a cluster of one member, so there are no marks.
+Read in `c-SEA-4` at 170.000519, the first update after the attack
+on creep 35748: seven new clusters of one member each (update count
+0); the cluster of the 163.0 order is no longer updated. The clusters
+update newest first, so the members search in the reverse of the
+group order: 42460, 33702, 43213, 42894, 43329, 43414, 42830, each in
+its own cluster's update and before all the members' own updates.
+At 42460's search all seven had velocity 0 (stopped by the order)
+and no mark or moving flag, so the six others were standing obstacles
+(vector `c-SEA-4.ghoul42460-search-170.0005.tsv`). A member whose
+cluster has already updated in this tick has its new velocity, but
+its moving flag is set only at its own update, so it is still a
+standing obstacle for the searches that follow in the same tick.
+
 In `c-RSP-1` at the first cluster update the knight (50, 0) and the
 footman (150, 0) were marked, the rifleman (-50, 0) and the peasant
 (-150, 0) were held. So the footman's search could meet nobody, while

@@ -53,12 +53,23 @@ time, SPEC-0002), at a constant rate per second:
   (three ghouls), 169.995621, 170.429718 (Crypt Lord, record taken at
   154.428558), 171.427643 and 171.432632, always an even number of
   seconds after the creation, while walking away from their base
-  (vector `c-SEA-4.blight-regen-frees-167-172.tsv`). The exact
-  condition was not settled: the pathing cells' blight flag under the
-  unit fits 3 of 7. The unit's distance from the Altar of Darkness
-  fits all 7: freed between 1095 and 1389, still kept between 563 and
-  932. A guess only, since a blight area is not a circle round one
-  building.
+  (vector `c-SEA-4.blight-regen-frees-167-172.tsv`). The condition is
+  the blight flag of the pathing cell under the unit's place (the
+  cell floor(place / 32), the blight that `IsPointBlighted` reports; one
+  point only). It fits all seven: each record went at the first 2 s
+  test after the unit's cell lost the flag (Crypt Lord: cell clear
+  from 168.588455, test at 168.43 still on blight, freed at the test
+  of 170.43).
+- The blight of the cells is set in whole terrain tiles (4 x 4 cells,
+  128 x 128). In `c-SEA-4` the Altar of Darkness at (9312, 5152) added
+  22 tiles between 95.0 and 100.0 (most likely at its completion, not
+  read), and nothing
+  changed from 100.0 to 170.43 there: no growth. Its edge lies 882 to
+  968 from the altar's centre (east edge at x 10240), farther than
+  its `Abli` area of 768. The rule that picks the tiles was not found:
+  "all four corners of the tile within 992.5 .. 996.6 of the centre"
+  fits these 22 tiles, but no data value gives that radius (vector
+  `c-SEA-4.blight-cells-2.5-170.43.tsv`).
 - Mana of non-heroes: `regenMana` (sorceress: 0.6667 per s).
 - Mana of heroes: 0.05 per point of intelligence only; the `regenMana`
   value of the hero's data is not added (paladin: 0.85 per s, demon

@@ -456,10 +456,15 @@ world units:
 - the end of its work at a tree (`c-SEA-4` peasant 41372: 149.343475,
   164.432098);
 - its delivery at the hall (151.374252);
-- the start of its next walk to the tree (166.612564).
+- the start of a walk to the tree (166.612564; also its first one after
+  training, 85.766075);
+- the start of its work, at the end of the work-spot walk (92.722252).
 In cells of SPEC-0020, with `L` and `B` the map's left and bottom edge in
-world units (`-12288` in `c-SEA-4`) and `P` the unit's world position (the
-cell place converted to world units when it was last stored):
+world units (`-12288` in `c-SEA-4`) and `P` the unit's world position,
+`P = (add(px * 32, L), add(py * 32, B))` from the cell place `p` (the
+multiplication by 32 raises the exponent by 5; `add` is that of
+SPEC-0004, which drops the shifted-out bits, so `P` is rounded toward
+minus infinity, not to nearest):
 `T = (sub(Px, L) / 32, sub(Py, B) / 32)` (the division by 32 lowers the
 exponent by 5); `C = add(p, mul(v, e))` (the current place, `e` the
 elapsed time); `delta = sub(T, C)` per coordinate; the new place is
@@ -474,7 +479,12 @@ Read in the game for 41372 (velocity 0 at all four):
   `0xC61A64A8`, back `0x42966D60`, `delta` `0x37800000` (2^-16), new y
   `0x42966D60`; x `0x44215C7A` unchanged;
 - 149.343475 and 164.432098: `delta` y `0x37000000` (2^-17, one unit at
-  y 64.0), so no change; at 166.612564 `delta` is 0.
+  y 64.0), so no change; at 166.612564 `delta` is 0;
+- 85.766075 (start of its first walk to a tree after training): y
+  `0x42831D1A`, `P` y `0xC61F38B9`, back `0x42831D1C`, new y `0x42831D1C`;
+- 92.722252 (at the end of its work-spot walk): y `0x42BED9D2` -> `0x42BED9D4`.
+All six cases are reproduced bit for bit with the SPEC-0004 `add` and
+`sub` (with IEEE rounding to nearest, 85.766 and 92.722 come out wrong).
 
 A worker on a build order checks with the ground kind only, so it passes
 the cells of cycle workers as well; its own cells are ordinary.

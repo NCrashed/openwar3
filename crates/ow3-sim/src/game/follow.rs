@@ -1844,8 +1844,11 @@ fn decide(
                 // So is a captain's own agent, whatever its speed (SPEC-0027;
                 // c-SEA-4: footman 41519 at 158.120224, both at 270), its wait
                 // set after the decision.
-                // PROVISIONAL: read on this one.
-                None if b >= AGENT_BASE => {
+                // A standing one waits for it instead (c-SEA-4: the Crypt Lord
+                // blocked at 169.102386, waiting for the walking Undead agent
+                // from 169.132324).
+                // PROVISIONAL: read on these two.
+                None if b >= AGENT_BASE && walker.squared_speed != 0 => {
                     shared
                         .events
                         .push(event(PathEventKind::MadeWait, b, walker.handle));
@@ -2176,6 +2179,8 @@ pub struct CaptainAgent {
     /// The span of its last update's step: its place is where that step
     /// ended, an update ahead of the order-time cut.
     step: u32,
+    /// The goal of its local path (cells).
+    segment: [u32; 2],
 }
 
 /// The reach of a captain's agent to its waypoint W, squared cells (6.25
@@ -2357,6 +2362,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             .unwrap_or_default();
         let (_, segment) = next_segment(&waypoints, 0);
         let segment = segment.unwrap_or(w);
+        agent.segment = segment;
         let searched = WithUnits {
             grid,
             occupied: &others.standing,
@@ -2377,6 +2383,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     }
     // Within 6.25 cells of W it stands and turns to W; turned to within
     // 0.2 it has arrived (c-SEA-4: the Undead agent at 164.751434).
+
     if let Some(&w) = agent.walk.get(agent.w) {
         let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
         if real(add(mul(dx, dx), mul(dy, dy))) <= AGENT_REACH {
@@ -2402,13 +2409,19 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             agent.ready = false;
             return;
         }
-        // At the end of a local path short of W: a new search to it
-        // (c-SEA-4: the Undead agent at 167.540634).
-        let last = agent.local.len().saturating_sub(1);
+        // Within 0.49 blocks of its segment goal short of W: a new search
+        // to W (SPEC-0020, step 3; c-SEA-4: the Undead agent at 167.540634,
+        // 0.92 cells from (10288, 5168)).
+        let half = |c: u32| mul(c, 0x3F00_0000);
+        let (sx, sy) = (
+            sub(half(at[0]), half(agent.segment[0])),
+            sub(half(at[1]), half(agent.segment[1])),
+        );
         if again
-            && agent.target == last
-            && agent.local.last().is_some_and(|&p| close(at, p) && p != w)
+            && agent.segment != w
+            && real(add(mul(sx, sx), mul(sy, sy))) <= real(mul(SEGMENT_END, SEGMENT_END))
         {
+            agent.velocity = [0, 0];
             agent.searched = false;
             agent_step(state, key, agent, goal, false);
             return;

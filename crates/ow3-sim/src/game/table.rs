@@ -9163,6 +9163,27 @@ fn finish_effect_scheduled(state: &mut super::State, building: u32, q: u32) {
     }
 }
 
+/// A shop building at its completion takes a range watcher per shop
+/// ability, kept while it stands: item purchase first, then shop sharing
+/// (SPEC-0026, "shop buildings"; c-SEA-4: the Ancient of Wonders 43057 at
+/// 170.242615, 77431 and 77432).
+fn shop_watchers(state: &mut super::State, building: u32, tick: u64) {
+    let abilities: Vec<i32> = state
+        .unit(Some(building))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .map(|t| t.abilities.clone())
+        .unwrap_or_default();
+    for code in [b"Apit", b"Aall"] {
+        let base = i32::from_be_bytes(*code);
+        if abilities
+            .iter()
+            .any(|&a| state.data.abilities.get(&a).map_or(a, |d| d.code) == base)
+        {
+            state.table.take(tick, "shop: range watcher");
+        }
+    }
+}
+
 /// The idle wisps of builder `builder`'s player at its building's finish,
 /// the builder included: alive, out and with no order (c-SEA-1: 2219 and
 /// 11938 at 61.589996, 10264, 2219 and 11938 at 67.907997).
@@ -9251,6 +9272,7 @@ pub(super) fn construction_finished(
     }
     if let [fifth, fourth, third, second, last] = kept[..] {
         let order = [second, third, last, fourth, fifth];
+        shop_watchers(state, building, tick);
         // An Orc building takes one record and frees, in the next tick,
         // the same five, its builder's records of the build order but
         // the last, its own record, then that last one (c-SEA-1: the

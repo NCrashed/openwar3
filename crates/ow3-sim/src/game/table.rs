@@ -10856,3 +10856,126 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
             .collect();
     }
 }
+
+/// The target `dead` of a captain's attack members dies (SPEC-0027; c-SEA-4:
+/// creep 35748 at 177.569778, 79202 .. 79337): before the death's own
+/// records, each member on its captain's attack on it, in member order, is
+/// given the attack order again (a notice, the order and its task, 12
+/// parts, a walk); then the captain's agent walk, a movement group and one
+/// record per member; then each of those members takes its new target at
+/// once (4 records, a walk). At the end of the tick each member's notice,
+/// order and task, its old order's records and the new order's last six
+/// parts go, and every member's record of its captain's arrival.
+/// PROVISIONAL: the later frees of the kept records are not built.
+pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
+    let tick = state.table.now;
+    let at = super::movement::position_of(state, dead).unwrap_or_default();
+    let groups: Vec<(i32, Vec<u32>)> = state
+        .table
+        .attack_members
+        .iter()
+        .map(|(&k, m)| (k, m.clone()))
+        .collect();
+    for (_, members) in groups {
+        let hit: Vec<u32> = members
+            .iter()
+            .copied()
+            .filter(|&h| {
+                state.unit(Some(h)).is_some_and(|u| {
+                    u.alive
+                        && u.entries.captain_attack
+                        && u.movement.is_some_and(|m| {
+                            m.order == super::movement::Order::Attack { target: dead }
+                        })
+                })
+            })
+            .collect();
+        if hit.is_empty() {
+            continue;
+        }
+        let mut end_frees: Vec<u32> = Vec::new();
+        for &h in &hit {
+            let notice = state.table.take(tick, "captain: death notice");
+            let order = state.table.take(tick, "captain: attack order");
+            let task = state.table.take(tick, "captain: attack order task");
+            let parts = state.table.take_n(tick, 12, "captain: attack order parts");
+            let helper = state.table.take(tick, "walk: search helper");
+            let walk = state.table.take_n(tick, 2, "walk: cluster and path");
+            state.table.free(tick, helper, "walk: search helper");
+            let next = state
+                .unit(Some(h))
+                .and_then(|u| u.movement)
+                .map_or(state.ticks + 6, |m| m.next_update.max(state.ticks + 1));
+            state.table.late_frees.push((next, walk[1]));
+            state.table.late_frees.push((next, walk[0]));
+            let (arrival, old) = entries(state, h)
+                .map(|e| {
+                    let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks)
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    let cleanup = std::mem::take(&mut e.captain_cleanup);
+                    let arrival = cleanup.first().copied();
+                    let old: Vec<u32> = tasks.into_iter().chain(cleanup.into_iter().skip(1)).collect();
+                    e.current = None;
+                    e.captain_cleanup = parts[..6].to_vec();
+                    (arrival, old)
+                })
+                .unwrap_or_default();
+            end_frees.extend(arrival);
+            end_frees.push(order);
+            end_frees.extend(old);
+            end_frees.push(task);
+            end_frees.push(notice);
+            end_frees.extend(parts[6..].iter().rev());
+        }
+        // The captain: its agent's walk, a movement group, one record per
+        // member.
+        let helper = state.table.take(tick, "walk: search helper");
+        state.table.take_n(tick, 2, "captain: agent walk");
+        state.table.free(tick, helper, "walk: search helper");
+        let group = state.table.take(tick, "captain: movement group");
+        state.table.late_frees.push((state.ticks + 4, group));
+        let mut fresh = Vec::new();
+        for &h in &members {
+            let e = state.table.take(tick, "captain: member record");
+            fresh.push((h, e));
+        }
+        // The members not given the order again let their arrival records go.
+        for &h in &members {
+            if hit.contains(&h) {
+                continue;
+            }
+            if let Some(e) = entries(state, h)
+                && !e.captain_cleanup.is_empty()
+            {
+                let arrival = e.captain_cleanup.remove(0);
+                end_frees.push(arrival);
+            }
+        }
+        // Each takes its new target at its first check, in this tick.
+        let mut acquired = Vec::new();
+        for &h in &hit {
+            let target = super::movement::acquirable(state, h);
+            super::movement::captain_target_retaken(state, h, at, target);
+            let parts = state.table.take_n(tick, 4, "captain: acquisition");
+            let helper = state.table.take(tick, "walk: search helper");
+            let walk = state.table.take_n(tick, 2, "walk: cluster and path");
+            state.table.free(tick, helper, "walk: search helper");
+            acquired.push(parts[3]);
+            if let Some(e) = entries(state, h) {
+                e.captain_walk = walk.iter().rev().copied().collect();
+                e.captain_tasks = parts[..3].to_vec();
+                e.walk_ready = true;
+            }
+        }
+        for (h, e) in fresh {
+            if let Some(en) = entries(state, h) {
+                en.captain_cleanup.insert(0, e);
+            }
+        }
+        for e in end_frees.into_iter().chain(acquired) {
+            state.table.defer(e, "captain: target died");
+        }
+    }
+}

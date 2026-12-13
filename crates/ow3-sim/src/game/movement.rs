@@ -9847,3 +9847,33 @@ pub(super) fn step_on(state: &mut State, h: u32) {
         m.restart = false;
     }
 }
+
+/// The enemy unit `h` would take now within its acquisition range, rated
+/// as at an acquisition check (SPEC-0048).
+pub(super) fn acquirable(state: &State, h: u32) -> Option<u32> {
+    Targets::new(state).nearest_enemy(state, h)
+}
+
+/// Member `h` of a captain's attack whose target died is ordered to attack
+/// again on the dead unit's place `at`, and takes `target` at once (SPEC-0027;
+/// c-SEA-4: five Undead members on troll 40672 at 177.569778).
+pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], target: Option<u32>) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let _ = at;
+    if let Some(t) = target
+        && let Some(point) = position_of(state, t)
+    {
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+            && let Some(m) = u.movement.as_mut()
+        {
+            m.commit(state.move_clock);
+            [u.x, u.y] = absolute(m.origin, min);
+            u.rel = Some(m.origin);
+        }
+        order(state, h, Order::Attack { target: t }, ORDER_ATTACK, point);
+        set_attack_move(state, h, None);
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.entries.captain_attack = true;
+        }
+    }
+}

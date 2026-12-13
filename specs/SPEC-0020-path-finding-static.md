@@ -473,13 +473,35 @@ the high-level search from its position to the order point. Then:
      after a block, a throttled search or a partial path end, and
      towards the reached last point of the local path at the end of a
      segment.
-4. **Search throttle.** The game counts unit update cycles (one every 6
-   ticks). After a search that took 64 or more iterations, the same
-   unit cannot search again until 10 cycles (60 ticks) after it; until
-   then it stands still at each update at which it would search.
-   After a search with fewer iterations there is no wait. (Seen: a
-   search of 66 iterations made a blocked unit stand 3 updates instead
-   of 1; searches of 3, 5 and 53 iterations caused no wait.)
+4. **Search throttle.** The game counts update cycles (one every 6
+   ticks). The count goes up by one at the start of each cycle, before
+   any cluster step or unit update of it, so every search attempt made
+   in one cycle sees the same number. Each path keeps a stamp, 0 when
+   none is set. At **every** attempt at a local search (each update at
+   which the unit would search):
+   - if `cycle - stamp < 10` the search is refused: the unit stands
+     still at this update and the stamp is not changed;
+   - otherwise the stamp is set to `cycle`, and the budget test of
+     SPEC-0021 follows. A path that the budget refuses (queued) gets
+     the stamp 0 again;
+   - after the search, its iterations are added to the owner player's
+     window count of SPEC-0021. If that count, after the addition, is
+     below 64, the stamp is set to 0 (no wait). Otherwise the stamp
+     stays, and the next 9 cycles refuse the path's searches; the
+     attempt 10 cycles after the search is allowed.
+
+   So the test is the iterations of the whole two-cycle window,
+   including the searches of other units of the same player made before
+   it in the window, not the search's own count. A search of 2
+   iterations waits when the window already holds 701; a search of 66
+   alone waits too. Seen in `c-SEA-4` (vector
+   `c-SEA-4.search-throttle-169-175.tsv`): Crypt Lord 43213 searched
+   (2 iterations, window 701 -> 703) in cycle 6662 at 169.132324, was
+   refused in cycles 6669 .. 6671 and searched in 6672 (169.431702);
+   the Blademaster searched (5 iterations, window 102 -> 107) in cycle
+   6858 at 175.010101, was refused in 6863 .. 6867 and searched in
+   6868 (175.309479). Searches of 15, 13 and 4 iterations into an
+   empty window caused no wait.
 
 **Seeing a point.** A point `p` can be seen from position `s` if the
 following walk finds no step that is not allowed for the unit's size

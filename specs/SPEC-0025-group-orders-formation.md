@@ -222,8 +222,10 @@ square 185 -> 184, and searched; 864 went from (387.4362, 365.6202) to
 The test has a second part that was not exercised in these data: when
 the squares differ, the member searches only if two per-path times are
 both at least 10 cluster update cycles old; otherwise it keeps its path
-and its old place. Both times were 0 in all the steps read, and which
-events set them was not read. A change of the cluster's goal serial
+and its old place. The two times are the path's search-throttle stamps:
+the local one of SPEC-0020 step 4 and one of the same kind kept for
+the high-level search (0 when not set). Both were 0 in all the steps
+read. A change of the cluster's goal serial
 (a new goal for the cluster) makes the member search whatever the
 squares are.
 

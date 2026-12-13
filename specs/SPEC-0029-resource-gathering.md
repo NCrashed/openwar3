@@ -763,6 +763,28 @@ is nearest **along the path**: with one town hall 896 from the mine
 behind a wall and another 1344 from it in the open, the gold went to
 the one in the open; without the wall, to the nearer one (test RUJ).
 
+The comparison, read in `c-SEA-4` (Orc peon 41863 returning lumber at
+173.009262, queue 173.013855, from (9604.24, 8627.51)):
+
+- Each candidate building gets a high-level search (SPEC-0020) from
+  the worker's position to the building's position (its centre). The
+  value compared is that search's cost; the straight distance and the
+  legs plus straight rest are not used.
+- The first candidate is searched with a limit of 128. Each next one
+  is searched with a limit of the best cost so far plus 10, and is
+  taken if its cost is lower.
+  - War Mill 43266 (8672, 8096) first, limit 128, cost 37;
+  - then Great Hall 42305 (8768, 8640), limit 47, cost 28, so the
+    Great Hall is chosen.
+  - The order of the candidates (the War Mill first here, though the
+    hall is older and nearer in a straight line) was not read.
+- The costs are close to the path length in cells: 28 x 32 = 896 for
+  the hall (straight 836), 37 x 32 = 1184 for the mill (straight
+  1073).
+- At its next update (173.029221) the worker searches its walk to the
+  chosen building's position: high-level searches with limits 5000 and
+  400, then the local search.
+
 **Upkeep.** The gold a worker delivers (10) is cut by the player's
 upkeep at the moment of the delivery, by the food the player uses
 (units over the food cap count as well): 10 with 41 food used, 7 with

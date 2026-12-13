@@ -10632,6 +10632,9 @@ pub(super) fn captain_walk_given_up(state: &mut super::State, h: u32) {
         && !e.captain_walk.is_empty()
     {
         e.captain_walk_gone = true;
+        // Its walks from here are its attack's own (c-SEA-4: ghoul 43329's
+        // walk of 172.300735 freed at 172.340652).
+        e.group_walk = false;
     }
 }
 

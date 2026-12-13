@@ -2341,6 +2341,18 @@ pub(super) fn agents_update(state: &mut State) {
         let Some(mut agent) = state.captain_agents.get(&key).cloned() else {
             continue;
         };
+        // A walk its captain gave up goes at its update, path first (c-SEA-4:
+        // 77559, 77558 at 177.589737).
+        let tick = state.table.now;
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.agent_walks_gone)
+            .into_iter()
+            .partition(|(k, _)| *k == key);
+        state.table.agent_walks_gone = kept;
+        for (_, walk) in gone {
+            for &e in walk.iter().rev() {
+                state.table.free(tick, e, "captain: agent walk");
+            }
+        }
         // Its place by its velocity since its last update.
         let dt = sub(clock, agent.since);
         agent.step = dt;

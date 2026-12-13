@@ -321,6 +321,10 @@ pub struct ObjectTable {
     /// The objects of a trigger and of its unit event registrations, freed
     /// when it is destroyed (`DestroyTrigger`).
     pub trigger_objects: std::collections::BTreeMap<u32, Vec<u32>>,
+    /// The walk of each captain's agent (cluster, path), and those given up,
+    /// freed at the agent's next update.
+    pub agent_walks: std::collections::BTreeMap<i32, Vec<u32>>,
+    pub agent_walks_gone: Vec<(i32, Vec<u32>)>,
     pub trigger_regs: std::collections::BTreeMap<u32, Vec<u32>>,
     /// The objects of `TriggerExecute` in the loading, freed after the
     /// loading's 0.0001 s frees, ahead of the removals' tails (c-SCC-1: 10045,
@@ -459,6 +463,8 @@ impl ObjectTable {
             group_made: None,
             group_objects: std::collections::BTreeMap::new(),
             trigger_objects: std::collections::BTreeMap::new(),
+            agent_walks: std::collections::BTreeMap::new(),
+            agent_walks_gone: Vec::new(),
             trigger_regs: std::collections::BTreeMap::new(),
             executed: Vec::new(),
             timer_starts: std::collections::BTreeMap::new(),
@@ -7666,14 +7672,14 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         });
     let other =
         (owner != super::creeps::CREEPS && defends).then(|| state.table.take(tick, "death order"));
-    // The parts its unit state took at the last change to day, but the
-    // rate part (gone 3 s after), go first of its own (c-SEA-4: troll 35748's
+    // The parts its unit state took at the last change to day (the rate
+    // part has gone 3 s after it) go first of its own (c-SEA-4: troll 35748's
     // Ensnare watch 41751 and its other part 41752 at 177.569870).
     let day: Vec<u32> = state
         .table
         .day_of
         .remove(&h)
-        .map(|(own, rest)| own.into_iter().chain(rest.into_iter().skip(1)).collect())
+        .map(|(own, rest)| own.into_iter().chain(rest).collect())
         .unwrap_or_default();
     let held = entries(state, h).map(|e| {
         let death = std::mem::take(&mut e.death);
@@ -10615,8 +10621,9 @@ pub(super) fn captain_agent_arrivals(state: &mut super::State) {
             }
         }
         let helper = state.table.take(tick, "walk: search helper");
-        state.table.take_n(tick, 2, "walk: cluster and path");
+        let walk = state.table.take_n(tick, 2, "walk: cluster and path");
         state.table.free(tick, helper, "walk: search helper");
+        state.table.agent_walks.insert(key, walk);
         for e in old {
             state.table.defer(e, "AI captain: order");
         }
@@ -10892,7 +10899,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         .iter()
         .map(|(&k, m)| (k, m.clone()))
         .collect();
-    for (_, members) in groups {
+    for (key, members) in groups {
         let hit: Vec<u32> = members
             .iter()
             .copied()
@@ -10944,8 +10951,13 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         // The captain: its agent's walk, a movement group, one record per
         // member.
         let helper = state.table.take(tick, "walk: search helper");
-        state.table.take_n(tick, 2, "captain: agent walk");
+        let walk = state.table.take_n(tick, 2, "captain: agent walk");
         state.table.free(tick, helper, "walk: search helper");
+        // Its old walk goes at its agent's next update, path first (c-SEA-4:
+        // 77559, 77558 at 177.589737).
+        if let Some(old) = state.table.agent_walks.insert(key, walk) {
+            state.table.agent_walks_gone.push((key, old));
+        }
         let group = state.table.take(tick, "captain: movement group");
         state.table.late_frees.push((state.ticks + 4, group));
         // The walks given up go after it at the next update, the last
@@ -10978,14 +10990,12 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             let target = super::movement::acquirable(state, h);
             super::movement::captain_target_retaken(state, h, at, target);
             let parts = state.table.take_n(tick, 4, "captain: acquisition");
-            let helper = state.table.take(tick, "walk: search helper");
-            let walk = state.table.take_n(tick, 2, "walk: cluster and path");
-            state.table.free(tick, helper, "walk: search helper");
+            // Its walk, given up as walks are (c-SEA-4: 42894's 79323, 79322 at
+            // 177.859177, after its walk of 177.849197).
+            walk_made_at_order(state, h);
             acquired.push(parts[3]);
             if let Some(e) = entries(state, h) {
-                e.captain_walk = walk.iter().rev().copied().collect();
                 e.captain_tasks = parts[..3].to_vec();
-                e.walk_ready = true;
             }
         }
         for (h, e) in fresh {

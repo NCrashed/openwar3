@@ -2217,6 +2217,8 @@ pub struct CaptainAgent {
     /// The span of its last update's step: its place is where that step
     /// ended, an update ahead of the order-time cut.
     step: u32,
+    /// Its arrival near its target has been posted (`agent_arrivals`).
+    arrived: bool,
     /// The goal of its local path (cells).
     segment: [u32; 2],
 }
@@ -2439,6 +2441,15 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             );
             let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
             agent.velocity = [0, 0];
+            // Within its reach of the last W, its target, an arrival event
+            // follows in the tick after its next update, its place being an
+            // update ahead (SPEC-0027, "Arrival near the target"; c-SEA-4: the
+            // Undead agent 6.16 cells from creep 35748 at 170.923599, the event
+            // at 170.928589).
+            if agent.w + 1 >= agent.walk.len() && !agent.arrived {
+                agent.arrived = true;
+                state.agent_arrivals.push((state.ticks + 6, key));
+            }
             if d.abs() <= 0.2 {
                 agent.advance = true;
                 agent.ready = true;

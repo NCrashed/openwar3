@@ -1571,6 +1571,9 @@ pub struct State {
     /// Per attack captain, the units its small range check found at its
     /// last run (`table::captain_small_check`).
     captain_small_seen: BTreeMap<i32, std::collections::BTreeSet<u32>>,
+    /// The arrival events of captains' agents near their targets: tick and
+    /// captain key (`table::captain_agent_arrivals`).
+    agent_arrivals: Vec<(u64, i32)>,
     /// The goal of an attack captain's group order other than its target, for
     /// the call that lays it out (`ai_attack_move_kill`).
     pub(super) captain_goal_override: BTreeMap<i32, [u32; 2]>,
@@ -1816,6 +1819,7 @@ impl State {
             captain_walkers: BTreeMap::new(),
             captain_targets: BTreeMap::new(),
             captain_small_seen: BTreeMap::new(),
+            agent_arrivals: Vec::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,
             agent_leads: BTreeSet::new(),
@@ -2982,6 +2986,7 @@ impl<'a> Game<'a> {
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
+        table::captain_agent_arrivals(&mut self.state.borrow_mut());
         late_records_freed(&mut self.state.borrow_mut());
         movement::updates(&mut self.vm, &mut self.state.borrow_mut());
         late_records_freed(&mut self.state.borrow_mut());

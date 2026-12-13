@@ -286,6 +286,9 @@ pub struct ObjectTable {
     /// The walk pair of an attack captain's agent on its way to its target,
     /// by captain (`ai_captain_reorders`, `game::ai_attack_move_kill`).
     pub attack_pairs: std::collections::BTreeMap<i32, Vec<u32>>,
+    /// The members of an attack captain's last small range re-order, in
+    /// group order.
+    pub attack_members: std::collections::BTreeMap<i32, Vec<u32>>,
     /// The hit buffs of Shockwaves: caster, unit, object.
     pub shock_buffs: Vec<(u32, u32, u32)>,
     /// Objects freed by a timer of the world clock (`free_at_clock`).
@@ -438,6 +441,7 @@ impl ObjectTable {
             late_frees: Vec::new(),
             group_sweeps: Vec::new(),
             attack_pairs: Default::default(),
+            attack_members: Default::default(),
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
             ends_late: Vec::new(),
@@ -10479,6 +10483,7 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     // stops where it is at the whole second itself (c-SEA-4: ghoul 42460,
     // 0.029419 s after its update at 169.970581).
     let at = second;
+    state.table.attack_members.insert(key, members.clone());
     // So does the captain's agent (c-SEA-4: standing at (10596.498, 5698.975)
     // in the Crypt Lord's search of 170.000519).
     super::follow::agent_reordered(state, key, second, false);
@@ -10513,4 +10518,51 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     // (SPEC-0025, "Members in each other's searches").
     let given = state.orders_given;
     state.ai_group_orders.insert(given);
+}
+
+/// The arrival events of the captains' agents near their targets due in
+/// this tick: the captain takes a new cluster group, one record per member
+/// in group order holding its current order, and a walk for its agent
+/// (helper freed at once, cluster, path) (SPEC-0027, "Arrival near the
+/// target"; c-SEA-4: the Undead captain at 170.928589, 77549 .. 77559).
+/// PROVISIONAL: when these are freed is not read.
+pub(super) fn captain_agent_arrivals(state: &mut super::State) {
+    let now = state.ticks;
+    let due: Vec<i32> = state
+        .agent_arrivals
+        .iter()
+        .filter(|&&(t, _)| t <= now)
+        .map(|&(_, k)| k)
+        .collect();
+    if due.is_empty() {
+        return;
+    }
+    state.agent_arrivals.retain(|&(t, _)| t > now);
+    let tick = state.table.now;
+    for key in due {
+        let members = state
+            .table
+            .attack_members
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
+        state.table.take(tick, "AI captain: arrival group");
+        // Each member's new record replaces the one of its order, freed
+        // after the event (c-SEA-4: 77241 .. 77327 at 170.928680).
+        let mut old = Vec::new();
+        for &h in &members {
+            let e = state.table.take(tick, "AI captain: arrival member order");
+            if let Some(entries) = entries(state, h)
+                && let Some(first) = entries.captain_cleanup.first_mut()
+            {
+                old.push(std::mem::replace(first, e));
+            }
+        }
+        let helper = state.table.take(tick, "walk: search helper");
+        state.table.take_n(tick, 2, "walk: cluster and path");
+        state.table.free(tick, helper, "walk: search helper");
+        for e in old {
+            state.table.defer(e, "AI captain: order");
+        }
+    }
 }

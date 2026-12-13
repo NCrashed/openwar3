@@ -101,13 +101,39 @@ not for this.
 - **The order's end** comes after the backswing (`castbsw` 0.51): at
   173.712891 the order's kept records go (77750, 77748, 77747, 77746,
   77745, 77743).
-- **The buff**: on arrival the ground Ensnare buff (`Beng`) goes on the
-  target, for 10 s on a non-hero (5 s on a hero, from the data). Its
-  records (33, from 173.498245) are in the vector.
+- **The buff** comes in the missile's arrival event (173.498245, queue
+  the same). It puts the ground Ensnare buff (`Beng`) on the target for
+  10 s on a non-hero (5 s on a hero, from the data). Records of
+  `c-SEA-4`, 78300 .. 78335, all with the target as context (vector
+  `c-SEA-4.ensnare-arrival-173.50.tsv`), in this order:
+  - the buff: its record and two timing parts, kept to the buff's end
+    (freed at 183.497543 = arrival + 10.0);
+  - a walk for the target: helper freed at once, cluster and path freed
+    at that walk's next cluster update (173.513214);
+  - two effect images of four parts each. The first four are freed at
+    the end of the tick; the other four are kept.
+  - a detection record and a shared-vision record (the target is
+    revealed to the caster's side), kept;
+  - a short order of the target, made and ended in the same tick: an
+    order, task action, four tasks and a task action, all freed at the
+    end of the tick;
+  - the target's new order: task action, task order parameter, two
+    tasks and a task point (kept), then four tasks and a task action
+    (freed at the end of the tick);
+  - its walk: helper (freed at once), cluster and path, kept. These and
+    the five kept order records were freed at 183.108261 .. 183.108353,
+    before the buff's end, for a reason not read.
+
+  At the end of the tick (deferred) the target's previous order goes
+  too. For ghoul 42460 these were its attack order records of 170.0
+  (77314 .. 77318, 77370 .. 77372). Its old walk's path and cluster
+  (77376, 77375) are freed at the next cluster update, 173.513214.
   - Expected from the data: the target cannot move and air units come
-    down (`Bena`). Not read here.
+    down (`Bena`). Not read here: whether it attacks while ensnared.
   - Units with the buff rank lower in target choice (SPEC-0048, row
     18).
+  - The missile's five records stay 5 s after the arrival (freed at
+    178.497940).
 - **After the cast** the creep goes back to fighting as after any spell
   order; when exactly was not read. Its next Ensnare is possible 10 s
   later.

@@ -7928,6 +7928,9 @@ pub(super) fn retaliate(
                 && u.wind_walk.is_none_or(|w| !w.invisible(tick))
                 && !swinging_back(u)
                 && !u.paused
+                // Nor an ensnared one (SPEC-0050; c-SEA-4: ghoul 42460, no
+                // target taken while ensnared from 173.498245).
+                && real_of(u.entries.ensnare_until) <= real_of(state.move_clock)
                 && !u.creep.sleeping
                 // One on its way home answers within MaxGuardDistance of it
                 // (SPEC-0030).

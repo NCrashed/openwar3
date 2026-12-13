@@ -8183,9 +8183,12 @@ pub(super) fn retaliate(
             // Nor a unit under a direct order of its own, a move as an
             // attack (c-SBG-1: ogre 3, walking its script move at the
             // clap's call of 2.9, took no remembered target at 8.83).
+            // Nor a creep casting its spell (c-SEA-4: troll 40642 on its Ensnare
+            // order, no remembered target at its check of 173.722778).
             let direct = state.unit(Some(h)).is_some_and(|u| {
-                u.attack_move.is_none()
-                    && u.movement.is_some_and(|m| m.ordered() && m.order_id != 0)
+                u.casting.is_some()
+                    || u.attack_move.is_none()
+                        && u.movement.is_some_and(|m| m.ordered() && m.order_id != 0)
             });
             if h == victim
                 || direct

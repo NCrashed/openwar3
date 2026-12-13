@@ -903,6 +903,11 @@ pub(super) fn creep_cast(state: &mut State, h: u32, ability: i32, level: i32, ta
 /// Creep `h` is ordered to cast Ensnare `ability` on `target`, walking into
 /// its cast range first when it is not turned to it (SPEC-0050, "The cast").
 pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32) {
+    // It forgets the attacker of the calls before: after the cast its check
+    // takes no remembered enemy (c-SEA-4: troll 40642 at 173.722778).
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.remembered = None;
+    }
     let casting = Casting {
         order_id: 852_106,
         ability,

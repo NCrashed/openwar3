@@ -917,7 +917,21 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.casting = Some(casting);
     }
-    if movement::cast_order(state, h, target, 852_106) {
+    // The target's place after its update of this tick: the creep AI's event
+    // comes after it (c-SEA-4: ghoul 42460 at (10445.32, 5755.79) for troll
+    // 40642 at 171.502396).
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let clock = add(state.move_clock, crate::timers::TICK);
+    let at = state
+        .unit(Some(target))
+        .and_then(|u| u.movement.map(|m| movement::absolute(m.position(clock), min)))
+        .or_else(|| movement::position_of(state, target));
+    if let Some(at) = at
+        && movement::cast_order_at(state, h, target, 852_106, at)
+    {
+        // Its first update is in this tick (c-SEA-4: troll 40642 searching
+        // and turning at 171.502396).
+        movement::ordered_before_update(state, h);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.casting = Some(casting);
         }

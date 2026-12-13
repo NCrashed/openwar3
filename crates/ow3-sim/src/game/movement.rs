@@ -2642,10 +2642,31 @@ pub(super) fn turned_to(state: &State, h: u32, at: [u32; 2]) -> bool {
 
 /// Unit `h` walks into the range of its cast on `target` (SPEC-0035).
 pub(super) fn cast_order(state: &mut State, h: u32, target: u32, order_id: i32) -> bool {
-    match position_of(state, target) {
-        Some(at) => order(state, h, Order::Cast { target }, order_id, at),
-        None => false,
+    let Some(at) = position_of(state, target) else {
+        return false;
+    };
+    cast_order_at(state, h, target, order_id, at)
+}
+
+/// [`cast_order`] with `at` as the target's place.
+pub(super) fn cast_order_at(
+    state: &mut State,
+    h: u32,
+    target: u32,
+    order_id: i32,
+    at: [u32; 2],
+) -> bool {
+    let taken = order(state, h, Order::Cast { target }, order_id, at);
+    // The target's place is its first goal, renewed as a chase's (SPEC-0050).
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if taken
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        let here = relative([u.x, u.y], min);
+        m.chase = Some(countdown(here, relative(at, min)) + 1);
     }
+    taken
 }
 
 /// Unit `h` walks into range of its cast on point `at` (SPEC-0043).
@@ -4691,7 +4712,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             && !waiting
             && !m.arrived
         {
-            match position_of(state, target).filter(|_| super::attack::standing(state, target)) {
+            // A walking target where it is in this tick (c-SEA-4: ghoul 42460 at
+            // (10514.05, 5812.01) for troll 40642's renewal of 172.011337).
+            let now = state.move_clock;
+            let place = state
+                .unit(Some(target))
+                .and_then(|t| t.movement.map(|tm| absolute(tm.position(now), min)))
+                .or_else(|| position_of(state, target));
+            match place.filter(|_| super::attack::standing(state, target)) {
                 Some(at) => {
                     let reach = super::cast::reach(state, h, target).unwrap_or(0);
                     // The range is tested to the target's place taken at the

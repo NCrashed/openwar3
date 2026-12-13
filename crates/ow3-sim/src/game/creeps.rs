@@ -889,7 +889,9 @@ pub(super) fn ensnare_checks(state: &mut State) {
             .ensnare_seen
             .insert(h, near.iter().copied().collect())
             .unwrap_or_default();
-        for o in near.into_iter().filter(|o| !seen.contains(o)) {
+        // The newest unit first. PROVISIONAL: the order of handing is not read
+        // (c-SEA-4: 42460, trained at 153.43, before 42894 of 135.43).
+        for o in near.into_iter().rev().filter(|o| !seen.contains(o)) {
             if owner < CREEPS || !attacking || !super::cast::creep_ready(state, h, ability, 1) {
                 break;
             }

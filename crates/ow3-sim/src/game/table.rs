@@ -10546,7 +10546,7 @@ pub(super) fn captain_agent_arrivals(state: &mut super::State) {
             .get(&key)
             .cloned()
             .unwrap_or_default();
-        state.table.take(tick, "AI captain: arrival group");
+        let group = state.table.take(tick, "AI captain: arrival group");
         // Each member's new record replaces the one of its order, freed
         // after the event (c-SEA-4: 77241 .. 77327 at 170.928680).
         let mut old = Vec::new();
@@ -10563,6 +10563,15 @@ pub(super) fn captain_agent_arrivals(state: &mut super::State) {
         state.table.free(tick, helper, "walk: search helper");
         for e in old {
             state.table.defer(e, "AI captain: order");
+        }
+        // At the agent timer's next event that group goes, then the walk the
+        // captain gave up, path first (c-SEA-4: 77549, 77225, 77224 at
+        // 170.963516).
+        let later = state.ticks + 7;
+        state.table.late_frees.push((later, group));
+        let walk = state.table.attack_pairs.remove(&key).unwrap_or_default();
+        for e in walk.into_iter().rev() {
+            state.table.late_frees.push((later, e));
         }
     }
 }

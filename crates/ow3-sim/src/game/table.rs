@@ -1006,6 +1006,11 @@ pub struct UnitEntries {
     /// Its member gave up that walk: it goes at its next update
     /// (`captain_walk_given_up`).
     pub captain_walk_gone: bool,
+    /// The three tasks of its attack order of a small range re-order, kept
+    /// with that order (`ensnared`).
+    pub captain_tasks: Vec<u32>,
+    /// The records of an Ensnare buff on it (`ensnared`).
+    pub ensnare: Vec<u32>,
     pub captain_late: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
@@ -10495,7 +10500,10 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     let mut transients = Vec::new();
     for &h in &members {
         super::movement::captain_attack_moved(state, h, at, enemy);
-        let _tasks = state.table.take_n(tick, 3, "AI captain: attack-move task");
+        let tasks = state.table.take_n(tick, 3, "AI captain: attack-move task");
+        if let Some(e) = entries(state, h) {
+            e.captain_tasks = tasks;
+        }
         transients.push(state.table.take(tick, "AI captain: attack-move task"));
         let helper = state.table.take(tick, "walk: search helper");
         let walk = state.table.take_n(tick, 2, "walk: cluster and path");
@@ -10617,11 +10625,12 @@ pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32) {
     for &e in rest.iter().rev() {
         state.table.defer(e, "ensnare order: tasks");
     }
+    // The task target goes at the cast's start, the others with the order,
+    // the ability target first (c-SEA-4: 77749 at 172.699997; 77750, 77748,
+    // 77747 .. 77745, 77743 at 173.712891).
     if let Some(e) = entries(state, h) {
-        e.order = std::iter::once(order)
-            .chain(ability)
-            .chain(targets)
-            .collect();
+        e.cast_start = vec![targets[1]];
+        e.order = [targets[2], targets[0], ability[2], ability[1], ability[0], order].to_vec();
     }
 }
 
@@ -10746,5 +10755,76 @@ pub(super) fn shop_scans(state: &mut super::State) {
                 state.table.take(tick, "shop sharing: shared vision");
             }
         }
+    }
+}
+
+/// Ensnare's missile of `caster` arrives at `target` (SPEC-0050, "The
+/// buff"; c-SEA-4: ghoul 42460 at 173.498245, 78300 .. 78335): the buff
+/// and its two timing parts, a walk given up at once, two effect images,
+/// detection and shared vision, a short order made and ended, the new
+/// order (its records, the walk); at the end of the tick the first image,
+/// the short order, the target's previous order and the new order's
+/// transients go. The missile's records go 5.0 s on.
+/// PROVISIONAL: the frees at the buff's end and of the kept records
+/// (183.1 .. 183.5) are not built.
+pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], at: u32) {
+    for &e in missile {
+        state
+            .table
+            .free_at_q(ow3_math::add(at, 5.0f32.to_bits()), e, "missile");
+    }
+    let tick = state.table.now;
+    let buff = state.table.take_n(tick, 3, "ensnare: buff");
+    let helper = state.table.take(tick, "search: helper");
+    let given_up = state.table.take_n(tick, 2, "walk: cluster and path");
+    state.table.free(tick, helper, "search: helper");
+    let images = state.table.take_n(tick, 8, "ensnare: effect images");
+    let seen = state.table.take_n(tick, 2, "ensnare: detection and vision");
+    let short = state.table.take_n(tick, 7, "ensnare: short order");
+    let order = state.table.take_n(tick, 5, "ensnare: order");
+    let transient = state.table.take_n(tick, 5, "ensnare: order tasks");
+    let helper = state.table.take(tick, "search: helper");
+    let walk = state.table.take_n(tick, 2, "walk: cluster and path");
+    state.table.free(tick, helper, "search: helper");
+    for k in [2, 3, 1, 0] {
+        state.table.defer(images[k], "ensnare: effect images");
+    }
+    state.table.defer(short[1], "ensnare: short order");
+    let old = entries(state, target).map(|e| {
+        let mut old: Vec<u32> = std::mem::take(&mut e.captain_tasks)
+            .into_iter()
+            .rev()
+            .collect();
+        let cleanup = std::mem::take(&mut e.captain_cleanup);
+        old.extend(cleanup.iter().skip(1).take(5).copied());
+        e.captain_cleanup = cleanup.into_iter().take(1).collect();
+        e.captain_walk_gone = !e.captain_walk.is_empty();
+        old
+    });
+    for e in old.unwrap_or_default() {
+        state.table.defer(e, "AI captain: order");
+    }
+    for &e in short[2..].iter().rev().chain(&short[..1]) {
+        state.table.defer(e, "ensnare: short order");
+    }
+    for &e in transient.iter().rev() {
+        state.table.defer(e, "ensnare: order tasks");
+    }
+    // The walk given up goes at the target's next cluster update, before
+    // the units' updates of that tick (c-SEA-4: 78305, 78304 at 173.513214).
+    let next = state
+        .unit(Some(target))
+        .and_then(|u| u.movement)
+        .map_or(state.ticks + 6, |m| m.next_update.max(state.ticks + 1));
+    state.table.late_frees.push((next, given_up[1]));
+    state.table.late_frees.push((next, given_up[0]));
+    if let Some(e) = entries(state, target) {
+        e.ensnare = buff
+            .into_iter()
+            .chain(images[4..].iter().copied())
+            .chain(seen)
+            .chain(order)
+            .chain(walk)
+            .collect();
     }
 }

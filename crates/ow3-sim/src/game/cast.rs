@@ -1990,10 +1990,23 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
             }
         }
         // The launch of its missile (SPEC-0050; c-SEA-4: troll 40642 at
-        // 173.198868, 78144 .. 78148). PROVISIONAL: the flight, the buff
-        // and the records' frees are not built.
+        // 173.198868, 78144 .. 78148).
         b"Aens" => {
-            let _objects = super::table::bolt_effect(s, h, n.cost);
+            let objects = super::table::bolt_effect(s, h, n.cost);
+            if let Some(target) = c.target {
+                let speed = s
+                    .data
+                    .abilities
+                    .get(&c.ability)
+                    .map_or(0, |a| a.missile_speed);
+                let ensnare = super::attack::ENSNARE;
+                if let Some(mut missile) =
+                    super::attack::launch_spell(s, h, target, 0, ensnare, speed, c.effect_q)
+                {
+                    missile.objects = objects;
+                    s.missiles.push(missile);
+                }
+            }
         }
         // The channel's objects; its waves come by `waves` (SPEC-0043).
         b"AHbz" => {

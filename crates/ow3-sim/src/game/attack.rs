@@ -1642,6 +1642,8 @@ pub(super) fn launch_spell(
 /// The `stun` of a spell missile that hits once with no stun: a knife of
 /// Fan of Knives.
 pub(super) const KNIFE: (u32, u32) = (u32::MAX, u32::MAX);
+/// The mark of an Ensnare missile in place of a stun (SPEC-0050).
+pub(super) const ENSNARE: (u32, u32) = (u32::MAX, 1);
 
 pub(super) fn spell_hit(
     vm: &mut Vm,
@@ -1653,6 +1655,16 @@ pub(super) fn spell_hit(
     objects: Vec<u32>,
 ) {
     // Each damage is a hit: its relay and the victim's call come first
+    // Ensnare does no damage: its buff (SPEC-0050, "The buff").
+    if stun == ENSNARE {
+        let mut s = state.borrow_mut();
+        if matches!(s.objects.get(&target), Some(Object::Unit(u)) if u.alive) {
+            let at = s.event_time.unwrap_or_else(|| s.timers.time());
+            super::table::ensnared(&mut s, target, &objects, at);
+            super::movement::stop(&mut s, target);
+        }
+        return;
+    }
     // (c-SAK-1: the bolt on kobold 14 at 4513 called ogre 18).
     // A knife hits once, without the 0 first (c-SBK-1).
     let knife = stun == KNIFE;

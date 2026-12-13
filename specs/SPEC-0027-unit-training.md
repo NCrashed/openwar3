@@ -367,8 +367,16 @@ vectors
     the next check (152.092758).
 - **Update order.** It updates every update tick, after all of its
   group's members.
-- **In the cells.** It has one entry, in the cell of its place
-  (floor(world / 32)), updated at its own update. The entry carries the
+- **In the cells.** Its collision is 0 (size class 0), for both the
+  Human and the Undead captain, whatever the members: its footprint is
+  the one cell of its place (floor(world / 32)), with one current
+  entry (kind 01), updated at its own update. After it crosses into a
+  new cell, the cell it left keeps a pair of its entries (kind 00 then
+  01) for one to three of its updates; while it stands it keeps the
+  pair (`c-SEA-4` Undead agent: pair in (714, 561), current entry in
+  (715, 562) from 170.000519 to past 170.09). By the visit-once rule
+  of SPEC-0021 a cell whose 00 entry comes first does not show the
+  agent, so only the current cell counts. The entry carries the
   moving flag while it walks.
   - Members' look-aheads meet it like a moving unit's entry. At
     158.120224 footman 41519's look-ahead found it in cell (643, 87),
@@ -377,7 +385,13 @@ vectors
     path waits 20 updates (19, 18, ... counted down at its own
     updates). It stands, turning toward its aim (heading 2.6799) while
     it waits.
-  - Whether its entry also closes cells for searches was not read.
+  - For local searches it is like any unit: while it moves it is
+    passed by; standing (velocity 0) its current cell is closed. At
+    170.000519 (`c-SEA-4`, standing after the re-order) the Crypt
+    Lord's and ghoul 43414's searches went round cell (715, 562), while
+    the Crypt Lord's path covered (714, 561), the cell with the pair
+    (vectors `c-SEA-4.cryptlord-search-170.0005.tsv`,
+    `c-SEA-4.ghoul43414-169.97-170.42.tsv`).
 - **Members.** Each member makes its own searches to its own point of
   the group order (for example 41519 to (7591.52, -9118.77) at
   157.790909). They do not follow the captain's agent.

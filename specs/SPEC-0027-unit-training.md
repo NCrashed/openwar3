@@ -392,6 +392,19 @@ vectors
     the Crypt Lord's path covered (714, 561), the cell with the pair
     (vectors `c-SEA-4.cryptlord-search-170.0005.tsv`,
     `c-SEA-4.ghoul43414-169.97-170.42.tsv`).
+- **Arrival near the target.** When the agent comes within its reach
+  (6.25 cells = 200) of the point it walks to, an arrival event of the
+  agent follows (queue time just after that update). At it the captain
+  takes, in this order: a new cluster group (context: its target), one
+  record per member in group order, each holding that member's current
+  order, then a walk for its agent (helper freed at once, cluster at
+  the agent's place, path to the target's place). `c-SEA-4` Undead
+  captain, attack on creep 35748: the agent stopped at (719.70, 567.81)
+  cells, 6.16 cells from the creep at (722.97, 573.03) (6.40 at the
+  update before); event at 170.928589 (queue 170.933578), records
+  77549 .. 77559, 77557 freed at once (vector
+  `c-SEA-4.captain-arrival-170.93.tsv`). When the others are freed
+  was not read.
 - **Members.** Each member makes its own searches to its own point of
   the group order (for example 41519 to (7591.52, -9118.77) at
   157.790909). They do not follow the captain's agent.

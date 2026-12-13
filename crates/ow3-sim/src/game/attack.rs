@@ -1976,7 +1976,19 @@ fn swing_walks_due(state: &State, before: Option<u32>) -> Vec<(u32, u32)> {
             let in_tick = a.resume == Some(tick + 2)
                 && f32::from_bits(u.backswing_end)
                     <= f32::from_bits(add(state.move_clock, crate::timers::TICK));
-            ((a.resume == Some(tick + 1) || in_tick)
+            // One ending past this tick's queue window goes in the next tick at
+            // its queue time (c-SEA-4: ghoul 43329's walk at 173.603531, after
+            // the update batch of 173.603470 with its walks freed).
+            let end = f32::from_bits(u.backswing_end);
+            let queue_end = f32::from_bits(add(state.move_clock, crate::timers::TICK));
+            let next_tick = a.resume == Some(tick + 1) && end > queue_end;
+            let carried = a.resume == Some(tick)
+                && end > f32::from_bits(state.move_clock)
+                && u.entries.early_walk_q != u.backswing_end
+                // Not when a chase of this tick made its walk already (c-SAK-1:
+                // 44.31886).
+                && !u.entries.walk_ready;
+            (((a.resume == Some(tick + 1) && !next_tick) || carried || in_tick)
                 && standing(state, a.target)
                 && due
                 && !u.entries.early_walk

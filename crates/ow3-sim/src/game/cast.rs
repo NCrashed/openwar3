@@ -43,7 +43,8 @@ enum Aim {
 
 /// The abilities that can be cast, by their order string: the base
 /// ability, the order id and what it is cast on.
-const ABILITY_ORDERS: [(&str, [u8; 4], i32, Aim); 29] = [
+const ABILITY_ORDERS: [(&str, [u8; 4], i32, Aim); 30] = [
+    ("ensnare", *b"Aens", 852_106, Aim::Enemy),
     ("blizzard", *b"AHbz", 852_089, Aim::Point),
     ("waterelemental", *b"AHwe", 852_097, Aim::Nothing),
     ("divineshield", *b"AHds", 852_090, Aim::Nothing),
@@ -897,6 +898,31 @@ pub(super) fn creep_cast(state: &mut State, h: u32, ability: i32, level: i32, ta
         set(state);
         super::table::creep_spell_ordered(state, h, false);
     }
+}
+
+/// Creep `h` is ordered to cast Ensnare `ability` on `target`, walking into
+/// its cast range first when it is not turned to it (SPEC-0050, "The cast").
+pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32) {
+    let casting = Casting {
+        order_id: 852_106,
+        ability,
+        level: 1,
+        target: Some(target),
+        effect_at: None,
+        end_at: 0,
+        effect_q: 0,
+        point: None,
+    };
+    movement::stop(state, h);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.casting = Some(casting);
+    }
+    if movement::cast_order(state, h, target, 852_106) {
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.casting = Some(casting);
+        }
+    }
+    super::table::creep_ensnare_ordered(state, h);
 }
 
 /// Whether creep spell `ability` of `h` can be cast now (SPEC-0047,

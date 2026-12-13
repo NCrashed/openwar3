@@ -1574,6 +1574,9 @@ pub struct State {
     /// The arrival events of captains' agents near their targets: tick and
     /// captain key (`table::captain_agent_arrivals`).
     agent_arrivals: Vec<(u64, i32)>,
+    /// Per creep with Ensnare, the units its range event found at its last
+    /// run (`creeps::ensnare_checks`).
+    ensnare_seen: BTreeMap<u32, std::collections::BTreeSet<u32>>,
     /// The goal of an attack captain's group order other than its target, for
     /// the call that lays it out (`ai_attack_move_kill`).
     pub(super) captain_goal_override: BTreeMap<i32, [u32; 2]>,
@@ -1820,6 +1823,7 @@ impl State {
             captain_targets: BTreeMap::new(),
             captain_small_seen: BTreeMap::new(),
             agent_arrivals: Vec::new(),
+            ensnare_seen: BTreeMap::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,
             agent_leads: BTreeSet::new(),
@@ -2813,6 +2817,10 @@ impl<'a> Game<'a> {
             // At each whole second (SPEC-0027, the range checks).
             if f32::from_bits(next).floor() > f32::from_bits(now) {
                 table::captain_small_checks(state, f32::from_bits(next).floor().to_bits());
+            }
+            // At each half second the creeps' Ensnare range events (SPEC-0050).
+            if (f32::from_bits(next) * 2.0).floor() > f32::from_bits(now) * 2.0 {
+                creeps::ensnare_checks(state);
             }
             harvest::standby(state);
         }

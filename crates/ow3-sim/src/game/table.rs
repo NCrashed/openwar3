@@ -10575,3 +10575,45 @@ pub(super) fn captain_agent_arrivals(state: &mut super::State) {
         }
     }
 }
+
+/// Creep `h` is ordered to cast Ensnare (SPEC-0050, "The cast"; c-SEA-4:
+/// troll 40642 at 171.502396, 77743 .. 77759): the order target, a task
+/// action, the ability's task action and two tasks, a task order parameter,
+/// a task target and the ability target, six more and a walk. The task
+/// action, then its old attack order's records and the six (from the last)
+/// go at the end of the tick.
+pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "ensnare order: target");
+    let action = state.table.take(tick, "ensnare order: task action");
+    let ability = state.table.take_n(tick, 3, "ensnare order: ability tasks");
+    let targets = state.table.take_n(tick, 3, "ensnare order: target records");
+    let rest = state.table.take_n(tick, 6, "ensnare order: tasks");
+    walk_made_at_order(state, h);
+    state.table.defer(action, "ensnare order: task action");
+    let old = entries(state, h).map(|e| {
+        let mut old: Vec<u32> = Vec::new();
+        if std::mem::take(&mut e.own_attack) {
+            old.extend(e.current.take());
+            old.extend(
+                std::mem::take(&mut e.target_death)
+                    .into_iter()
+                    .map(|(_, o)| o),
+            );
+        }
+        old.extend(std::mem::take(&mut e.order));
+        old
+    });
+    for e in old.unwrap_or_default() {
+        state.table.defer(e, "acquisition: attack object");
+    }
+    for &e in rest.iter().rev() {
+        state.table.defer(e, "ensnare order: tasks");
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = std::iter::once(order)
+            .chain(ability)
+            .chain(targets)
+            .collect();
+    }
+}

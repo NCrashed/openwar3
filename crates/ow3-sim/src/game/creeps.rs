@@ -834,3 +834,71 @@ pub(super) fn guard_start(state: &mut State, h: u32, at: u32) {
         u.creep.started = state.creep_timers;
     }
 }
+
+/// The reach of the Ensnare range event (SPEC-0050, "When the creep
+/// considers the spell"). PROVISIONAL: read between 659.10 and about 790;
+/// taken as the cast range 500 plus `DataB` 200.
+const ENSNARE_REACH: f32 = 700.0;
+
+/// The range events of the creeps' Ensnare, every half second: each creep
+/// with it is handed the units new within its reach since the last run,
+/// and for the first one that passes, being neutral, its spell ready, the
+/// creep attacking and the unit no ally, it is ordered to ensnare it
+/// (SPEC-0050; c-SEA-4: troll 40642 on ghoul 42460 at 171.502396).
+pub(super) fn ensnare_checks(state: &mut State) {
+    let aens = i32::from_be_bytes(*b"Aens");
+    let casters: Vec<(u32, i32)> = state
+        .units
+        .iter()
+        .filter_map(|&h| {
+            let u = state.unit(Some(h)).filter(|u| u.alive && !u.hidden)?;
+            let ability = state.data.units.get(&u.type_id)?.abilities.iter().copied().find(|a| {
+                state
+                    .data
+                    .abilities
+                    .get(a)
+                    .is_some_and(|d| d.code == aens)
+            })?;
+            Some((h, ability))
+        })
+        .collect();
+    for (h, ability) in casters {
+        let Some(u) = state.unit(Some(h)) else {
+            continue;
+        };
+        let (x, y, owner) = (f32::from_bits(u.x), f32::from_bits(u.y), u.owner);
+        // Attacking: its attack has a target, also standing to shoot (c-SEA-4:
+        // troll 40642 on ghoul 43329, no walk).
+        let attacking = u.attack.is_some()
+            || u
+                .movement
+                .is_some_and(|m| matches!(m.order, movement::Order::Attack { .. }));
+        let near: Vec<u32> = state
+            .units
+            .iter()
+            .copied()
+            .filter(|&o| {
+                o != h
+                    && state.unit(Some(o)).is_some_and(|e| {
+                        let (dx, dy) = (f32::from_bits(e.x) - x, f32::from_bits(e.y) - y);
+                        e.alive && !e.hidden && dx * dx + dy * dy <= ENSNARE_REACH * ENSNARE_REACH
+                    })
+            })
+            .collect();
+        let seen = state
+            .ensnare_seen
+            .insert(h, near.iter().copied().collect())
+            .unwrap_or_default();
+        for o in near.into_iter().filter(|o| !seen.contains(o)) {
+            if owner < CREEPS || !attacking || !super::cast::creep_ready(state, h, ability, 1) {
+                break;
+            }
+            let other = state.unit(Some(o)).map_or(owner, |e| e.owner);
+            if !movement::enemies(state, owner, other) {
+                continue;
+            }
+            super::cast::creep_ensnare(state, h, ability, o);
+            break;
+        }
+    }
+}

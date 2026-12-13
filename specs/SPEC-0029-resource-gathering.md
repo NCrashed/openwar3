@@ -778,9 +778,17 @@ The comparison, read in `c-SEA-4` (Orc peon 41863 returning lumber at
     Great Hall is chosen.
   - The order of the candidates (the War Mill first here, though the
     hall is older and nearer in a straight line) was not read.
-- The costs are close to the path length in cells: 28 x 32 = 896 for
-  the hall (straight 836), 37 x 32 = 1184 for the mill (straight
-  1073).
+- The cost is the sum over the path's legs, from the worker's block to
+  the goal's block, of `isqrt(4 * (dx^2 + dy^2))`. Blocks are integer
+  high-level nodes: cells / 2, truncated. Exception: a leg whose
+  earlier node is marked special counts 2 instead; no such node in
+  these two paths. Vector `c-SEA-4.dropoff-paths-173.009.tsv`:
+  - start block (342, 326) for both;
+  - hall (329, 327): (342, 326), (341, 326), (339, 326), (339, 325),
+    (337, 325), (329, 327); legs 2 + 4 + 2 + 4 + 16 = 28;
+  - mill (327, 318): (342, 326), (341, 326), (339, 326), (339, 325),
+    (337, 323), (335, 323), (331, 323), (327, 318); legs 2 + 4 + 2 + 5
+    + 4 + 8 + 12 = 37.
 - At its next update (173.029221) the worker searches its walk to the
   chosen building's position: high-level searches with limits 5000 and
   400, then the local search.

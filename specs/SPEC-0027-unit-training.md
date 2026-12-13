@@ -403,8 +403,12 @@ vectors
   cells, 6.16 cells from the creep at (722.97, 573.03) (6.40 at the
   update before); event at 170.928589 (queue 170.933578), records
   77549 .. 77559, 77557 freed at once (vector
-  `c-SEA-4.captain-arrival-170.93.tsv`). When the others are freed
-  was not read.
+  `c-SEA-4.captain-arrival-170.93.tsv`). At the next event of the same
+  agent timer, 0.03 s of queue time later (170.963516, queue
+  170.963577, before the other events of that queue time), that new
+  cluster group is freed, then the cluster and path of the walk it
+  gave up (those of the 170.0 re-order), path first. The member
+  records and the new walk stay (not freed by 170.97).
 - **Members.** Each member makes its own searches to its own point of
   the group order (for example 41519 to (7591.52, -9118.77) at
   157.790909). They do not follow the captain's agent.

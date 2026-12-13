@@ -7074,6 +7074,15 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         // The goals of backswings ending before this check come first
         // (c-SAK-1: gnoll 17 at 12.929933 before the check at 12.932871).
         super::attack::after_swing_walks(state, Some(expiry));
+        // An ensnared unit takes no target while its buff lasts (SPEC-0050;
+        // c-SEA-4: ghoul 42460, no acquisition after 173.498245).
+        // PROVISIONAL: whether it attacks a unit in reach is not read.
+        if state
+            .unit(Some(h))
+            .is_some_and(|u| real_of(u.entries.ensnare_until) > real_of(state.move_clock))
+        {
+            continue;
+        }
         // A better target than the one attacked: taken at once, without a
         // reaction delay or a call for help (SPEC-0019).
         if let Check::Attacking { current, .. } = check {

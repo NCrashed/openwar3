@@ -1011,6 +1011,8 @@ pub struct UnitEntries {
     pub captain_tasks: Vec<u32>,
     /// The records of an Ensnare buff on it (`ensnared`).
     pub ensnare: Vec<u32>,
+    /// The end of that buff (movement clock).
+    pub ensnare_until: u32,
     pub captain_late: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
@@ -4767,6 +4769,11 @@ pub(super) fn harvest_entered(state: &mut super::State, h: u32) {
     let mine = super::harvest::target_of(state, h).unwrap_or(0);
     if state.table.mine_used.insert(mine) {
         state.table.take(tick, "gold mine: in use");
+    }
+    // A worker pushed off its mine that goes straight in lets its held
+    // record go (c-SEA-4: peon 42416's 78001 at 173.902496).
+    if let Some(held) = state.table.pushed_held.remove(&h) {
+        state.table.defer(held, "pushed: search");
     }
 }
 
@@ -10818,6 +10825,9 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
         .map_or(state.ticks + 6, |m| m.next_update.max(state.ticks + 1));
     state.table.late_frees.push((next, given_up[1]));
     state.table.late_frees.push((next, given_up[0]));
+    if let Some(e) = entries(state, target) {
+        e.ensnare_until = ow3_math::add(at, 10.0f32.to_bits());
+    }
     if let Some(e) = entries(state, target) {
         e.ensnare = buff
             .into_iter()

@@ -3092,6 +3092,13 @@ impl<'a> Game<'a> {
         }
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         widgets::blight_checks_before(&mut self.state.borrow_mut(), None);
+        // The after-swing walks due before the first of those wanders come
+        // first (c-SEA-4: ghoul 33702's at 174.113510 before nsea 40942's
+        // wander at 174.113876).
+        let first_wander = widgets::first_critter_due(&self.state.borrow());
+        if first_wander.is_some() {
+            attack::after_swing_walks(&mut self.state.borrow_mut(), first_wander);
+        }
         widgets::critters_before(&mut self.state.borrow_mut(), None);
         harvest::pay_mines(&mut self.state.borrow_mut());
         self.state.borrow_mut().timers.end_tick(tick);

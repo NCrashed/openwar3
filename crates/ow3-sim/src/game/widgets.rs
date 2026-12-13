@@ -3217,3 +3217,14 @@ fn make_item(state: &mut State, type_id: i32, at: [u32; 2]) -> Option<u32> {
     state.items.push(h);
     Some(h)
 }
+
+/// The time of the first critter wander due in this tick, if any.
+pub(super) fn first_critter_due(state: &State) -> Option<u32> {
+    let now = f32::from_bits(add(state.move_clock, crate::timers::TICK));
+    state
+        .critters
+        .values()
+        .map(|&(at, _)| at)
+        .filter(|&at| f32::from_bits(at) <= now)
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+}

@@ -1003,6 +1003,9 @@ pub struct UnitEntries {
     /// `ai_wood_without_target`).
     pub captain_cleanup: Vec<u32>,
     pub captain_walk: Vec<u32>,
+    /// Its member gave up that walk: it goes at its next update
+    /// (`captain_walk_given_up`).
+    pub captain_walk_gone: bool,
     pub captain_late: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
@@ -10434,10 +10437,10 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     // The captain: its walk helper (freed at once), cluster, path and
     // cluster group.
     let helper = state.table.take(tick, "AI captain: attack-move walk");
+    let pair = state.table.take_n(tick, 2, "AI captain: attack-move walk");
     state
         .table
         .free(tick, helper, "AI captain: attack-move walk");
-    let pair = state.table.take_n(tick, 2, "AI captain: attack-move walk");
     let group = state.table.take(tick, "AI captain: attack-move group");
     let old_pair = state
         .table
@@ -10458,7 +10461,7 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
             let old_walk = entries(state, h)
                 .map(|e| std::mem::take(&mut e.captain_walk))
                 .unwrap_or_default();
-            late.extend(old_walk);
+            late.extend(old_walk.into_iter().rev());
             late.extend(new_pair);
             state.table.free(tick, record, "AI captain: order record");
         }
@@ -10493,8 +10496,8 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
         let _tasks = state.table.take_n(tick, 3, "AI captain: attack-move task");
         transients.push(state.table.take(tick, "AI captain: attack-move task"));
         let helper = state.table.take(tick, "walk: search helper");
-        state.table.free(tick, helper, "walk: search helper");
         let walk = state.table.take_n(tick, 2, "walk: cluster and path");
+        state.table.free(tick, helper, "walk: search helper");
         if let Some(e) = entries(state, h) {
             e.captain_walk = walk.iter().rev().copied().collect();
             e.walk_ready = true;
@@ -10503,8 +10506,10 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     for e in frees.into_iter().chain(transients) {
         state.table.defer(e, "AI captain: attack-move order");
     }
+    // The last first (c-SEA-4: 77326, 77325, 75883, 75882, 75782, 75781 at
+    // 170.000519).
     let next = state.ticks + 1;
-    for e in late {
+    for e in late.into_iter().rev() {
         state.table.late_frees.push((next, e));
     }
     // Its cluster group goes 0.03 s later, before the one of its order
@@ -10615,5 +10620,32 @@ pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32) {
             .chain(ability)
             .chain(targets)
             .collect();
+    }
+}
+
+/// Member `h` of a captain's attack starts its attack: the walk of that
+/// order goes at its next update (`captain_walk_freed`).
+pub(super) fn captain_walk_given_up(state: &mut super::State, h: u32) {
+    if let Some(e) = entries(state, h)
+        && !e.captain_walk.is_empty()
+    {
+        e.captain_walk_gone = true;
+    }
+}
+
+/// At the update after member `h` gave up its captain's walk, the walk
+/// goes, path first (c-SEA-4: ghoul 43329's 77348, 77347 at 171.502396,
+/// ghoul 33702's 77369, 77368 at 172.011337).
+pub(super) fn captain_walk_freed(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let walk = entries(state, h)
+        .filter(|e| e.captain_walk_gone)
+        .map(|e| {
+            e.captain_walk_gone = false;
+            std::mem::take(&mut e.captain_walk)
+        })
+        .unwrap_or_default();
+    for e in walk {
+        state.table.free(tick, e, "AI captain: attack walk");
     }
 }

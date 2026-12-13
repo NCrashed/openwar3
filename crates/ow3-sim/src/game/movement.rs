@@ -4333,6 +4333,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         m.next_update = tick + UPDATE;
         // The position is committed first (SPEC-0018).
         m.commit(state.move_clock);
+        super::table::captain_walk_freed(state, h);
         let ai_standing = std::mem::take(&mut m.ai_standing);
         let ai_restart = std::mem::take(&mut m.ai_restart);
         let restart_walks = std::mem::take(&mut m.ai_restart_walks);
@@ -5839,6 +5840,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         }
         if let Some(target) = begin_attack {
             super::attack::begin(state, h, target, tick, m.order_id);
+            super::table::captain_walk_given_up(state, h);
         }
         // A worker moved off a site goes back to its gathering in the update
         // that ends its move (`clear_site`; c-SEA-4: peon 42149 at

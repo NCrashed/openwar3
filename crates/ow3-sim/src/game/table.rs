@@ -9189,6 +9189,8 @@ fn finish_effect_scheduled(state: &mut super::State, building: u32, q: u32) {
 /// (SPEC-0026, "shop buildings"; c-SEA-4: the Ancient of Wonders 43057 at
 /// 170.242615, 77431 and 77432).
 fn shop_watchers(state: &mut super::State, building: u32, tick: u64) {
+    // The shop sharing watcher first looks 2.0 s on (`shop_scans`).
+    state.shop_scans.push((ow3_math::add(state.move_clock, 2.0f32.to_bits()), building));
     let abilities: Vec<i32> = state
         .unit(Some(building))
         .and_then(|u| state.data.units.get(&u.type_id))
@@ -10647,5 +10649,99 @@ pub(super) fn captain_walk_freed(state: &mut super::State, h: u32) {
         .unwrap_or_default();
     for e in walk {
         state.table.free(tick, e, "AI captain: attack walk");
+    }
+}
+
+/// Hero `h` at its update: each shop with shop sharing (`Aall`) it has come
+/// within 600 of takes a shared-vision record for it, once (SPEC-0026,
+/// "shop buildings"; c-SEA-4: the Ancient of Wonders 43057 for the
+/// Priestess of the Moon at 172.242615, 77919).
+/// PROVISIONAL: heroes only, of any player not an enemy; not freed.
+pub(super) fn shop_vision(state: &mut super::State, h: u32) {
+    const REACH: f32 = 600.0;
+    let Some(u) = state.unit(Some(h)).filter(|u| u.alive && crate::data::is_hero(u.type_id)) else {
+        return;
+    };
+    let (x, y, owner) = (f32::from_bits(u.x), f32::from_bits(u.y), u.owner);
+    let aall = i32::from_be_bytes(*b"Aall");
+    let shops: Vec<u32> = state
+        .units
+        .iter()
+        .copied()
+        .filter(|&s| {
+            state.unit(Some(s)).is_some_and(|b| {
+                let (dx, dy) = (f32::from_bits(b.x) - x, f32::from_bits(b.y) - y);
+                b.alive
+                    && b.construction.is_none()
+                    && !super::movement::enemies(state, b.owner, owner)
+                    && dx * dx + dy * dy <= REACH * REACH
+                    && state.data.units.get(&b.type_id).is_some_and(|t| {
+                        t.abilities
+                            .iter()
+                            .any(|&a| state.data.abilities.get(&a).map_or(a, |d| d.code) == aall)
+                    })
+            })
+        })
+        .collect();
+    let tick = state.table.now;
+    for s in shops {
+        if state.shop_seen.insert((s, h)) {
+            state.table.take(tick, "shop sharing: shared vision");
+        }
+    }
+}
+
+/// The shop sharing watchers' first look, 2.0 s after the shop's
+/// completion: a shared-vision record for each hero then within 600
+/// (c-SEA-4: the Ancient of Wonders finished at 170.242615, the
+/// Priestess of the Moon standing 589 away, 77919 at 172.242615).
+pub(super) fn shop_scans(state: &mut super::State) {
+    const REACH: f32 = 600.0;
+    let now = f32::from_bits(state.move_clock);
+    let due: Vec<u32> = state
+        .shop_scans
+        .iter()
+        .filter(|&&(t, _)| f32::from_bits(t) <= now)
+        .map(|&(_, s)| s)
+        .collect();
+    if due.is_empty() {
+        return;
+    }
+    state.shop_scans.retain(|&(t, _)| f32::from_bits(t) > now);
+    let aall = i32::from_be_bytes(*b"Aall");
+    let tick = state.table.now;
+    for s in due {
+        let Some(b) = state.unit(Some(s)).filter(|b| b.alive) else {
+            continue;
+        };
+        let sharing = state.data.units.get(&b.type_id).is_some_and(|t| {
+            t.abilities
+                .iter()
+                .any(|&a| state.data.abilities.get(&a).map_or(a, |d| d.code) == aall)
+        });
+        if !sharing {
+            continue;
+        }
+        let (x, y, owner) = (f32::from_bits(b.x), f32::from_bits(b.y), b.owner);
+        let heroes: Vec<u32> = state
+            .units
+            .iter()
+            .copied()
+            .filter(|&h| {
+                state.unit(Some(h)).is_some_and(|u| {
+                    let (dx, dy) = (f32::from_bits(u.x) - x, f32::from_bits(u.y) - y);
+                    u.alive
+                        && !u.hidden
+                        && crate::data::is_hero(u.type_id)
+                        && !super::movement::enemies(state, owner, u.owner)
+                        && dx * dx + dy * dy <= REACH * REACH
+                })
+            })
+            .collect();
+        for h in heroes {
+            if state.shop_seen.insert((s, h)) {
+                state.table.take(tick, "shop sharing: shared vision");
+            }
+        }
     }
 }

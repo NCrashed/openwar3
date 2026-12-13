@@ -1577,6 +1577,12 @@ pub struct State {
     /// Per creep with Ensnare, the units its range event found at its last
     /// run (`creeps::ensnare_checks`).
     ensnare_seen: BTreeMap<u32, std::collections::BTreeSet<u32>>,
+    /// The heroes each shop with shop sharing has taken a shared-vision
+    /// record for (`table::shop_vision`).
+    shop_seen: std::collections::BTreeSet<(u32, u32)>,
+    /// The shop sharing watchers' first looks due: clock and shop
+    /// (`table::shop_scans`).
+    shop_scans: Vec<(u32, u32)>,
     /// The goal of an attack captain's group order other than its target, for
     /// the call that lays it out (`ai_attack_move_kill`).
     pub(super) captain_goal_override: BTreeMap<i32, [u32; 2]>,
@@ -1824,6 +1830,8 @@ impl State {
             captain_small_seen: BTreeMap::new(),
             agent_arrivals: Vec::new(),
             ensnare_seen: BTreeMap::new(),
+            shop_seen: std::collections::BTreeSet::new(),
+            shop_scans: Vec::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,
             agent_leads: BTreeSet::new(),
@@ -2995,6 +3003,7 @@ impl<'a> Game<'a> {
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
         table::captain_agent_arrivals(&mut self.state.borrow_mut());
+        table::shop_scans(&mut self.state.borrow_mut());
         late_records_freed(&mut self.state.borrow_mut());
         movement::updates(&mut self.vm, &mut self.state.borrow_mut());
         late_records_freed(&mut self.state.borrow_mut());

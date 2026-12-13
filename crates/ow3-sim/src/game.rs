@@ -6412,6 +6412,7 @@ fn register_natives(
                     .into_boxed_str(),
             );
             Rc::new(move |vm: &mut Vm, args: &[Value]| {
+                let mut made_now: Vec<u32> = Vec::new();
                 {
                     let mut s = state.borrow_mut();
                     let tick = s.table.now;
@@ -6425,6 +6426,14 @@ fn register_natives(
                         };
                     if !again {
                         let made = s.table.take_n(tick, objects, tag);
+                        made_now = made.clone();
+                        // A unit event registration goes with its trigger
+                        // (`DestroyTrigger`).
+                        if tag == "TriggerRegisterUnitEvent"
+                            && let Some(Value::Handle(Some(t))) = args.first()
+                        {
+                            s.table.trigger_regs.entry(*t).or_default().extend(made.iter().copied());
+                        }
                         // A started timer's object goes with it (`DestroyTimer`).
                         if tag == "TimerStart"
                             && let Some(Value::Handle(Some(t))) = args.first()
@@ -6453,6 +6462,12 @@ fn register_natives(
                     }
                 }
                 let result = f(vm, args);
+                // A trigger's objects go with it (`DestroyTrigger`).
+                if tag == "CreateTrigger"
+                    && let Ok(Some(Value::Handle(Some(t)))) = &result
+                {
+                    state.borrow_mut().table.trigger_objects.insert(*t, made_now.clone());
+                }
                 // A group's or a location's object goes with it (`DestroyGroup`,
                 // `RemoveLocation`).
                 if matches!(
@@ -6689,7 +6704,19 @@ fn register_natives(
         "native DestroyTrigger takes trigger whichTrigger returns nothing",
         |vm, state, args| {
             if let Some(h) = handle(&args[0]) {
-                state.borrow_mut().objects.remove(&h);
+                let mut s = state.borrow_mut();
+                s.objects.remove(&h);
+                // Its objects at the end of the tick, the last first, its
+                // unit event registrations 0.0001 s later (c-SEA-4: creep
+                // 35748's drop trigger, 35781 .. 35779, then 35782, 35783 at
+                // 177.569962).
+                for e in s.table.trigger_objects.remove(&h).unwrap_or_default().into_iter().rev() {
+                    s.table.defer(e, "DestroyTrigger");
+                }
+                let later = ow3_math::add(s.event_time.unwrap_or_else(|| s.timers.time()), 0x38D1_B717);
+                for e in s.table.trigger_regs.remove(&h).unwrap_or_default() {
+                    s.table.free_at_q(later, e, "DestroyTrigger");
+                }
             }
             Ok(None)
         }

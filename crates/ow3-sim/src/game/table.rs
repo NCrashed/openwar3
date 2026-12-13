@@ -318,6 +318,10 @@ pub struct ObjectTable {
     /// 10710, 10830, hub #15).
     pub group_made: Option<u32>,
     pub group_objects: std::collections::BTreeMap<u32, u32>,
+    /// The objects of a trigger and of its unit event registrations, freed
+    /// when it is destroyed (`DestroyTrigger`).
+    pub trigger_objects: std::collections::BTreeMap<u32, Vec<u32>>,
+    pub trigger_regs: std::collections::BTreeMap<u32, Vec<u32>>,
     /// The objects of `TriggerExecute` in the loading, freed after the
     /// loading's 0.0001 s frees, ahead of the removals' tails (c-SCC-1: 10045,
     /// hub #15).
@@ -454,6 +458,8 @@ impl ObjectTable {
             play_frees: (Vec::new(), Vec::new()),
             group_made: None,
             group_objects: std::collections::BTreeMap::new(),
+            trigger_objects: std::collections::BTreeMap::new(),
+            trigger_regs: std::collections::BTreeMap::new(),
             executed: Vec::new(),
             timer_starts: std::collections::BTreeMap::new(),
             call_log: Vec::new(),
@@ -7660,6 +7666,15 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         });
     let other =
         (owner != super::creeps::CREEPS && defends).then(|| state.table.take(tick, "death order"));
+    // The parts its unit state took at the last change to day, but the
+    // rate part (gone 3 s after), go first of its own (c-SEA-4: troll 35748's
+    // Ensnare watch 41751 and its other part 41752 at 177.569870).
+    let day: Vec<u32> = state
+        .table
+        .day_of
+        .remove(&h)
+        .map(|(own, rest)| own.into_iter().chain(rest.into_iter().skip(1)).collect())
+        .unwrap_or_default();
     let held = entries(state, h).map(|e| {
         let death = std::mem::take(&mut e.death);
         // The last two of a creep's (its pair) before its order, the
@@ -7672,6 +7687,7 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         };
         let (core, pair) = death.split_at(n);
         let mut core = core.to_vec();
+        core.splice(0..0, day.iter().copied());
         // A hero's: its level's parts, then the two (c-SBP-1: the paladin
         // at 6.2, 1211, 1212, 1202, 1203).
         if hero {
@@ -10894,6 +10910,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             continue;
         }
         let mut end_frees: Vec<u32> = Vec::new();
+        let mut walks: Vec<Vec<u32>> = Vec::new();
         for &h in &hit {
             let notice = state.table.take(tick, "captain: death notice");
             let order = state.table.take(tick, "captain: attack order");
@@ -10902,12 +10919,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             let helper = state.table.take(tick, "walk: search helper");
             let walk = state.table.take_n(tick, 2, "walk: cluster and path");
             state.table.free(tick, helper, "walk: search helper");
-            let next = state
-                .unit(Some(h))
-                .and_then(|u| u.movement)
-                .map_or(state.ticks + 6, |m| m.next_update.max(state.ticks + 1));
-            state.table.late_frees.push((next, walk[1]));
-            state.table.late_frees.push((next, walk[0]));
+            walks.push(walk);
             let (arrival, old) = entries(state, h)
                 .map(|e| {
                     let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks)
@@ -10936,6 +10948,13 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         state.table.free(tick, helper, "walk: search helper");
         let group = state.table.take(tick, "captain: movement group");
         state.table.late_frees.push((state.ticks + 4, group));
+        // The walks given up go after it at the next update, the last
+        // member's first, path before cluster (c-SEA-4: 79295, 79291, 79290,
+        // 79273, 79272, ... at 177.589737).
+        for walk in walks.iter().rev() {
+            state.table.late_frees.push((state.ticks + 4, walk[1]));
+            state.table.late_frees.push((state.ticks + 4, walk[0]));
+        }
         let mut fresh = Vec::new();
         for &h in &members {
             let e = state.table.take(tick, "captain: member record");

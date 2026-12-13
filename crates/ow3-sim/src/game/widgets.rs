@@ -2621,6 +2621,28 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         }
     );
 
+    // Random item types (SPEC-0042): the list of item types with
+    // `pickRandom` and the level (and class), one output of game generator
+    // 35 for a non-empty list.
+    native!(
+        add,
+        state,
+        "native ChooseRandomItem takes integer level returns integer",
+        |_vm, state, args| {
+            let mut s = state.borrow_mut();
+            Ok(Some(Value::Integer(random_item(&mut s, None, integer(&args[0])))))
+        }
+    );
+    native!(
+        add,
+        state,
+        "native ChooseRandomItemEx takes itemtype whichType, integer level returns integer",
+        |_vm, state, args| {
+            let mut s = state.borrow_mut();
+            let kind = handle(&args[0]).map_or(8, |k| k as i32);
+            Ok(Some(Value::Integer(random_item(&mut s, Some(kind), integer(&args[1])))))
+        }
+    );
     // Items.
     native!(
         add,
@@ -3228,4 +3250,48 @@ pub(super) fn first_critter_due(state: &State) -> Option<u32> {
         .map(|&(at, _)| at)
         .filter(|&at| f32::from_bits(at) <= now)
         .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+}
+
+/// `ChooseRandomItem(level)` (`kind` none, by `oldLevel`) or
+/// `ChooseRandomItemEx(kind, level)` (SPEC-0042, "The choice"): the item
+/// types with `pickRandom` 1 and that level, of that class unless `kind`
+/// is `ITEM_TYPE_ANY`, in row order; one output of game generator 35 picks
+/// the index `floor(r * n / 2^32)`; 0 for an empty list, with no draw.
+fn random_item(state: &mut State, kind: Option<i32>, level: i32) -> i32 {
+    const GENERATOR: usize = 35;
+    const CLASSES: [&str; 8] = [
+        "Permanent",
+        "Charged",
+        "PowerUp",
+        "Artifact",
+        "Purchasable",
+        "Campaign",
+        "Miscellaneous",
+        "Unknown",
+    ];
+    let list: Vec<i32> = state
+        .data
+        .item_pool
+        .iter()
+        .filter(|i| {
+            i.pick
+                && match kind {
+                    None => i.old_level == level,
+                    Some(k) => {
+                        i.level == level
+                            && (k == 8
+                                || CLASSES
+                                    .get(k as usize)
+                                    .is_some_and(|c| i.class.eq_ignore_ascii_case(c)))
+                    }
+                }
+        })
+        .map(|i| i.id)
+        .collect();
+    if list.is_empty() {
+        return 0;
+    }
+    let r = state.game_random[GENERATOR].step();
+    let index = (u64::from(r) * list.len() as u64) >> 32;
+    list[index as usize]
 }

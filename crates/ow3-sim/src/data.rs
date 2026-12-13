@@ -414,6 +414,17 @@ struct Balance {
     regen_type: RegenType,
 }
 
+/// An item type for `ChooseRandomItem` and `ChooseRandomItemEx` (SPEC-0042):
+/// `pickRandom`, `Level`, `oldLevel` and `class`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ItemPool {
+    pub id: i32,
+    pub pick: bool,
+    pub level: i32,
+    pub old_level: i32,
+    pub class: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ObjectData {
     pub units: BTreeMap<i32, UnitType>,
@@ -427,6 +438,9 @@ pub struct ObjectData {
     /// (`abilList`).
     pub item_uses: BTreeMap<i32, i32>,
     pub item_abilities: BTreeMap<i32, Vec<i32>>,
+    /// The item types in the order of the item data rows, for the random
+    /// item natives (SPEC-0042).
+    pub item_pool: Vec<ItemPool>,
     /// The pathing of destructable types and the textures that buildings
     /// and destructables use, by lower-case archive path (SPEC-0022).
     pub destructable_paths: BTreeMap<i32, DestructablePath>,
@@ -1005,9 +1019,27 @@ impl ObjectData {
             melee,
             "Units\\ItemData.slk",
             "itemID",
-            &["HP", "armor", "uses", "abilList"],
+            &["HP", "armor", "uses", "abilList", "pickRandom", "Level", "oldLevel", "class"],
         )? {
             data.items.insert(id, real(values[0].as_ref()));
+            // The random item list, in the file's row order (SPEC-0042).
+            let number = |v: &Option<String>| {
+                v.as_deref()
+                    .and_then(|v| v.trim().trim_matches('"').parse::<i32>().ok())
+                    .unwrap_or(0)
+            };
+            data.item_pool.push(ItemPool {
+                id,
+                pick: number(&values[4]) == 1,
+                level: number(&values[5]),
+                old_level: number(&values[6]),
+                class: values[7]
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .trim_matches('"')
+                    .to_owned(),
+            });
             let uses = values[2]
                 .as_deref()
                 .and_then(|v| v.trim().parse::<i32>().ok())

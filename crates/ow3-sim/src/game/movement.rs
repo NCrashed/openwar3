@@ -1165,16 +1165,6 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         } else {
             super::formation::holds(&members, &arrived, cluster.angle)
         };
-        // The new places of a cluster gone on are searched in its member
-        // steps, in member order, the held ones not (`member_step_search`).
-        if went_on {
-            let size = cluster.members.len();
-            for (i, h) in cluster.members.clone().into_iter().enumerate() {
-                if !held.get(i).copied().unwrap_or(false) {
-                    member_step_search(state, h, size, tick);
-                }
-            }
-        }
         // Members neither held nor walking yet are marked for the steps of
         // this update: local searches pass them by (SPEC-0025, "Members in
         // each other's searches").
@@ -1192,6 +1182,18 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         for (i, &h) in cluster.members.iter().enumerate() {
             if !held[i] && !all_walk && !cluster.walked.contains(&h) {
                 state.marked.insert(h);
+            }
+        }
+        // The new places of a cluster gone on, and the first ones, are searched
+        // in its member steps, in member order, the held ones not, with the
+        // marks of this update (`member_step_search`; c-SEA-4: the Orc
+        // Blademaster at 175.010101).
+        if went_on || cluster.updates == 1 {
+            let size = cluster.members.len();
+            for (i, h) in cluster.members.clone().into_iter().enumerate() {
+                if !held.get(i).copied().unwrap_or(false) {
+                    member_step_search(state, h, size, tick);
+                }
             }
         }
         let speed = (!held.iter().any(|&h| h) && !arrived.iter().any(|&a| a)).then(|| {

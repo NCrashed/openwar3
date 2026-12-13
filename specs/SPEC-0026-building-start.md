@@ -415,6 +415,12 @@ tick from 256 north of their sites; a second peon is ordered to
      Not per item and not related to the item stock. The Arcane Vault
      and the Voodoo Lounge have the same two abilities and most likely
      take the same two (radius 350 for collision 50); not read.
+     When the shop-sharing watcher (600) fires for a unit coming into
+     its range, the shop takes one shared-vision record for it, kept
+     (not freed by 185.0): `c-SEA-4` 172.242615 (queue 172.245850),
+     77919, for the Priestess of the Moon 42414 at the Ancient of
+     Wonders. Most likely only heroes count (no record for the wisps
+     and other units around it); not tested.
 5. A second Orc worker cannot help: its `repair` order on the burrow
    under construction is refused (`IssueTargetOrder` returns false).
 6. The burrow's own abilities (workers going in to fight) are not

@@ -4694,7 +4694,19 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             match position_of(state, target).filter(|_| super::attack::standing(state, target)) {
                 Some(at) => {
                     let reach = super::cast::reach(state, h, target).unwrap_or(0);
-                    if in_range(here, relative(at, min), reach) {
+                    // The range is tested to the target's place taken at the
+                    // walk's search, renewed as a chase's goal (SPEC-0050;
+                    // c-SEA-4: troll 40642 at 171.502396, 172.011337, 172.520279).
+                    match m.chase {
+                        Some(left) if left > 0 => m.chase = Some(left - 1),
+                        _ => {
+                            if grid64(relative(at, min)) != grid64(relative(m.target, min)) {
+                                m.target = at;
+                            }
+                            m.chase = Some(countdown(here, relative(m.target, min)));
+                        }
+                    }
+                    if in_range(here, relative(m.target, min), reach) {
                         // In range it turns to its place, the target where
                         // it was at the order, and the cast starts when it
                         // is turned within 0.2 (SPEC-0035; c-RZH-1: the
@@ -4715,8 +4727,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             // Paladin's Holy Light from 7808).
                             m.aim = [0, 0];
                         }
-                    } else {
-                        m.target = at;
                     }
                 }
                 None => m.arrived = true,

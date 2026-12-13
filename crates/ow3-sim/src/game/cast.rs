@@ -1989,6 +1989,12 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
                 }
             }
         }
+        // The launch of its missile (SPEC-0050; c-SEA-4: troll 40642 at
+        // 173.198868, 78144 .. 78148). PROVISIONAL: the flight, the buff
+        // and the records' frees are not built.
+        b"Aens" => {
+            let _objects = super::table::bolt_effect(s, h, n.cost);
+        }
         // The channel's objects; its waves come by `waves` (SPEC-0043).
         b"AHbz" => {
             super::table::blizzard_effect(s, h, n.cost);

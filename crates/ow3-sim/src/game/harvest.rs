@@ -648,15 +648,24 @@ fn walk_back(state: &mut State, h: u32) -> bool {
         return false;
     };
     let (owner, from) = (u.owner, [u.x, u.y]);
+    // Each by the cost of a high-level search to its centre, the first
+    // with a limit of 128, each next with the best so far plus 10, taken
+    // when lower (SPEC-0029, "Where the resources go"; c-SEA-4: peon 41863
+    // at 173.009262, the War Mill 37, then the Great Hall 28).
+    // PROVISIONAL: the newest building first; the order is not read.
     let mut best: Option<(u32, f32)> = None;
-    for &b in &state.units {
+    let units: Vec<u32> = state.units.iter().rev().copied().collect();
+    for b in units {
         if !takes(state, b, owner, resource) {
             continue;
         }
         let Some(at) = position(state, b) else {
             continue;
         };
-        let d = path_length(state, h, from, at);
+        let limit = best.map_or(128.0, |(_, c)| c + 10.0);
+        let Some(d) = drop_off_cost(state, h, from, at, limit) else {
+            continue;
+        };
         if best.is_none_or(|(_, e)| d < e) {
             best = Some((b, d));
         }
@@ -675,48 +684,6 @@ fn walk_back(state: &mut State, h: u32) -> bool {
     )
 }
 
-/// How far worker `h` walks from `from` to `to` (world points): the legs
-/// of the high-level path (SPEC-0020) and the straight rest from its end,
-/// the goal being inside a building; the straight distance without a
-/// grid or a path.
-///
-/// PROVISIONAL: SPEC-0029 gives "nearest along the path" (a wall made the
-/// gold go to the farther town hall) but not how it is measured (open
-/// question 3).
-fn path_length(state: &State, h: u32, from: [u32; 2], to: [u32; 2]) -> f32 {
-    let straight = |a: [u32; 2], b: [u32; 2]| squared(a, b).sqrt();
-    let Some(grid) = state.grid.as_ref() else {
-        return straight(from, to);
-    };
-    let min = [state.world_bounds[0], state.world_bounds[1]];
-    let cells = |p: [u32; 2]| {
-        let r = relative(p, min);
-        [mul(r[0], CELL), mul(r[1], CELL)]
-    };
-    let class = state
-        .unit(Some(h))
-        .and_then(|u| state.data.units.get(&u.type_id))
-        .map_or(0, |t| crate::path::size_class(t.collision));
-    let Some(found) = crate::path::high_level(grid, cells(from), cells(to), class) else {
-        return straight(from, to);
-    };
-    // Blocks of 64 world units.
-    let world = |p: [u32; 2]| {
-        [
-            f32::from_bits(min[0]) + f32::from_bits(p[0]) * 64.0,
-            f32::from_bits(min[1]) + f32::from_bits(p[1]) * 64.0,
-        ]
-    };
-    let mut length = 0.0;
-    let mut last = [f32::from_bits(from[0]), f32::from_bits(from[1])];
-    for &p in &found.points {
-        let w = world(p);
-        length += ((w[0] - last[0]).powi(2) + (w[1] - last[1]).powi(2)).sqrt();
-        last = w;
-    }
-    let goal = [f32::from_bits(to[0]), f32::from_bits(to[1])];
-    length + ((goal[0] - last[0]).powi(2) + (goal[1] - last[1]).powi(2)).sqrt()
-}
 
 fn position(state: &State, h: u32) -> Option<[u32; 2]> {
     match state.objects.get(&h)? {
@@ -4089,4 +4056,32 @@ pub(super) fn placed_at_work(state: &mut State, h: u32) -> bool {
         m.velocity = [0, 0];
     }
     true
+}
+
+
+/// The cost of worker `h`'s high-level search from `from` to building
+/// point `to` (world), the building's blocks free as a node of the graph,
+/// if within `limit`; the straight distance in cells without a pathing map
+/// or a path (SPEC-0029, "Where the resources go").
+/// PROVISIONAL: the limit is taken on the cost; the blocks freed are the
+/// 3 x 3 round the point, as for a tree.
+fn drop_off_cost(state: &mut State, h: u32, from: [u32; 2], to: [u32; 2], limit: f32) -> Option<f32> {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let cells = |p: [u32; 2]| {
+        let r = relative(p, min);
+        [mul(r[0], CELL), mul(r[1], CELL)]
+    };
+    let class = state
+        .unit(Some(h))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .map_or(0, |t| crate::path::size_class(t.collision));
+    let (s, g) = (cells(from), cells(to));
+    let cost = match state.grid.as_mut() {
+        Some(grid) => grid
+            .with_free_around(g, |grid| crate::path::high_level_path_cost(grid, s, g, class, 5000))
+            .map(|(_, cost)| cost as f32),
+        None => None,
+    };
+    let cost = cost.unwrap_or_else(|| squared(from, to).sqrt() / 32.0);
+    (cost <= limit).then_some(cost)
 }

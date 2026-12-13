@@ -3295,7 +3295,7 @@ pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> V
                         }
                     }
                     let now = state.timers.time();
-                    super::follow::agent_reordered(state, key, now);
+                    super::follow::agent_reordered(state, key, now, true);
                 }
             } else if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
                 if let Some(&last_member) = ordered.last() {
@@ -10479,6 +10479,9 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     // stops where it is at the whole second itself (c-SEA-4: ghoul 42460,
     // 0.029419 s after its update at 169.970581).
     let at = second;
+    // So does the captain's agent (c-SEA-4: standing at (10596.498, 5698.975)
+    // in the Crypt Lord's search of 170.000519).
+    super::follow::agent_reordered(state, key, second, false);
     let mut transients = Vec::new();
     for &h in &members {
         super::movement::captain_attack_moved(state, h, at, enemy);

@@ -2287,14 +2287,21 @@ pub(super) fn agent_order(
 /// target: the agent stops there, drops its path and searches again to its
 /// W at its next update (c-SEA-4: the Undead agent at 163.000076, searching
 /// at 163.010056).
-pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
+pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32, ahead: bool) {
     let Some(agent) = state.captain_agents.get_mut(&key) else {
         return;
     };
     if agent.goal.is_none() || agent.done {
         return;
     }
-    let dt = sub(sub(at, agent.since), agent.step);
+    // Cut back by its last step when its place is an update ahead; the small
+    // range check's re-order stops it where it is (c-SEA-4: at 170.0 at
+    // (10596.498, 5698.975), 0.029419 s after its update).
+    let dt = if ahead {
+        sub(sub(at, agent.since), agent.step)
+    } else {
+        sub(at, agent.since)
+    };
     agent.origin = [
         add(agent.origin[0], mul(agent.velocity[0], dt)),
         add(agent.origin[1], mul(agent.velocity[1], dt)),

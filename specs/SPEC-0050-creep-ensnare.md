@@ -76,10 +76,31 @@ not for this.
   - at the end of the tick (deferred) the new order's transients go,
     and so do the seven records of the attack order the creep had taken
     at 171.028381.
-- **The walk** goes to cast range (500).
-- **The missile** is launched at 173.198868, 1.70 s after the order.
-  It flies at 1500 and homes. It arrives at 173.498245, 0.30 s later.
-  The launch takes the missile's records (four parts and the missile).
+- **The walk and the range test** (vector
+  `c-SEA-4.troll40642-ensnare-171.50-173.54.tsv`). The creep walks a
+  path to the target's place. The test point is that place as taken
+  at the walk's search, renewed about every 0.51 s (171.502396,
+  172.011337, 172.520279), as for a chase (SPEC-0019). The creep is in
+  range when the distance between centres is at most cast range plus
+  both collision sizes, 500 + 32 + 31 = 563.
+  - At 172.520279 the renewed point (10580.13, 5919.30) was 538.5 away.
+    The creep stood and turned by its turn rate (0.5 per update) to
+    face the target.
+  - At 172.699905 it was facing (within 0.2, as SPEC-0035), and the
+    cast started there.
+  - The walk's cluster and path are freed at its next cluster update
+    (172.729843); the order's task target goes at the start of the cast
+    (deferred, 172.699997).
+  - The path of 171.502396 first led away from the target, round the
+    camp. Earlier, while walking, the creep was 534 from the target
+    itself but not near the then test point, so it did not stop.
+- **The missile** is launched at 173.198868, the cast point (`castpt`
+  0.5) after the cast start. It flies at 1500 and homes. It arrives at
+  173.498245, 0.30 s later. The launch takes the missile's records
+  (four parts and the missile).
+- **The order's end** comes after the backswing (`castbsw` 0.51): at
+  173.712891 the order's kept records go (77750, 77748, 77747, 77746,
+  77745, 77743).
 - **The buff**: on arrival the ground Ensnare buff (`Beng`) goes on the
   target, for 10 s on a non-hero (5 s on a hero, from the data). Its
   records (33, from 173.498245) are in the vector.
@@ -102,7 +123,8 @@ not for this.
 1. The radius of the range event and its exact period and phase.
 2. The order of the units handed in one event (42460 before 42894).
 3. The exact use of `DataA`, `DataB` and `DataC`.
-4. When the creep takes up its attack again after the cast.
+4. What the creep does right after the order's end (173.71): most
+   likely back to its attack; not read.
 5. Whether the spell check at hits and calls ever casts Ensnare (on a
    target without a weapon).
 

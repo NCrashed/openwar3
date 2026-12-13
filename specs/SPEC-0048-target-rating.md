@@ -23,12 +23,30 @@ candidate at all gives it no key (it is not a candidate).
 
 Who rates matters:
 - **Every unit** uses the common parts (list A).
-- **Creeps** (units of the neutral hostile player) also use the creep
-  parts (list B).
-- **Big creeps** (creeps of level 7 or more) also use list C.
-- Lists D and E need game-wide conditions that are off in all games
-  read so far (`c-RXD-1`, `c-RZH-1`, `c-RZJ-1`). They are given for
-  completeness.
+- **Units of computer players**, the neutral hostile creeps included,
+  also use list B, and list C except the creeps of level 6 or below.
+  In `c-SEA-4` (all players computers) every unit of the four races and
+  every neutral hostile creep carried the state that turns these lists
+  on; the neutral passive objects (gold mines, critters, fountains,
+  waygates), a tower under construction and peasants inside a mine did
+  not. The player units read in `c-RZJ-1` (the Archmage) used list A
+  only. So most likely the state is "controlled by the computer"; a
+  human player's unit has not been read with this test.
+  - List C's life and range parts (16, 21, 25, 26) are skipped while a
+    game-wide AI option is set (it was clear in every game read; not
+    identified). Part 31 was not read.
+- **Units of a computer player that runs the melee AI** (the option the
+  standard melee AI scripts set at their start; never the neutral
+  hostile player) also use the damage multiplier parts (12, 13, 19,
+  20, 22, 24, 27, 28). For them the game-wide setting of lists D and E
+  counts as 2 when it is 1, so parts 2 (D/E form), 4, 10 and 39 apply
+  too. Read in `c-SEA-4` at 176.008026: the Undead ghouls' keys carry
+  part 2 (damage multiplier at least 0.7), part 20 (a ghoul's normal
+  attack against the trolls' medium armour, 1.5) and the Crypt Lord's
+  part 22 (1.0).
+- Lists D and E need that setting; it was 1 in `c-RXD-1`, `c-RZH-1`
+  and `c-RZJ-1`, whose raters were creeps or units of a player
+  without the melee AI.
 
 The parts of the four lists are interleaved in one order. The table
 gives that order; the "list" column says who uses a part.
@@ -77,9 +95,36 @@ gives that order; the "list" column says who uses a part.
 | 38 | both the rater and the candidate are in the state of part 31 | A |
 | 39 | building priorities by unit type (town halls, towers, and others), ten parts | E |
 
-The damage multiplier parts (12, 13, 19, 20, 22, 24, 27, 28) are checked only by big creeps, and only under a condition of the creep player's AI that was false in all games read. Parts 2 (D/E variant), 4, 10 and 39 need a game-wide setting of 2 or more (it was 1), which is raised to 2 for big creeps under that same condition.
+The damage multiplier parts (12, 13, 19, 20, 22, 24, 27, 28) are checked only by units of a computer player running the melee AI (see "Who rates matters"), and are skipped for creeps of level 6 or below. Parts 2 (D/E variant), 4, 10 and 39 need a game-wide setting of 2 or more (it was 1 in every game read), which counts as 2 for units of a melee-AI player.
+
+### The current target
+
+At a check of a unit that has a target, the current target is rated
+first and is the starting best. Each enemy found is then rated and
+replaces the best when its key is higher (or equal and strictly
+nearer). An enemy is skipped while it is the best, so the current
+target is rated again as an ordinary candidate once another enemy has
+replaced it. The unit changes target when the best at the end is not
+its current target. Part 35 ("current target and in range") needs
+the range test; a current target out of range does not get it.
 
 ### What decides in the cases read
+
+- `c-SEA-4` 176.008026, ghoul 43414 (Undead computer player, melee
+  AI) at its check while attacking creep 35748 (troll trapper, level 3,
+  life below 200, about 233 away). Parts that are "yes" for all four
+  keys below: 1, 2, 4, 5, 7, 8, 9, 15, 18, 20, 29, 30, 32, 37; part 23
+  (level) is 3 for all. The rest:
+  - 35748 (current target, rated first): 25 (life below 200);
+  - 40672 (about 126 away, in range): 16, 33;
+  - 35748 again, after 40672 became the best: 25;
+  - 40642 (about 237 away): none.
+
+  So 40672 is taken (part 16 ranks above part 25). The other members
+  (42830, 43329, 42894, 33702 and the Crypt Lord) had 35748 in range:
+  their current-target keys carry 16, 33 and 35 (and 36 for 43329,
+  which 35748 attacks), so they kept it. The Crypt Lord's keys have
+  part 22 in place of part 20.
 
 - `c-RZJ-1` 1019, gnoll 13 (level 1): the Water Elemental and the
   Paladin, both out of range, both attacking a creep. They are equal up
@@ -107,11 +152,13 @@ The damage multiplier parts (12, 13, 19, 20, 22, 24, 27, 28) are checked only by
 ## Open questions
 
 1. The unidentified candidate states in parts 1, 4, 11 and 37.
-2. The game-wide setting and the creep AI condition behind lists D and
-   E, and the full building list of E (unit type codes of human, orc,
-   night elf and undead buildings).
+2. The game-wide setting behind lists D and E, the AI option that
+   turns off parts 16, 21, 25 and 26, and the full building list of E
+   (unit type codes of human, orc, night elf and undead buildings).
 3. Part 2 for big creeps: the hero rule has a further condition on
    the candidate's state that was not identified.
+4. Whether a human player's units use lists B and C (expected not;
+   read only with computer players in `c-SEA-4`).
 
 ## Sources
 
@@ -119,6 +166,9 @@ The damage multiplier parts (12, 13, 19, 20, 22, 24, 27, 28) are checked only by
   ticks 1019 (all eight creeps), 1851 (Archmage), 2352 (Ogre Lord).
 - The game-wide setting and the creep AI condition read in `c-RXD-1`,
   `c-RZH-1` and `c-RZJ-1`.
+- `c-SEA-4` 176.008026: the keys, current targets and search radius of
+  the seven Undead members' checks, and the list state of every unit
+  (vector `c-SEA-4.member-checks-176.008.tsv`).
 - Constants read in the game: life bands 100, 200, 300; damage
   multiplier bands 2.0, 1.5, 1.0, 0.7, 0.6, 0.4, 0.2; near distance range
   + 150.
@@ -130,3 +180,5 @@ The damage multiplier parts (12, 13, 19, 20, 22, 24, 27, 28) are checked only by
    (part 26).
 3. `c-RXD-1` and `c-RZH-1` stay as they are (no list C parts for their
    raters).
+4. `c-SEA-4` 176.008026: ghoul 43414 switches from 35748 to 40672
+   (part 16); the other six members keep 35748.

@@ -1057,7 +1057,9 @@ An idle unit with a weapon attacks an enemy unit on its own:
   has a target at that moment, and 0.5 s after it if not (so the first
   check after an acquisition is still 0.5 s later). At a check with a
   target the unit compares its target with the enemies whose centres
-  are within half its `acquire` plus both collision sizes (250 + 31 +
+  are within half its `acquire` (or its attack range when that is
+  larger; read in `c-SEA-4`: 250 for ghouls and the Crypt Lord, whose
+  ranges are 90 and 128) plus both collision sizes (250 + 31 +
   16 = 297 for a kobold and a peasant; in `c-RXD-1` enemies at 295.7
   were looked at, none at 300.8 or more) and takes the best of them:
   - an enemy within the range test of the attack (`rangeN1 + c_a +

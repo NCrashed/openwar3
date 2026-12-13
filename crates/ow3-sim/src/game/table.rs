@@ -1009,6 +1009,9 @@ pub struct UnitEntries {
     /// The three tasks of its attack order of a small range re-order, kept
     /// with that order (`ensnared`).
     pub captain_tasks: Vec<u32>,
+    /// Its attack is its captain's re-order on an enemy: its checks while
+    /// attacking look for a better target (`movement::captain_attack_moved`).
+    pub captain_attack: bool,
     /// The records of an Ensnare buff on it (`ensnared`).
     pub ensnare: Vec<u32>,
     /// The end of that buff (movement clock).
@@ -5942,7 +5945,22 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
             _ => None,
         })
     });
-    if entries(state, h).is_some_and(|e| e.own_attack) {
+    // A member on its captain's attack takes a new target as one with an
+    // attack of its own, the third task of that order standing for the old
+    // target's object (c-SEA-4: ghoul 43414 at 176.008026, 77337 freed).
+    if let Some(e) = entries(state, h)
+        && e.captain_attack
+        && e.current.is_none()
+        && e.captain_tasks.len() == 3
+    {
+        e.current = e.captain_tasks.pop();
+    }
+    // Its captain's walk goes at its next update (c-SEA-4: 77341, 77340 at
+    // 176.032974).
+    if entries(state, h).is_some_and(|e| e.captain_attack) {
+        captain_walk_given_up(state, h);
+    }
+    if entries(state, h).is_some_and(|e| e.own_attack || e.captain_attack) {
         // The object of the old target goes 0.0001 s later; those kept to
         // the target's death follow the new one (c-SAK-1: gnoll 12, 908
         // and 4764).

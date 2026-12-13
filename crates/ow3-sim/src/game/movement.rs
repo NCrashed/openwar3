@@ -7020,7 +7020,11 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         if u.creep.homebound || u.creep.queued_home {
             continue;
         }
-        if let (Some(expiry), Some((current, 0))) = (expired, target) {
+        // So does a member on its captain's attack (c-SEA-4: the seven Undead
+        // members at 176.008026, ghoul 43414 switching to troll 40672).
+        if let (Some(expiry), Some((current, id))) = (expired, target)
+            && (id == 0 || u.entries.captain_attack)
+        {
             due.push((expiry, seq, h, Check::Attacking { current }));
             continue;
         }
@@ -7484,7 +7488,13 @@ fn rating(
     );
     let in_range = ax * ax + ay * ay <= reach * reach;
     let creep = rates_as_creep(state, h);
-    let big = creep && ud.is_some_and(|d| d.level >= 7);
+    // List C: units of computer players, and creeps of level 7 or more
+    // (SPEC-0048, "Who rates matters"; c-SEA-4: ghoul 43414 at 176.008026).
+    let big = if u.owner == super::creeps::CREEPS {
+        ud.is_some_and(|d| d.level >= 7)
+    } else {
+        creep
+    };
     // An illusion is no hero here (c-SAK-1, SPEC-0040).
     let hero = crate::data::is_hero(o.type_id) && o.illusion.is_none();
     // A big creep and a hero within its range + 150 between centres (part
@@ -7554,9 +7564,15 @@ const FORTIFIED: usize = 3;
 /// Whether unit `h` rates targets with the creeps' extra parts: a unit of
 /// the neutral hostile player (SPEC-0019, "Target rating").
 fn rates_as_creep(state: &State, h: u32) -> bool {
-    state
-        .unit(Some(h))
-        .is_some_and(|u| u.owner == super::creeps::CREEPS)
+    // So does a unit of a computer player (SPEC-0048, "Who rates matters").
+    state.unit(Some(h)).is_some_and(|u| {
+        u.owner == super::creeps::CREEPS
+            || state
+                .setup
+                .slots
+                .get(u.owner as usize)
+                .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER)
+    })
 }
 
 /// Whether enemy `other` moves at least as fast as unit `h`: a slower one
@@ -9295,6 +9311,12 @@ pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: u
     set_attack_move(state, h, None);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((ORDER_ATTACK, state.ticks));
+        u.entries.captain_attack = true;
+        // Its target checks start again 0.01 s on (SPEC-0027; c-SEA-4: all
+        // seven Undead members at 170.010498, then every 1.0 s).
+        if u.acquire_phase != super::NO_PHASE {
+            u.next_acquire = add(add(state.move_clock, crate::timers::TICK), AFTER_DEATH);
+        }
     }
     ordered_before_update(state, h);
 }

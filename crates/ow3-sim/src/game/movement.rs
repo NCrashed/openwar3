@@ -9904,3 +9904,35 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
         }
     }
 }
+
+/// Hero `h` is sent by its captain to pick up `item` (SPEC-0027, "Heroes
+/// take items"): a smart order on it, its records taken by the caller.
+pub(super) fn captain_item_order(state: &mut State, h: u32, item: u32) -> bool {
+    let Some(at) = position_of(state, item) else {
+        return false;
+    };
+    set_attack_move(state, h, None);
+    order(state, h, Order::PickUp { item }, ORDER_SMART, at)
+}
+
+/// Unit `h` of a captain's group is given its group attack to `point` again
+/// (SPEC-0027, "Heroes take items"; c-SEA-4: the Crypt Lord after its
+/// pick-up at 178.038803): an attack-move to the point, checking 0.01 s on.
+pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -> bool {
+    if !order(state, h, Order::Point, ORDER_ATTACK, point) {
+        return false;
+    }
+    let attack_move = AttackMove {
+        point,
+        next_check: add(state.timers.time(), AFTER_DEATH),
+        resume_at: None,
+        resume_q: None,
+        periodic: None,
+    };
+    set_attack_move(state, h, Some(attack_move));
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.entries.captain_attack = true;
+        u.entries.captain_point = true;
+    }
+    true
+}

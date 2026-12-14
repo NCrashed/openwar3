@@ -441,6 +441,8 @@ pub struct ObjectData {
     /// The item types in the order of the item data rows, for the random
     /// item natives (SPEC-0042).
     pub item_pool: Vec<ItemPool>,
+    /// The AI priority of each item type (`prio`, SPEC-0027).
+    pub item_prio: BTreeMap<i32, i32>,
     /// The pathing of destructable types and the textures that buildings
     /// and destructables use, by lower-case archive path (SPEC-0022).
     pub destructable_paths: BTreeMap<i32, DestructablePath>,
@@ -1019,7 +1021,7 @@ impl ObjectData {
             melee,
             "Units\\ItemData.slk",
             "itemID",
-            &["HP", "armor", "uses", "abilList", "pickRandom", "Level", "oldLevel", "class"],
+            &["HP", "armor", "uses", "abilList", "pickRandom", "Level", "oldLevel", "class", "prio"],
         )? {
             data.items.insert(id, real(values[0].as_ref()));
             // The random item list, in the file's row order (SPEC-0042).
@@ -1028,6 +1030,7 @@ impl ObjectData {
                     .and_then(|v| v.trim().trim_matches('"').parse::<i32>().ok())
                     .unwrap_or(0)
             };
+            data.item_prio.insert(id, number(&values[8]));
             data.item_pool.push(ItemPool {
                 id,
                 pick: number(&values[4]) == 1,

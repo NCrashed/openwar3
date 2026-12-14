@@ -1475,7 +1475,17 @@ pub(super) fn items_picked(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         }
         super::end_event(state);
         let mut s = state.borrow_mut();
-        super::table::item_picked_end(&mut s, h);
+        // One its captain sent is given the group attack again, to the
+        // place of the enemy it would take (SPEC-0027, "Heroes take items").
+        if s.unit(Some(h)).is_some_and(|u| u.entries.captain_item.is_some()) {
+            let point = super::movement::acquirable(&s, h)
+                .and_then(|t| super::movement::position_of(&s, t))
+                .or_else(|| s.unit(Some(h)).map(|u| [u.x, u.y]))
+                .unwrap_or_default();
+            super::table::captain_item_picked(&mut s, h, point);
+        } else {
+            super::table::item_picked_end(&mut s, h);
+        }
         let at = add(s.update_time, super::movement::AFTER_DEATH);
         if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
             u.next_acquire = at;

@@ -1583,6 +1583,11 @@ pub struct State {
     /// The shop sharing watchers' first looks due: clock and shop
     /// (`table::shop_scans`).
     shop_scans: Vec<(u32, u32)>,
+    /// The computer players whose AI has the option "heroes take items".
+    heroes_take_items: std::collections::BTreeSet<i32>,
+    /// Per attack captain, the items its small range check found at its
+    /// last run (`table::captain_small_checks`).
+    captain_small_items: BTreeMap<i32, std::collections::BTreeSet<u32>>,
     /// The goal of an attack captain's group order other than its target, for
     /// the call that lays it out (`ai_attack_move_kill`).
     pub(super) captain_goal_override: BTreeMap<i32, [u32; 2]>,
@@ -1832,6 +1837,8 @@ impl State {
             ensnare_seen: BTreeMap::new(),
             shop_seen: std::collections::BTreeSet::new(),
             shop_scans: Vec::new(),
+            heroes_take_items: std::collections::BTreeSet::new(),
+            captain_small_items: BTreeMap::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,
             agent_leads: BTreeSet::new(),
@@ -4881,6 +4888,21 @@ fn register_ai_natives(
     add(
         "native GetHeroLevelAI takes nothing returns integer",
         Rc::new(move |_, _| Ok(Some(Value::Integer(asked.borrow().ai_hero_asked.1)))),
+    );
+    // The option "heroes take items" (SPEC-0027, "Heroes take items").
+    let takes = state.clone();
+    add(
+        "native SetHeroesTakeItems takes boolean state returns nothing",
+        Rc::new(move |_, args| {
+            let on = matches!(args.first(), Some(Value::Boolean(true)));
+            let mut s = takes.borrow_mut();
+            if on {
+                s.heroes_take_items.insert(player);
+            } else {
+                s.heroes_take_items.remove(&player);
+            }
+            Ok(None)
+        }),
     );
     add(
         "native GetAiPlayer takes nothing returns integer",

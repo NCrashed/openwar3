@@ -289,6 +289,8 @@ pub struct ObjectTable {
     /// The members of an attack captain's last small range re-order, in
     /// group order.
     pub attack_members: std::collections::BTreeMap<i32, Vec<u32>>,
+    /// The enemy of an attack captain's last small range re-order.
+    pub attack_targets: std::collections::BTreeMap<i32, u32>,
     /// The hit buffs of Shockwaves: caster, unit, object.
     pub shock_buffs: Vec<(u32, u32, u32)>,
     /// Objects freed by a timer of the world clock (`free_at_clock`).
@@ -450,6 +452,7 @@ impl ObjectTable {
             group_sweeps: Vec::new(),
             attack_pairs: Default::default(),
             attack_members: Default::default(),
+            attack_targets: Default::default(),
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
             ends_late: Vec::new(),
@@ -1024,6 +1027,12 @@ pub struct UnitEntries {
     /// Its attack is its captain's re-order on an enemy: its checks while
     /// attacking look for a better target (`movement::captain_attack_moved`).
     pub captain_attack: bool,
+    /// That attack is to a point: its acquisition takes the captain's four
+    /// records and a walk (`acquired`).
+    pub captain_point: bool,
+    /// Its captain's pick-up order: the order target and the captain's
+    /// record, freed at the pick-up (`captain_item_picked`).
+    pub captain_item: Option<(u32, u32)>,
     /// The records of an Ensnare buff on it (`ensnared`).
     pub ensnare: Vec<u32>,
     /// The end of that buff (movement clock).
@@ -5957,6 +5966,20 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
             _ => None,
         })
     });
+    // A unit given its captain's group attack to a point takes its target
+    // with four records, three kept with that order, the fourth freed at
+    // the end of the tick, and a walk (SPEC-0027; c-SEA-4: the Crypt Lord on
+    // troll 40672 at 178.048782, 79557 .. 79563).
+    if entries(state, h).is_some_and(|e| e.captain_point) {
+        let parts = state.table.take_n(tick, 4, "captain: acquisition");
+        walk_made_at_order(state, h);
+        state.table.defer(parts[3], "captain: acquisition");
+        if let Some(e) = entries(state, h) {
+            e.captain_point = false;
+            e.captain_tasks = parts[..3].to_vec();
+        }
+        return;
+    }
     // A member on its captain's attack takes a new target as one with an
     // attack of its own, the third task of that order standing for the old
     // target's object (c-SEA-4: ghoul 43414 at 176.008026, 77337 freed).
@@ -10458,6 +10481,25 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
             })
             .collect();
         let seen = state.captain_small_seen.insert(key, found.clone());
+        // The items newly in range (SPEC-0027, "Heroes take items").
+        let items: std::collections::BTreeSet<u32> = state
+            .objects
+            .iter()
+            .filter_map(|(&o, obj)| match obj {
+                super::Object::Item(i) if i.carried_by.is_none() => {
+                    let (dx, dy) = (
+                        f32::from_bits(i.x) - f32::from_bits(centre[0]),
+                        f32::from_bits(i.y) - f32::from_bits(centre[1]),
+                    );
+                    (dx * dx + dy * dy <= SMALL * SMALL).then_some(o)
+                }
+                _ => None,
+            })
+            .collect();
+        let old_items = state.captain_small_items.insert(key, items.clone()).unwrap_or_default();
+        for item in items.difference(&old_items).copied().collect::<Vec<_>>() {
+            captain_item_handed(state, key, item);
+        }
         let fresh_enemy = found.iter().copied().find(|&h| {
             !seen.as_ref().is_some_and(|s| s.contains(&h))
                 && state
@@ -10541,6 +10583,7 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     // 0.029419 s after its update at 169.970581).
     let at = second;
     state.table.attack_members.insert(key, members.clone());
+    state.table.attack_targets.insert(key, enemy);
     // So does the captain's agent (c-SEA-4: standing at (10596.498, 5698.975)
     // in the Crypt Lord's search of 170.000519).
     super::follow::agent_reordered(state, key, second, false);
@@ -11009,5 +11052,126 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         for e in end_frees.into_iter().chain(acquired) {
             state.table.defer(e, "captain: target died");
         }
+    }
+}
+
+/// Captain `key`'s small range check hands it `item` (SPEC-0027, "Heroes
+/// take items"): with the option on, the first hero of its own units with a
+/// free slot is sent to pick it up (c-SEA-4: the Crypt Lord at 178.000000,
+/// 79503 .. 79518): the order target, the order, ten parts, a walk and a
+/// captain record; at the end of the tick its old attack order goes, then
+/// the order and the parts' last five.
+/// PROVISIONAL: the full-inventory swap and items of AI priority below 30
+/// while the captain has a target are not built (the latter: skipped).
+pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32) {
+    let player = key - ATTACK_CAPTAIN;
+    if !state.heroes_take_items.contains(&player) {
+        return;
+    }
+    let type_id = match state.objects.get(&item) {
+        Some(super::Object::Item(i)) if i.carried_by.is_none() => i.type_id,
+        _ => return,
+    };
+    let has_target = state
+        .table
+        .attack_targets
+        .get(&key)
+        .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+    let prio = state.data.item_prio.get(&type_id).copied().unwrap_or(0);
+    if has_target && prio < 30 {
+        return;
+    }
+    let members = state
+        .table
+        .attack_members
+        .get(&key)
+        .cloned()
+        .unwrap_or_default();
+    let carried = |state: &super::State, h: u32| {
+        state
+            .objects
+            .values()
+            .filter(|o| matches!(o, super::Object::Item(i) if i.carried_by == Some(h)))
+            .count()
+    };
+    let Some(hero) = members.into_iter().find(|&h| {
+        state.unit(Some(h)).is_some_and(|u| {
+            u.alive
+                && u.illusion.is_none()
+                && u.type_id.to_be_bytes()[0].is_ascii_uppercase()
+                && carried(state, h) < 6
+        })
+    }) else {
+        return;
+    };
+    let tick = state.table.now;
+    let target = state.table.take(tick, "captain: item order target");
+    let order = state.table.take(tick, "captain: item order");
+    let parts = state.table.take_n(tick, 10, "item order: start");
+    if !super::movement::captain_item_order(state, hero, item) {
+        return;
+    }
+    walk_made_at_order(state, hero);
+    let record = state.table.take(tick, "captain: member record");
+    let old = entries(state, hero)
+        .map(|e| {
+            let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks).into_iter().rev().collect();
+            let cleanup = std::mem::take(&mut e.captain_cleanup);
+            let first = cleanup.first().copied();
+            let parts: Vec<u32> = cleanup.into_iter().skip(1).rev().collect();
+            first
+                .into_iter()
+                .chain([order])
+                .chain(tasks)
+                .chain(parts)
+                .collect::<Vec<u32>>()
+        })
+        .unwrap_or_default();
+    for e in old {
+        state.table.defer(e, "captain: attack order");
+    }
+    for &e in parts[5..].iter().rev() {
+        state.table.defer(e, "item order: start");
+    }
+    if let Some(e) = entries(state, hero) {
+        e.order = parts[..5].iter().rev().copied().collect();
+        e.captain_item = Some((target, record));
+        e.captain_attack = false;
+        e.group_walk = false;
+    }
+}
+
+/// Hero `h` picked up the item its captain sent it to (SPEC-0027, "Heroes
+/// take items"; c-SEA-4: the Crypt Lord at 178.038803, 79541 .. 79556): the
+/// pick-up order's last task, then the captain's group attack again to
+/// `point` (an order target and five records kept, six more, a walk); at
+/// the end of the tick the order target, that task, the captain's record
+/// and the six go.
+pub(super) fn captain_item_picked(state: &mut super::State, h: u32, point: [u32; 2]) {
+    let Some((target, record)) = entries(state, h).and_then(|e| e.captain_item.take()) else {
+        return;
+    };
+    let tick = state.table.now;
+    let last = state.table.take(tick, "item order: last task");
+    let rest = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
+    for o in rest {
+        state.table.defer(o, "item order: start");
+    }
+    walk_dropped(state, h);
+    state.table.defer(target, "captain: item order target");
+    state.table.defer(last, "item order: last task");
+    state.table.defer(record, "captain: member record");
+    let order_target = state.table.take(tick, "captain: order target");
+    let kept = state.table.take_n(tick, 5, "captain: attack order");
+    let transient = state.table.take_n(tick, 6, "captain: attack order");
+    super::movement::captain_attack_point(state, h, point);
+    walk_made_at_order(state, h);
+    for &e in transient.iter().rev() {
+        state.table.defer(e, "captain: attack order");
+    }
+    if let Some(e) = entries(state, h) {
+        e.captain_cleanup = std::iter::once(order_target).chain(kept).collect();
     }
 }

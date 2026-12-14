@@ -426,6 +426,27 @@ vectors
   the group order (for example 41519 to (7591.52, -9118.77) at
   157.790909). They do not follow the captain's agent.
 
+#### The captain's agent arrives: the group order again
+
+When the captain's own agent arrives near its target (the arrival
+event of its walk), the captain gives its group order again: the
+attack on its target, to the target's place. Read in `c-SEA-4` at
+179.480804, troll 40672 (vector `c-SEA-4.captain-arrival-179.48-records.tsv`).
+
+- Every member gets a new captain order record, in member order
+  (42830, 43414, 43329, 42894, Crypt Lord, 33702, 42460). The previous
+  ones (of 177.569778) are freed at the end of the tick.
+- A member whose order is still the group's attack keeps it.
+- Ghoul 43329 was on its move away (851986, "Computer units moving
+  away when hit"), so it gets the attack again in full:
+  - order target and order (851983 to (10984.75, 6016.25)), attack
+    order parts and a move request walk;
+  - then at once its acquisition of 40672 and that walk.
+  - Its move-away order's records go at the end of the tick.
+- Then the captain's agent starts a new walk.
+- The arrival ended 43329's flee only because the order replaced it.
+  Its own move (to (10169.94, 5952.16)) had not ended.
+
 #### Heroes take items
 
 A captain is handed items as well as units by its range checks (an

@@ -61,6 +61,17 @@ the check's later cells either. Read in the game, `c-SEA-4`:
   entries alone are in (605, 104), (605, 105); later it walks through
   cells where 41519's other entry comes first.
 In which order a cell lists a unit's two entries was not read.
+The local path search treats a unit's entries the same way. `c-SEA-4`
+178.038803: ghoul 33702 (2 x 2 footprint, start node (721, 570)) steps
+north into (721, 571), which newly covers (720, 571). That cell lists
+ghoul 43329 twice, its other entry first. 43329 was placed at (10736,
+6032) at 178.023834 and stands turning. So 43329 does not close the
+cell, and the path goes straight east along row 571.
+
+At 177.919052 the same cell listed only 43329's current entry
+(standing): the step was closed. With the step east closed by 42894 at
+(722, 569), that search went round by the west and north, 48 nodes
+instead of 6 (vector `c-SEA-4.ghoul33702-searches-177.92-178.04.tsv`).
 Vector: `game-data/1.27b/replays/c-SEA-4.lookahead-visits-166-169.tsv`.
 
 Read in the game, the pathing grid at every

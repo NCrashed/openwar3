@@ -1883,6 +1883,10 @@ pub(super) fn ai_build_order(
                 m.velocity = [0, 0];
             }
         }
+        // A wisp at work when ordered searches in the cluster's first update
+        // (c-SEA-4: wisp 43321, ordered at 173.598038, searching at
+        // 173.603027).
+        let was_working = state.unit(Some(worker)).is_some_and(|u| u.harvest.is_some());
         order(state, worker, Order::Build { type_id }, type_id, site);
         ai_reassigned(state, worker, false);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
@@ -1890,7 +1894,7 @@ pub(super) fn ai_build_order(
         {
             m.restart = false;
             m.ai_restart = false;
-            if type_id == emow {
+            if type_id == emow && !was_working {
                 // The accepted Moon Well order is public immediately, but
                 // its produced wisp's first path/update batch is six ticks
                 // after the assignment boundary (c-SEA-1, turn 157).

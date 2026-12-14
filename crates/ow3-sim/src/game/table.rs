@@ -5978,9 +5978,14 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
         let parts = state.table.take_n(tick, 4, "captain: acquisition");
         walk_made_at_order(state, h);
         state.table.defer(parts[3], "captain: acquisition");
+        // A target in reach: the walk ends at the first update that starts
+        // with the heading on it (c-SEA-4: the Crypt Lord, turned at
+        // 178.073730, in range at 178.098679, walk freed 178.128616).
+        let in_reach = target.is_some_and(|t| super::movement::reaches(state, h, t));
         if let Some(e) = entries(state, h) {
             e.captain_point = false;
             e.captain_tasks = parts[..3].to_vec();
+            e.quiet_walk |= in_reach;
         }
         return;
     }

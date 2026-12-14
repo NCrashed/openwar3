@@ -283,6 +283,11 @@ pub struct ObjectTable {
     pub dispel_marks: Vec<(u32, Vec<u32>)>,
     /// Objects freed at the start of a tick (`ai_captain_arrived`).
     pub late_frees: Vec<(u64, u32)>,
+    /// Those of `late_frees` freed at their clusters' updates in the pathing
+    /// pass: after the newer walks visited there (`cluster_walks_flushed`).
+    pub cluster_walks: Vec<u32>,
+    /// Those of `cluster_walks` due in this tick and waiting for that place.
+    pub cluster_due: Vec<u32>,
     /// The walk pair of an attack captain's agent on its way to its target,
     /// by captain (`ai_captain_reorders`, `game::ai_attack_move_kill`).
     pub attack_pairs: std::collections::BTreeMap<i32, Vec<u32>>,
@@ -452,6 +457,8 @@ impl ObjectTable {
             timed_q: Vec::new(),
             dispel_marks: Vec::new(),
             late_frees: Vec::new(),
+            cluster_walks: Vec::new(),
+            cluster_due: Vec::new(),
             group_sweeps: Vec::new(),
             attack_pairs: Default::default(),
             attack_members: Default::default(),
@@ -5656,10 +5663,55 @@ pub(super) fn walk_visited(state: &mut super::State, h: u32, key: u64) {
     let mut walks: Vec<&[u32]> = due.chunks(2).collect();
     walks.sort_by_key(|w| std::cmp::Reverse(state.table.creation_of(w[0])));
     for walk in walks {
+        let c = state.table.creation_of(walk[0]);
+        cluster_walks_flushed(state, Some(c));
         for &entry in walk {
             state.table.walk_key.remove(&entry);
             state.table.free(tick, entry, "walk");
         }
+    }
+}
+
+/// The newest walk the units' visits of this tick free (`walk_visits`), by
+/// creation number.
+pub(super) fn newest_visited_walk(state: &super::State) -> Option<u32> {
+    if !state.update_now {
+        return None;
+    }
+    let tick = state.table.now;
+    let mut newest = None;
+    for &h in &state.units {
+        let Some(u) = state.unit(Some(h)) else {
+            continue;
+        };
+        let moving = u.movement.is_some();
+        if !moving && !u.entries.stale_update.is_some_and(|n| n <= tick) {
+            continue;
+        }
+        for &(t, entry) in &u.entries.stale {
+            if moving && t >= tick {
+                continue;
+            }
+            let c = state.table.creation_of(entry);
+            newest = newest.max(Some(c));
+        }
+    }
+    newest
+}
+
+/// The walks of `cluster_due` newer than creation `older` (all of them
+/// without it) are freed: at their clusters' updates, newer clusters first.
+pub(super) fn cluster_walks_flushed(state: &mut super::State, older: Option<u32>) {
+    if state.table.cluster_due.is_empty() {
+        return;
+    }
+    let tick = state.table.now;
+    let (due, kept): (Vec<u32>, Vec<u32>) = std::mem::take(&mut state.table.cluster_due)
+        .into_iter()
+        .partition(|&e| older.is_none_or(|c| state.table.creation_of(e) > c));
+    state.table.cluster_due = kept;
+    for e in due {
+        state.table.free(tick, e, "AI captain: late record");
     }
 }
 
@@ -10359,9 +10411,11 @@ fn captain_walks_freed(
     if all.len() > walk_len {
         // A group's at the start of that tick, before the walks freed at the
         // visits there (c-SEA-4: 65045, 65044 before peasant 43619's 64855,
-        // 64854).
+        // 64854); after a newer walk visited there (c-SEA-4: troll 40642's
+        // 79643, 79642 before the Orc captain's 78683, 78682 at 178.343170).
         for e in all {
             state.table.late_frees.push((tick + 6, e));
+            state.table.cluster_walks.push(e);
         }
         return;
     }

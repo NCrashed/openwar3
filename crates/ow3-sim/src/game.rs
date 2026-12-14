@@ -7832,7 +7832,21 @@ fn builds(state: &State, h: u32) -> bool {
 /// The late captain records due in this tick (`State::late_due`).
 fn late_records_freed(state: &mut State) {
     let tick = state.table.now;
-    for e in std::mem::take(&mut state.late_due) {
+    let due = std::mem::take(&mut state.late_due);
+    if due.is_empty() {
+        return;
+    }
+    // A walk freed at its cluster's update waits for the newer walks the
+    // visits free (`table::cluster_walks_flushed`).
+    let newest = table::newest_visited_walk(state);
+    for e in due {
+        if let Some(i) = state.table.cluster_walks.iter().position(|&w| w == e) {
+            state.table.cluster_walks.remove(i);
+            if newest.is_some_and(|n| n > state.table.creation_of(e)) {
+                state.table.cluster_due.push(e);
+                continue;
+            }
+        }
         state.table.free(tick, e, "AI captain: late record");
     }
 }

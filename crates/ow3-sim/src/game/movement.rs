@@ -5913,6 +5913,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     if !state.picked_up.is_empty() {
         super::widgets::captain_items_picked(state);
     }
+    super::table::cluster_walks_flushed(state, None);
 
     state.marked.clear();
     refresh_call_cells(state);

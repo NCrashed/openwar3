@@ -468,6 +468,86 @@ hero) stood at (10927.71, 5879.20), about 188 from it, with free slots.
   step gives that attack order was not read (most likely the captain's
   group attack).
 
+#### Computer units moving away when hit
+
+A unit of a computer player that takes damage from an enemy may be
+ordered to move away from its attacker. Read in `c-SEA-4`, 100 .. 200
+(every test made, with its inputs; vector
+`c-SEA-4.flee-tests-171-198.tsv`), and in the running game for the
+rule.
+
+The test is made when the unit takes damage (more than 0) from a unit
+it can attack. It is made only if all of these hold:
+
+- the unit belongs to a computer player and is not an illusion;
+- it is not already moving away (its current order is not 851986
+  move). So there is no other cooldown;
+- its player's AI has the option for it:
+  - "heroes flee" (`SetHeroesFlee`) for heroes (unit type code
+    starting with an upper-case letter);
+  - "units flee" (`SetUnitsFlee`) for the others;
+- its movement speed is at least 100, and the attacker has an attack.
+
+A unit without an attack of its own always moves away. Otherwise let
+`L` be its life after the damage:
+
+- `rm` is its attack range against the attacker and `ra` the
+  attacker's range against it.
+- An attacker that cannot move: the unit moves away if `rm > ra`, or if
+  the attacker is ensnared and is not the unit's own target.
+- Life bands: it moves away if `L` lies in one of the bands
+  [600, 610], [500, 510], [400, 410], [300, 310], [200, 210],
+  [100, 110].
+  - When `ra >= 200` and `rm <= 200` (a ranged attacker against a melee
+    unit) only [200, 210] and [100, 110] count.
+  - So most hits do nothing. A hit that brings the life just under a
+    multiple of 100 plus 10 starts it.
+- If no band matched:
+  - a non-hero moves away if `L < 150`;
+  - a hero tests the 400 and 300 bands again, then moves away if the
+    attacker is a hero with `ra < 200` and `rm > 200`, or if `L < 200`,
+    or if its life is below 1/3 of its maximum.
+
+The order is 851986 (move) to the unit's place plus `d` along the
+direction from the attacker to the unit:
+
+- for a non-hero, `d` = the attacker's attack range against it + 100
+  (600 against the trolls' 500);
+- for a hero, the same unless its life is below 200 or below 1/3 of
+  its maximum, in which case a fixed distance is used (not read);
+- the distance when the attacker has no attack was not read either.
+
+Units of a non-computer player in the same step get an attack order
+(851983) to that point instead (not seen).
+
+Cases in `c-SEA-4`:
+
+- Ghoul 43329 (life 340) hit by troll 40672: the tests at life 330,
+  309, 285, 261, 237, 214, 190 and 169 failed (ranged attacker: only
+  the 200 and 100 bands). At 178.023834, life 145 < 150: it moves to
+  (10169.94, 5952.16), 600 from its place (10768.09, 5999.21) along
+  40672 -> 43329. Again at 180.024673 (life 120).
+- Footmen 41519 at life 402.30 and 42667 at 405.23, hit by melee creeps
+  (400 band). The Blood Mage at 507.26 (500 band) and 407.89 (400
+  band).
+- Records of 43329's order at 178.023834: order target (the attacker as
+  context), order (end of tick), task action, task order parameter,
+  three tasks and a task point (kept to the order's end), five tasks
+  and a task action (end of tick), walk (helper freed at once, cluster
+  and path freed at the walk's next cluster update after the order
+  ends), and an order record with the attacker as context (kept).
+- 43329's previous attack order ends at the end of the tick with its
+  captain record, its acquisition records and its re-order parts.
+- Its order ended at 179.480804, when its captain gave its group a new
+  order (the captain's records start that tick; not read further).
+- In the same tick as the order, 43329's path agent was placed at
+  (10736.0, 6032.0), the centre of the next cell diagonally (one cell
+  -x, one +y) from its own. Why was not read.
+
+A second kind of call was seen: units damaged by an allied hero's spell
+(the Blood Mage's area damage on its own footmen) move away from it in
+the same way. Its test was not read.
+
 ### Cancelling
 
 The order 851976 (`cancel`; from the interface key Escape: replay

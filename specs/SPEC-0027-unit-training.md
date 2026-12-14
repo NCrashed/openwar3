@@ -489,7 +489,10 @@ it can attack. It is made only if all of these hold:
 - its movement speed is at least 100, and the attacker has an attack.
 
 A unit without an attack of its own always moves away. Otherwise let
-`L` be its life after the damage:
+`L` be its life before this hit's damage is taken off (the test runs
+before the damage; `c-SEA-4` 43329: 330 = full life at 35748's hit of
+171.657074, 309 at 40672's hit of 171.672043 after the first hit's
+21):
 
 - `rm` is its attack range against the attacker and `ra` the
   attacker's range against it.
@@ -500,8 +503,8 @@ A unit without an attack of its own always moves away. Otherwise let
   [100, 110].
   - When `ra >= 200` and `rm <= 200` (a ranged attacker against a melee
     unit) only [200, 210] and [100, 110] count.
-  - So most hits do nothing. A hit that brings the life just under a
-    multiple of 100 plus 10 starts it.
+  - So most hits do nothing. A hit taken while the life is just above
+    a multiple of 100 (by at most 10) starts it.
 - If no band matched:
   - a non-hero moves away if `L < 150`;
   - a hero tests the 400 and 300 bands again, then moves away if the
@@ -522,7 +525,7 @@ Units of a non-computer player in the same step get an attack order
 
 Cases in `c-SEA-4`:
 
-- Ghoul 43329 (life 340) hit by troll 40672: the tests at life 330,
+- Ghoul 43329 (maximum life 330) hit by the trolls: the tests at life 330,
   309, 285, 261, 237, 214, 190 and 169 failed (ranged attacker: only
   the 200 and 100 bands). At 178.023834, life 145 < 150: it moves to
   (10169.94, 5952.16), 600 from its place (10768.09, 5999.21) along

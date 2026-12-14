@@ -72,6 +72,35 @@ At 177.919052 the same cell listed only 43329's current entry
 (standing): the step was closed. With the step east closed by 42894 at
 (722, 569), that search went round by the west and north, 48 nodes
 instead of 6 (vector `c-SEA-4.ghoul33702-searches-177.92-178.04.tsv`).
+
+**A unit whose cells are taken is moved at the start of its walk.**
+When a unit gets a new order that starts a walk, its path agent first
+tests whether its footprint at its place is free. The test is the one of
+SPEC-0029, "Where a worker comes out": cells passable and not covered
+by another unit's footprint. If it is not free, the agent is moved to
+the centre of the first free cell of that rings search, around the
+unit's own cell. This happens inside the order's start, after the
+order target record and before the order record and the walk records.
+
+Read in the game, `c-SEA-4` 178.023834: ghoul 43329, standing at
+(10768.09, 5999.21), cell (720, 571), footprint (719..720, 570..571),
+got its move away from troll 40672 (SPEC-0027).
+
+- Cell (720, 570) also held ghoul 33702's footprint, so the place was
+  not free.
+- Ring 1 in order: (720, 570), (721, 570), (721, 571) meet 33702;
+  (721, 572) and (720, 572) meet ghoul 42830 (walking; its cells were
+  (720..721, 572..573) at 178.038803, most likely the same here);
+  (719, 572) is free. The ring order was not stepped in the game; it is
+  inferred from the cells and matches the result.
+- The agent went to (10736, 6032), the centre of (719, 572). Its new
+  footprint is (718..719, 571..572).
+- Afterwards the cells (719, 570), (720, 570) and (720, 571) of the old
+  footprint list 43329's other entry first, then its current-kind entry
+  (see the visit-once rule above).
+- When those entries go was not read. Whether the test runs for every
+  new walk or only for some orders was not read: the Crypt Lord's
+  orders of 178.0 and 178.038803 (free footprint) did not move it.
 Vector: `game-data/1.27b/replays/c-SEA-4.lookahead-visits-166-169.tsv`.
 
 Read in the game, the pathing grid at every

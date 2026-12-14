@@ -702,7 +702,16 @@ time to time:
 - **After the swing** the chase goes on at once (it does not wait for
   the cooldown). One tick after the end of the backswing (`backSw1`
   after the damage) the attacker takes a goal as above for both
-  searches. The goal is the target's position at the start of the tick
+  searches. Taking the goal is not the search itself: the goal goes to
+  the walk's new cluster, and the high-level and local searches run at
+  that cluster's first update, in the next update cycle (SPEC-0021,
+  "Searches of many units in the same tick"). `c-SEA-4` ghoul 33702:
+  its backswing ended at 178.008865, after its own update of that
+  tick. Its walk and goal (the target 40672's place) were taken there,
+  nothing ran at 178.013855, and both searches ran at its next update,
+  178.038803 (high-level limits 5000 and 400, then the local search).
+  Most likely the same holds for the walks taken at the attack's other
+  events (cooldown end, a new target); not read. The goal is the target's position at the start of the tick
   in which the backswing ends (in `c-RXR-1` rifleman 9's backswing
   ended in 5053 and its goal was grunt 15's position at the start of
   5053, not at its end; all agent commits match with this). It moves

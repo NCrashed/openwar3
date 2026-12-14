@@ -298,6 +298,19 @@ and 1375. All run at every whole world second. Vectors
   the small check kept finding the 7 members and three creeps (35748,
   40642, 40672). So the order is given once per enemy newly in range,
   not every second it stays in range.
+- **The next target.** At 170.0 the captain also kept the second
+  creep handed, 40672, as its next target (the first, 35748, became its
+  target). 40642, found by the check only from 171.0, was not kept.
+  - When 35748 died (177.569778) the captain made the kept unit its
+    target at once and cleared the kept slot.
+  - It gave the members whose attack target was the dead creep (42830,
+    43329, 42894, the Crypt Lord, 33702) the attack order again, each
+    with 40672 set as its attack target directly. There is no
+    acquisition check and no rating (SPEC-0048) in that choice.
+  - 43414 (already on 40672) and 42460 (no target) got nothing.
+  - Read in the game: the captain's target and next-target slots at
+    every write, 150 .. 177.58 (vector
+    `c-SEA-4.death-35748-177.57-records.tsv` for the records).
 
 Records of the attack re-order at 170.0, in this order:
 

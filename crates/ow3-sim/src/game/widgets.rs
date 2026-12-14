@@ -1631,6 +1631,12 @@ fn damage_unit(
         .map(|u| u.life.value());
     if let Some(life) = life {
         set_unit_life(vm, state, Some(target), sub(life, damage), source);
+        // A computer unit may move away from its attacker (SPEC-0027).
+        if f32::from_bits(damage) > 0.0
+            && let Some(attacker) = source
+        {
+            super::movement::flee_test(&mut state.borrow_mut(), target, attacker, life);
+        }
     }
     true
 }

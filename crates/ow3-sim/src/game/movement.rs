@@ -9936,3 +9936,92 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     }
     true
 }
+
+/// Unit `h` took damage from `attacker`: a computer player's unit may be
+/// ordered to move away from it (SPEC-0027, "Computer units moving away
+/// when hit"; c-SEA-4: ghoul 43329 at life 145 from troll 40672's hit at
+/// 178.023834, a move 600 away).
+/// PROVISIONAL: a hero's fixed distance at low life is not read (the
+/// attacker's range plus 100 is taken), nor the distance from an attacker
+/// without an attack.
+pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u32) {
+    let Some(u) = state.unit(Some(h)).filter(|u| u.alive && u.illusion.is_none()) else {
+        return;
+    };
+    let computer = state
+        .setup
+        .slots
+        .get(u.owner as usize)
+        .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER);
+    if !computer {
+        return;
+    }
+    let hero = u.type_id.to_be_bytes()[0].is_ascii_uppercase();
+    let allowed = if hero {
+        state.heroes_flee.contains(&u.owner)
+    } else {
+        state.units_flee.contains(&u.owner)
+    };
+    if !allowed || u.movement.is_some_and(|m| m.order_id == ORDER_MOVE) {
+        return;
+    }
+    let Some(data) = state.data.units.get(&u.type_id) else {
+        return;
+    };
+    let Some(a) = state.unit(Some(attacker)).filter(|a| a.alive && !a.attack_removed) else {
+        return;
+    };
+    let Some(ad) = state.data.units.get(&a.type_id) else {
+        return;
+    };
+    if real_of(data.speed) < 100.0 || ad.weapon.is_none() {
+        return;
+    }
+    // The life before this hit's damage (c-SEA-4: 145 at 178.023834).
+    let life = real_of(life_before);
+    let max = real_of(u.life.max);
+    let own = super::attack::weapon_for(state, u.type_id, Some(attacker)).map(|w| real_of(w.range));
+    let ra = super::attack::weapon_for(state, a.type_id, Some(h)).map_or(0.0, |w| real_of(w.range));
+    let target = u.attack.map(|t| t.target).or(match u.movement.map(|m| m.order) {
+        Some(Order::Attack { target }) => Some(target),
+        _ => None,
+    });
+    let flees = match own {
+        None => true,
+        Some(rm) => {
+            let band = |k: f32| life >= k * 100.0 && life <= k * 100.0 + 10.0;
+            let ensnared = real_of(a.entries.ensnare_until) > real_of(state.move_clock);
+            if real_of(ad.speed) <= 0.0 && (rm > ra || (ensnared && target != Some(attacker))) {
+                true
+            } else if (ra >= 200.0 && rm <= 200.0 && (band(2.0) || band(1.0)))
+                || (!(ra >= 200.0 && rm <= 200.0) && (1..=6).any(|k| band(k as f32)))
+            {
+                true
+            } else if !hero {
+                life < 150.0
+            } else {
+                band(4.0)
+                    || band(3.0)
+                    || (crate::data::is_hero(a.type_id) && ra < 200.0 && rm > 200.0)
+                    || life < 200.0
+                    || life < max / 3.0
+            }
+        }
+    };
+    if !flees {
+        return;
+    }
+    let d = ra + 100.0;
+    let (ux, uy) = (real_of(u.x), real_of(u.y));
+    let (dx, dy) = (ux - real_of(a.x), uy - real_of(a.y));
+    let len = (dx * dx + dy * dy).sqrt();
+    if len <= 0.0 {
+        return;
+    }
+    let point = [(ux + dx / len * d).to_bits(), (uy + dy / len * d).to_bits()];
+    super::table::ai_flee_ordered(state, h);
+    if order(state, h, Order::Point, ORDER_MOVE, point) {
+        set_attack_move(state, h, None);
+        super::table::ai_flee_walk(state, h);
+    }
+}

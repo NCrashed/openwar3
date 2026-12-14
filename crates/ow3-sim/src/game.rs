@@ -1585,6 +1585,10 @@ pub struct State {
     shop_scans: Vec<(u32, u32)>,
     /// The computer players whose AI has the option "heroes take items".
     heroes_take_items: std::collections::BTreeSet<i32>,
+    /// The computer players whose AI lets units, and heroes, move away when
+    /// hit (`movement::flee_test`).
+    units_flee: std::collections::BTreeSet<i32>,
+    heroes_flee: std::collections::BTreeSet<i32>,
     /// Per attack captain, the items its small range check found at its
     /// last run (`table::captain_small_checks`).
     captain_small_items: BTreeMap<i32, std::collections::BTreeSet<u32>>,
@@ -1838,6 +1842,8 @@ impl State {
             shop_seen: std::collections::BTreeSet::new(),
             shop_scans: Vec::new(),
             heroes_take_items: std::collections::BTreeSet::new(),
+            units_flee: std::collections::BTreeSet::new(),
+            heroes_flee: std::collections::BTreeSet::new(),
             captain_small_items: BTreeMap::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,
@@ -4889,6 +4895,28 @@ fn register_ai_natives(
         "native GetHeroLevelAI takes nothing returns integer",
         Rc::new(move |_, _| Ok(Some(Value::Integer(asked.borrow().ai_hero_asked.1)))),
     );
+    // The options "units flee" and "heroes flee" (SPEC-0027, "Computer units
+    // moving away when hit").
+    for (name, heroes) in [
+        ("native SetUnitsFlee takes boolean state returns nothing", false),
+        ("native SetHeroesFlee takes boolean state returns nothing", true),
+    ] {
+        let flees = state.clone();
+        add(
+            name,
+            Rc::new(move |_, args| {
+                let on = matches!(args.first(), Some(Value::Boolean(true)));
+                let mut s = flees.borrow_mut();
+                let set = if heroes { &mut s.heroes_flee } else { &mut s.units_flee };
+                if on {
+                    set.insert(player);
+                } else {
+                    set.remove(&player);
+                }
+                Ok(None)
+            }),
+        );
+    }
     // The option "heroes take items" (SPEC-0027, "Heroes take items").
     let takes = state.clone();
     add(

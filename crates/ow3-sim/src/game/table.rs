@@ -291,6 +291,9 @@ pub struct ObjectTable {
     pub attack_members: std::collections::BTreeMap<i32, Vec<u32>>,
     /// The enemy of an attack captain's last small range re-order.
     pub attack_targets: std::collections::BTreeMap<i32, u32>,
+    /// A move away being ordered: unit, order target, order, kept and
+    /// transient records (`flee_ordered`).
+    pub flee_pending: Option<(u32, u32, u32, Vec<u32>, Vec<u32>)>,
     /// The hit buffs of Shockwaves: caster, unit, object.
     pub shock_buffs: Vec<(u32, u32, u32)>,
     /// Objects freed by a timer of the world clock (`free_at_clock`).
@@ -453,6 +456,7 @@ impl ObjectTable {
             attack_pairs: Default::default(),
             attack_members: Default::default(),
             attack_targets: Default::default(),
+            flee_pending: None,
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
             ends_late: Vec::new(),
@@ -11173,5 +11177,55 @@ pub(super) fn captain_item_picked(state: &mut super::State, h: u32, point: [u32;
     }
     if let Some(e) = entries(state, h) {
         e.captain_cleanup = std::iter::once(order_target).chain(kept).collect();
+    }
+}
+
+/// Unit `h` is ordered to move away from its attacker (SPEC-0027, "Computer
+/// units moving away when hit"; c-SEA-4: ghoul 43329 at 178.023834, 79522 ..
+/// 79535): the order target, the order, six records kept with it and six
+/// more; its walk and an order record follow (`ai_flee_walk`).
+pub(super) fn ai_flee_ordered(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let target = state.table.take(tick, "flee: order target");
+    let order = state.table.take(tick, "flee: order");
+    let kept = state.table.take_n(tick, 6, "flee: order");
+    let transient = state.table.take_n(tick, 6, "flee: order");
+    state.table.flee_pending = Some((h, target, order, kept, transient));
+}
+
+/// The walk and the order record of `ai_flee_ordered`; at the end of the tick
+/// its old order goes (a member's captain records first), then the order
+/// and the six (from the last).
+pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
+    let Some((who, target, order, kept, transient)) = state.table.flee_pending.take() else {
+        return;
+    };
+    if who != h {
+        return;
+    }
+    walk_made_at_order(state, h);
+    let tick = state.table.now;
+    let record = state.table.take(tick, "flee: order record");
+    let old = entries(state, h)
+        .map(|e| {
+            let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks).into_iter().rev().collect();
+            let cleanup = std::mem::take(&mut e.captain_cleanup);
+            let first = cleanup.first().copied();
+            let parts: Vec<u32> = cleanup.into_iter().skip(1).rev().collect();
+            e.captain_attack = false;
+            e.captain_point = false;
+            e.group_walk = false;
+            (first, tasks, parts)
+        })
+        .unwrap_or_default();
+    let (first, tasks, parts) = old;
+    for e in first.into_iter().chain([order]).chain(tasks).chain(parts) {
+        state.table.defer(e, "flee: old order");
+    }
+    for &e in transient.iter().rev() {
+        state.table.defer(e, "flee: order");
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = std::iter::once(target).chain(kept).chain([record]).collect();
     }
 }

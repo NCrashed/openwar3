@@ -9500,13 +9500,16 @@ fn builder_at_site(state: &mut State, plan: &mut super::AiBuild) -> bool {
     near
 }
 
+/// The removals past which the reach test of `ai_site` fails: more than 15.
+const SITE_REACH_LIMIT: u32 = 16;
+
 /// The site a computer player's `SetProduce` gives a building of
 /// `type_id` (SPEC-0026, "Buildings ordered by a computer player"): a
 /// breadth-first search over 101 x 101 points 32 apart round the midpoint
 /// of the town hall `hall` and its gold mine, the points classed by the
 /// ground and by the footprints and zones of the buildings there.
-/// PROVISIONAL: the builder's reachability test and the class of ground
-/// not connected to the centre are not made.
+/// PROVISIONAL: the class of ground not connected to the centre is not
+/// made.
 pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Option<[u32; 2]> {
     const N: i32 = 101;
     let h = state.unit(Some(hall))?;
@@ -9610,6 +9613,19 @@ pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Opt
     // The snap of a site to the building's grid.
     let o = if (16 * width) % 64 == 0 { 0.0 } else { 32.0 };
     let snap = |v: f32| v.signum() * ((v.abs() / 64.0).floor() * 64.0 + o);
+    // The reach test: a high-level path from the centre to the site, at
+    // most 15 removals (SPEC-0026, "The reach test"; c-SEA-4: the Night Elf
+    // Moon Well of 173.598038, all 331 queries of ours alike).
+    // PROVISIONAL: searched as a unit of size class 2; the class is not read.
+    let to_cells =
+        |x: f32, y: f32| [((x - min[0]) / 32.0).to_bits(), ((y - min[1]) / 32.0).to_bits()];
+    let centre = to_cells(cx, cy);
+    let reaches = |x: f32, y: f32| {
+        state.grid.as_ref().is_none_or(|g| {
+            crate::path::high_level_path_cost(g, centre, to_cells(x, y), 2, SITE_REACH_LIMIT)
+                .is_some()
+        })
+    };
     let mut queued = vec![false; (N * N) as usize];
     let mut done = vec![false; (N * N) as usize];
     let mut fallback: [Option<[u32; 2]>; 4] = [None; 4];
@@ -9627,12 +9643,15 @@ pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Opt
                 let site = [sx.to_bits(), sy.to_bits()];
                 let c = class[k];
                 if c == FREE {
-                    if place_allowed(state, owner, type_id, site) {
+                    if reaches(sx, sy) && place_allowed(state, owner, type_id, site) {
                         return Some(site);
                     }
                 } else if (3..7).contains(&c) {
                     let z = (c - 3) as usize;
-                    if fallback[z].is_none() && place_allowed(state, owner, type_id, site) {
+                    if fallback[z].is_none()
+                        && reaches(sx, sy)
+                        && place_allowed(state, owner, type_id, site)
+                    {
                         fallback[z] = Some(site);
                     }
                 }

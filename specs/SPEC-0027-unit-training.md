@@ -413,6 +413,61 @@ vectors
   the group order (for example 41519 to (7591.52, -9118.77) at
   157.790909). They do not follow the captain's agent.
 
+#### Heroes take items
+
+A captain is handed items as well as units by its range checks (an
+item lying within the check's range that was not found at its previous
+run). For each item handed, the captain may send one of its heroes to
+pick it up. Read in `c-SEA-4` at 178.000000 (vector
+`c-SEA-4.crypt-lord-item-178.0-178.07.tsv`), read in the running game.
+
+- Only if the player's AI has the option "heroes take items"
+  (`SetHeroesTakeItems(true)`).
+- While the captain has a target (its attack target, or the second
+  target it keeps), only items whose AI priority is 30 or more are
+  considered. The priority is most likely the item data's `prio`
+  field. In `c-SEA-4` the captain's target had died at 177.569778, so
+  the item of 178.0 was considered.
+- The captain goes through its own units in their list order and looks
+  for heroes (unit type code starting with an upper-case letter) that
+  are alive and have an inventory. Illusions are excluded (a unit
+  state, most likely).
+  - The first such hero whose inventory is not full is ordered at once.
+  - Otherwise, if the captain has no target, it orders the last hero
+    met whose inventory is full and whose lowest carried item priority
+    is below the item's (guess: to swap; not seen).
+- The order is 851971 (smart) on the item, without a point.
+- No test was seen for an item already targeted by another hero, nor
+  for powerups against permanent items.
+- With several items handed in one check, each is handled in the check's
+  order, so a later item gives the same hero a new order (not seen).
+
+The case at 178.000000: the item was the permanent item that creep 35748
+dropped at 177.569778 (vector `c-SEA-4.death-35748-177.57-records.tsv`), at (10847.2,
+6049.1), about 197 from the captain's agent. It was handed at the first
+whole second after it appeared. The Crypt Lord (the captain's only
+hero) stood at (10927.71, 5879.20), about 188 from it, with free slots.
+
+- At 178.000000 it took 16 records:
+  - the order target (made by the captain), the order (freed at the
+    end of the tick), and ten parts of the pick-up order;
+  - its walk: helper freed at once, then cluster and path;
+  - a captain record for the hero's order.
+  Its previous attack order ended at the end of the tick, with the
+  records of its acquisition of 40672.
+- 178.038803: it picks the item up from where it stands; the item's
+  ability record is taken, a defence bonus here. The pick-up order
+  ends:
+  - its parts, the order target and the captain record are freed at
+    the end of the tick;
+  - the walk's cluster and path are freed at the next cluster update
+    (178.068741).
+- In the same tick it gets an attack order (851983) to the point
+  (10984.75, 6016.25), troll 40672's place, with its walk. At its
+  acquisition check of 178.048782 it takes 40672 as its target. Which
+  step gives that attack order was not read (most likely the captain's
+  group attack).
+
 ### Cancelling
 
 The order 851976 (`cancel`; from the interface key Escape: replay

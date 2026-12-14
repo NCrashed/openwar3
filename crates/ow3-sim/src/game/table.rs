@@ -10938,6 +10938,9 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                     let old: Vec<u32> = tasks.into_iter().chain(cleanup.into_iter().skip(1)).collect();
                     e.current = None;
                     e.captain_cleanup = parts[..6].to_vec();
+                    // Its walks from here are its own (c-SEA-4: 42894's walk of
+                    // 177.849197 freed at 177.948990).
+                    e.group_walk = false;
                     (arrival, old)
                 })
                 .unwrap_or_default();

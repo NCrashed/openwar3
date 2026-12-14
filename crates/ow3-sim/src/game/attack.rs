@@ -2092,6 +2092,9 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
     chasing.sort_by(|a, b| f32::from_bits(a.1).total_cmp(&f32::from_bits(b.1)));
     for (h, end) in chasing {
         state.table_at(end);
+        // A new path: the wait of the old one goes (c-SEA-4: ghoul 42894,
+        // walking from its backswing's end at 177.849197).
+        state.paths.remove(&h);
         super::table::walk_made_at_order(state, h);
         entry_started(state, h, true);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {

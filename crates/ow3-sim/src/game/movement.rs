@@ -5140,7 +5140,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             // after their switches of 2007 and 2031).
                             // PROVISIONAL: what tells the two apart.
                             let fresh = u.cooldown_target != target
-                                && (m.renew_at.is_none() || m.renew_cooldown);
+                                && (m.renew_at.is_none() || m.renew_cooldown)
+                                // Not in its backswing (c-SEA-4: the Crypt Lord in reach
+                                // at 177.649612, its backswing to 177.948990).
+                                && real_of(u.backswing_end) <= real_of(state.move_clock);
                             !timed && (fresh || tick + point >= u.weapon_ready)
                         });
                         let expired = state.unit(Some(h)).is_some_and(|u| {
@@ -9870,10 +9873,34 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
             [u.x, u.y] = absolute(m.origin, min);
             u.rel = Some(m.origin);
         }
+        // A new path, without the wait of the old one (c-SEA-4: ghoul 42894
+        // walking at 177.849197).
+        state.paths.remove(&h);
+        // One out of reach keeps its attack waiting for its cooldown.
+        let kept = state
+            .unit(Some(h))
+            .and_then(|u| u.attack)
+            .filter(|_| !reaches(state, h, t));
         order(state, h, Order::Attack { target: t }, ORDER_ATTACK, point);
         set_attack_move(state, h, None);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.captain_attack = true;
+            // Its attack waiting for its cooldown goes on with the new target:
+            // at the cooldown's end it swings, or walks out of reach (c-SEA-4:
+            // 43329 at 177.968948, 42830 at 177.929031).
+            if let Some(mut a) = kept {
+                a.target = t;
+                // Past its backswing it waits for the cooldown's end.
+                if a.resume.is_none_or(|r| r <= state.ticks) {
+                    a.resume = None;
+                    a.renew_at = None;
+                    a.swing_q = u.cooldown_end;
+                }
+                u.attack = Some(a);
+            }
+        }
+        if kept.is_some() && !state.attacking.contains(&h) {
+            state.attacking.push(h);
         }
     }
 }

@@ -4200,6 +4200,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
         }
+        // A captain's hero that picked up an item in its step goes on at once.
+        if !state.picked_up.is_empty() {
+            super::widgets::captain_items_picked(state);
+        }
         if let Some(key) = walk {
             super::table::walk_visited(state, h, key);
             continue;
@@ -5905,6 +5909,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     }
     if let Some(p) = visited {
         attack_move_visited(state, p);
+    }
+    if !state.picked_up.is_empty() {
+        super::widgets::captain_items_picked(state);
     }
 
     state.marked.clear();

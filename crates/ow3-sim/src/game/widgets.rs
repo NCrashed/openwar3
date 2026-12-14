@@ -1437,6 +1437,35 @@ pub(super) fn items_dropped(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 }
 
 /// `EVENT_UNIT_PICKUP_ITEM`.
+/// A hero its captain sent for an item picks it up in its own step: the
+/// records of the pick-up and the captain's group attack after it come at
+/// once, before the walks visited later in the batch (SPEC-0027, "Heroes
+/// take items"; c-SEA-4: the Crypt Lord at 178.038803). Its pick-up event
+/// is left to `items_picked`.
+pub(super) fn captain_items_picked(s: &mut State) {
+    let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut s.picked_up)
+        .into_iter()
+        .partition(|&(h, _)| s.unit(Some(h)).is_some_and(|u| u.entries.captain_item.is_some()));
+    s.picked_up = later;
+    for (h, item) in now {
+        if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
+            i.carried_by = Some(h);
+        }
+        super::table::item_picked(s, h, item);
+        // The group attack again, to the place of the enemy it would take.
+        let point = super::movement::acquirable(s, h)
+            .and_then(|t| super::movement::position_of(s, t))
+            .or_else(|| s.unit(Some(h)).map(|u| [u.x, u.y]))
+            .unwrap_or_default();
+        super::table::captain_item_picked(s, h, point);
+        let at = add(s.update_time, super::movement::AFTER_DEATH);
+        if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
+            u.next_acquire = at;
+        }
+        s.picked_events.push(h);
+    }
+}
+
 const EVENT_UNIT_PICKUP_ITEM: i32 = 86;
 
 /// The heroes that picked up an item at their updates of this tick: the
@@ -1445,10 +1474,16 @@ const EVENT_UNIT_PICKUP_ITEM: i32 = 86;
 /// acquisition check comes 0.01 s later (c-SBQ-1: the claws at 3.119970,
 /// the check at 3.129970).
 pub(super) fn items_picked(vm: &mut Vm, state: &Rc<RefCell<State>>) {
+    // Those of `captain_items_picked` have their records already.
+    let done = std::mem::take(&mut state.borrow_mut().picked_events);
     let picked = std::mem::take(&mut state.borrow_mut().picked_up);
     let registrations = state.borrow().events.clone();
-    for (h, item) in picked {
-        {
+    let all = done
+        .into_iter()
+        .map(|h| (h, None))
+        .chain(picked.into_iter().map(|(h, item)| (h, Some(item))));
+    for (h, item) in all {
+        if let Some(item) = item {
             let mut s = state.borrow_mut();
             if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
                 i.carried_by = Some(h);
@@ -1474,18 +1509,11 @@ pub(super) fn items_picked(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             }
         }
         super::end_event(state);
-        let mut s = state.borrow_mut();
-        // One its captain sent is given the group attack again, to the
-        // place of the enemy it would take (SPEC-0027, "Heroes take items").
-        if s.unit(Some(h)).is_some_and(|u| u.entries.captain_item.is_some()) {
-            let point = super::movement::acquirable(&s, h)
-                .and_then(|t| super::movement::position_of(&s, t))
-                .or_else(|| s.unit(Some(h)).map(|u| [u.x, u.y]))
-                .unwrap_or_default();
-            super::table::captain_item_picked(&mut s, h, point);
-        } else {
-            super::table::item_picked_end(&mut s, h);
+        if item.is_none() {
+            continue;
         }
+        let mut s = state.borrow_mut();
+        super::table::item_picked_end(&mut s, h);
         let at = add(s.update_time, super::movement::AFTER_DEATH);
         if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
             u.next_acquire = at;

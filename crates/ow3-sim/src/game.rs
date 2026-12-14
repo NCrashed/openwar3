@@ -1222,6 +1222,9 @@ pub struct State {
     /// Heroes that picked up an item at their updates of this tick: (hero,
     /// item), for `widgets::items_picked`.
     picked_up: Vec<(u32, u32)>,
+    /// The heroes whose pick-up records came at their visits, for their
+    /// pick-up events (`widgets::captain_items_picked`).
+    picked_events: Vec<u32>,
     /// Heroes that dropped an item at their updates of this tick: (hero,
     /// item, point), for `widgets::items_dropped`.
     dropped: Vec<(u32, u32, [u32; 2])>,
@@ -1706,6 +1709,7 @@ impl State {
             mirrors: Vec::new(),
             call_acquired: Vec::new(),
             picked_up: Vec::new(),
+            picked_events: Vec::new(),
             dropped: Vec::new(),
             reviving: BTreeMap::new(),
             creep_casts: Vec::new(),

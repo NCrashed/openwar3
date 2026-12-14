@@ -439,7 +439,7 @@ pub(super) fn starting_computer_harvest(state: &State, h: u32) -> bool {
 /// cell. Free cells are passable and not covered by the cells of the
 /// units that count (`push`: a unit pushed aside by a worker that starts
 /// to wait), at their last commits.
-fn exit_place(state: &State, h: u32, push: bool) -> Option<[u32; 2]> {
+pub(super) fn exit_place(state: &State, h: u32, push: bool) -> Option<[u32; 2]> {
     let grid = state.grid.as_ref()?;
     let u = state.unit(Some(h))?;
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -471,7 +471,15 @@ fn exit_place(state: &State, h: u32, push: bool) -> Option<[u32; 2]> {
             .mines
             .values()
             .any(|m| m.waiting.contains(&o) && !m.starting.iter().any(|&(s, _)| s == o));
-        let cycling = w.harvest.is_some_and(|g| g.cycling) && !waits;
+        // Off its work on another order it counts as anyone (c-SEA-4: ghouls
+        // 33702 and 42830 round ghoul 43329 at 178.023834).
+        let off_work = w.movement.is_some_and(|m| {
+            matches!(
+                m.order,
+                super::movement::Order::Point | super::movement::Order::Attack { .. }
+            )
+        });
+        let cycling = w.harvest.is_some_and(|g| g.cycling) && !waits && !off_work;
         let left_out = if push { moving } else { cycling };
         let hidden_now = state.chain_push && state.going_in == Some(o);
         if o == h || !w.alive || left_out || w.hidden || hidden_now {
@@ -1777,6 +1785,9 @@ pub(super) fn mines_left_before(vm: &mut Vm, state: &Rc<RefCell<State>>, before:
         // wander at queue 173.187119 before peasant 10566's exit at
         // 173.188126).
         super::widgets::critters_before(&mut state.borrow_mut(), Some(left_at));
+        // So do the hits (c-SEA-4: troll 40672's missile at queue 176.243530
+        // before peasant 41486 out at 176.244217).
+        super::attack::hits_ahead_of(vm, state, left_at);
         let waited = state.borrow().mines.get(&mine).is_some_and(|m| {
             m.waiting
                 .iter()

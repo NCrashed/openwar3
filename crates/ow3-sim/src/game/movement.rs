@@ -6454,11 +6454,16 @@ pub(super) fn chase(
                 super::table::walk_dropped(state, h);
             }
         } else {
-            // A goal taken at the backswing's end has its walk already.
+            // A goal taken at the backswing's end has its walk already; its
+            // searches run at that walk's first update (SPEC-0019, "After the
+            // swing"; c-SEA-4: ghoul 33702, backswing end 178.008865, both
+            // searches at 178.038803).
             if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
                 && std::mem::take(&mut u.entries.early_goal)
             {
                 u.entries.walk_ready = true;
+                state.paths.remove(&h);
+                return;
             }
             follow::search(state, &walker, tick);
         }
@@ -10036,6 +10041,21 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     }
     let point = [(ux + dx / len * d).to_bits(), (uy + dy / len * d).to_bits()];
     super::table::ai_flee_ordered(state, h);
+    // Its footprint taken by another unit, its agent goes to the first free
+    // cell of the rings round its own before the walk (SPEC-0021, "A unit
+    // whose cells are taken is moved at the start of its walk"; c-SEA-4:
+    // ghoul 43329 to (10736, 6032) at 178.023834).
+    // PROVISIONAL: tested at this order only; its old cells' entries are
+    // left out.
+    if let Some(at) = super::harvest::exit_place(state, h, false) {
+        let min = [state.world_bounds[0], state.world_bounds[1]];
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            [u.x, u.y] = at;
+            if let Some(m) = u.movement.as_mut() {
+                m.origin = relative(at, min);
+            }
+        }
+    }
     if order(state, h, Order::Point, ORDER_MOVE, point) {
         set_attack_move(state, h, None);
         super::table::ai_flee_walk(state, h);

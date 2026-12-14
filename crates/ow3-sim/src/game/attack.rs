@@ -2062,6 +2062,11 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         if in_reach && let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.quiet_walk = true;
         }
+        // Out of reach the new walk searches at its first update (c-SEA-4:
+        // ghoul 33702, backswing end 178.008865, its new path at 178.038803).
+        if !in_reach {
+            state.paths.remove(&h);
+        }
     }
     // A unit that took a new target in its backswing (by a check or a
     // call) takes its goal at the backswing's end (c-SAK-1: footmen 2 and

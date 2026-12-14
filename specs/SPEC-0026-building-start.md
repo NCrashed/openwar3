@@ -504,6 +504,18 @@ first-in first-out queue; a point is queued at most once. When a point
    `(i, j-1)`, `(i, j+1)` (only those inside the square and not queued
    before). Then the site's point is marked done.
 
+**The reach test.** "The builder can reach the site" is a high-level
+path query from the square's centre point (the hall-mine midpoint) to
+the site, with the high-level search of SPEC-0020. A site for which the
+query finds no distance is rejected. Read in `c-SEA-4` at 173.598038
+(Night Elf Moon Well, centre (8800, -5984), 5440 points taken out of
+the queue): 763 queries, 715 with no result. All free sites before the
+answer were rejected this way, (9568, -6368) among them. The answer
+(8864, -7200) got distance 38, and the passing zone sites 4 .. 28 (vector
+`c-SEA-4.emow-site-173.598-queries.tsv`). Why a query finds nothing
+was not read: failures are not only the far sites (for example
+(8544, -5728) failed and (8544, -5600) passed).
+
 When the queue is empty and no free site was found, the answer is
 fallback 3, else 2, then 1, then 0. If there is none, the call finds no
 site.

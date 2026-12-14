@@ -296,6 +296,9 @@ pub struct ObjectTable {
     pub attack_members: std::collections::BTreeMap<i32, Vec<u32>>,
     /// The enemy of an attack captain's last small range re-order.
     pub attack_targets: std::collections::BTreeMap<i32, u32>,
+    /// The second enemy a small range check of an attack captain handed it,
+    /// kept as its next target (SPEC-0027, "The next target").
+    pub attack_next: std::collections::BTreeMap<i32, u32>,
     /// A move away being ordered: unit, order target, order, kept and
     /// transient records (`flee_ordered`).
     pub flee_pending: Option<(u32, u32, u32, Vec<u32>, Vec<u32>)>,
@@ -463,6 +466,7 @@ impl ObjectTable {
             attack_pairs: Default::default(),
             attack_members: Default::default(),
             attack_targets: Default::default(),
+            attack_next: Default::default(),
             flee_pending: None,
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
@@ -10563,14 +10567,25 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
         for item in items.difference(&old_items).copied().collect::<Vec<_>>() {
             captain_item_handed(state, key, item);
         }
-        let fresh_enemy = found.iter().copied().find(|&h| {
-            !seen.as_ref().is_some_and(|s| s.contains(&h))
-                && state
-                    .unit(Some(h))
-                    .is_some_and(|u| super::movement::enemies(state, player, u.owner))
-        });
-        if let Some(enemy) = fresh_enemy {
+        let fresh: Vec<u32> = found
+            .iter()
+            .copied()
+            .filter(|&h| {
+                !seen.as_ref().is_some_and(|s| s.contains(&h))
+                    && state
+                        .unit(Some(h))
+                        .is_some_and(|u| super::movement::enemies(state, player, u.owner))
+            })
+            .collect();
+        if let Some(&enemy) = fresh.first() {
             attack_move_reorder(state, key, enemy, second);
+        }
+        // The second one handed is kept as its next target, when none is
+        // kept yet (SPEC-0027, "The next target"; c-SEA-4: 40672 at 170.0).
+        if let Some(&next) = fresh.get(1)
+            && !state.table.attack_next.contains_key(&key)
+        {
+            state.table.attack_next.insert(key, next);
         }
     }
 }
@@ -11093,11 +11108,40 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 end_frees.push(arrival);
             }
         }
-        // Each takes its new target at its first check, in this tick.
+        // The captain's kept next target becomes its target and each member's
+        // (SPEC-0027, "The next target"; c-SEA-4: 40672 at 35748's death);
+        // without one, each takes its new target at its first check.
+        let next = state
+            .table
+            .attack_next
+            .remove(&key)
+            .filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        if let Some(t) = next {
+            state.table.attack_targets.insert(key, t);
+            // Its own agent walks to the new target's place, searching at its
+            // next update (c-SEA-4: the Undead agent to 40672 at (10984.75,
+            // 6016.25), searching at 177.589737).
+            if let Some(point) = super::movement::position_of(state, t) {
+                state.ai_attack_points.insert(key, point);
+                let speed = super::attack_agent_speed(state, key, point);
+                super::follow::agent_order(state, key, key - ATTACK_CAPTAIN, point, point, speed);
+            }
+        }
         let mut acquired = Vec::new();
         for &h in &hit {
-            let target = super::movement::acquirable(state, h);
+            let target = next.or_else(|| super::movement::acquirable(state, h));
             super::movement::captain_target_retaken(state, h, at, target);
+            // Given it by the captain, its checks start again 0.01 s on
+            // (c-SEA-4: 42830's at 177.579758, then 1.0 s on).
+            if next.is_some()
+                && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
+                && u.acquire_phase != super::NO_PHASE
+            {
+                u.next_acquire = ow3_math::add(
+                    ow3_math::add(state.move_clock, crate::timers::TICK),
+                    super::movement::AFTER_DEATH,
+                );
+            }
             let parts = state.table.take_n(tick, 4, "captain: acquisition");
             // Its walk, given up as walks are (c-SEA-4: 42894's 79323, 79322 at
             // 177.859177, after its walk of 177.849197).

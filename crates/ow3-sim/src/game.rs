@@ -2843,9 +2843,12 @@ impl<'a> Game<'a> {
             }
             table::recycled_guards_prepare(state);
             table::ai_captain_reorders(state, next);
-            // At each whole second (SPEC-0027, the range checks).
-            if f32::from_bits(next).floor() > f32::from_bits(now) {
-                table::captain_small_checks(state, f32::from_bits(next).floor().to_bits());
+            // At each whole and half second, the small range checks
+            // (SPEC-0027, "Timers"; c-SEA-4: the Human attack captain at
+            // 180.500000).
+            let half = (f32::from_bits(next) * 2.0).floor();
+            if half > f32::from_bits(now) * 2.0 {
+                table::captain_small_checks(state, (half * 0.5).to_bits());
             }
             // At each half second the creeps' Ensnare range events (SPEC-0050).
             if (f32::from_bits(next) * 2.0).floor() > f32::from_bits(now) * 2.0 {

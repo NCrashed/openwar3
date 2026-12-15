@@ -5733,6 +5733,17 @@ pub(super) fn newest_visited_walk(state: &super::State) -> Option<u32> {
             newest = newest.max(Some(c));
         }
     }
+    // So do the captains' walks the members' updates free
+    // (`captain_walk_freed`; c-SEA-4: 80234 .. 80226 at 180.528625).
+    for &h in &state.units {
+        if let Some(u) = state.unit(Some(h))
+            && u.entries.captain_walk_gone
+        {
+            for &e in &u.entries.captain_walk {
+                newest = newest.max(Some(state.table.creation_of(e)));
+            }
+        }
+    }
     newest
 }
 
@@ -10557,10 +10568,16 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
 /// 40672 new in range).
 /// PROVISIONAL: read for one captain out with its group.
 pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
-    const SMALL: f32 = 487.5;
     let keys: Vec<i32> = state.ai_attack_points.keys().copied().collect();
     let min = [state.world_bounds[0], state.world_bounds[1]];
     for key in keys {
+        // Half the inner check's range of 800 + 25 per member (SPEC-0027,
+        // "Timers"; c-SEA-4: the Undead attack captain's 487.5 with 7, the
+        // Human one's 450 with 4).
+        // PROVISIONAL: what sets the small range is not read; 487.5 without
+        // members.
+        let n = state.table.captain_members.get(&key).map_or(0, |m| m.len());
+        let small = if n == 0 { 487.5 } else { (800.0 + 25.0 * n as f32) * 0.5 };
         let Some(agent) = state.captain_agents.get(&key) else {
             continue;
         };
@@ -10576,7 +10593,16 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
                         f32::from_bits(u.x) - f32::from_bits(centre[0]),
                         f32::from_bits(u.y) - f32::from_bits(centre[1]),
                     );
-                    u.alive && !u.hidden && dx * dx + dy * dy <= SMALL * SMALL
+                    // Its size counts (c-SEA-4: 40672 at 501 from the Undead
+                    // centre in a check of 487.5, 36788 at 458 in one of 450).
+                    // PROVISIONAL: the test is not read.
+                    let size = state
+                        .data
+                        .units
+                        .get(&u.type_id)
+                        .map_or(0.0, |t| f32::from_bits(t.collision));
+                    let reach = small + size;
+                    u.alive && !u.hidden && dx * dx + dy * dy <= reach * reach
                 })
             })
             .collect();
@@ -10591,7 +10617,7 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
                         f32::from_bits(i.x) - f32::from_bits(centre[0]),
                         f32::from_bits(i.y) - f32::from_bits(centre[1]),
                     );
-                    (dx * dx + dy * dy <= SMALL * SMALL).then_some(o)
+                    (dx * dx + dy * dy <= small * small).then_some(o)
                 }
                 _ => None,
             })
@@ -10610,6 +10636,15 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
                         .is_some_and(|u| super::movement::enemies(state, player, u.owner))
             })
             .collect();
+        // The new ones are handed from the last of the check's list back,
+        // the list mostly running south to north (A-sea4hand180: 36818
+        // before 36788 at 180.5, 35748 before 40672 at 170.0).
+        // PROVISIONAL: the list's order is not read; north first here.
+        let mut fresh = fresh;
+        fresh.sort_by(|&a, &b| {
+            let y = |h: u32| state.unit(Some(h)).map_or(0.0, |u| f32::from_bits(u.y));
+            y(b).total_cmp(&y(a))
+        });
         if let Some(&enemy) = fresh.first() {
             attack_move_reorder(state, key, enemy, second);
         }
@@ -10717,17 +10752,24 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     for e in frees.into_iter().chain(transients) {
         state.table.defer(e, "AI captain: attack-move order");
     }
-    // The last first (c-SEA-4: 77326, 77325, 75883, 75882, 75782, 75781 at
-    // 170.000519).
-    let next = state.ticks + 1;
+    // At the next update, the last first (c-SEA-4: 77326, 77325, 75883,
+    // 75882, 75782, 75781 at 170.000519; 80205, 80204, 74350 .. 74290 at
+    // 180.528625 after the re-order of 180.500000).
+    // At their clusters' updates, after the newer walks visited there
+    // (c-SEA-4: after the members' start walks 80234 .. 80226 at 180.528625).
+    let next = super::movement::next_update_tick(state);
     for e in late.into_iter().rev() {
         state.table.late_frees.push((next, e));
+        state.table.cluster_walks.push(e);
     }
-    // Its cluster group goes 0.03 s later, before the one of its order
-    // before (c-SEA-4: 77226, then 75783 of 163.0, at 170.030457).
-    state.table.late_frees.push((state.ticks + 6, group));
+    // Its cluster group goes a cycle after the last member's move request
+    // ends there, before the one of its order before (SPEC-0027, "When the
+    // cluster group is freed"; c-SEA-4: 77226, then 75783 of 163.0, at
+    // 170.030457; 80147, 74292 at 180.558563).
+    let group_at = next + 6;
+    state.table.late_frees.push((group_at, group));
     if let Some((_, old)) = state.table.captain_group_late.remove(&key) {
-        state.table.late_frees.push((state.ticks + 6, old));
+        state.table.late_frees.push((group_at, old));
     }
     // Each member walks alone, with a cluster of one, its own order the
     // newest of the walks made so far: the last member searches first
@@ -10957,6 +10999,9 @@ pub(super) fn captain_walk_freed(state: &mut super::State, h: u32) {
             std::mem::take(&mut e.captain_walk)
         })
         .unwrap_or_default();
+    if let Some(c) = walk.iter().map(|&e| state.table.creation_of(e)).min() {
+        cluster_walks_flushed(state, Some(c));
+    }
     for e in walk {
         state.table.free(tick, e, "AI captain: attack walk");
     }

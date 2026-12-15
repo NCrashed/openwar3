@@ -115,6 +115,19 @@ pub(super) fn coming_update_time(state: &State) -> Option<u32> {
     (real_of(next) <= real_of(end)).then_some(next)
 }
 
+/// The tick of the next update cycle after this tick: the first whose
+/// queue interval holds the next `U` (SPEC-0018).
+pub(super) fn next_update_tick(state: &State) -> u64 {
+    let next = add(state.update_time, UPDATE_STEP);
+    let mut tick = state.ticks + 1;
+    let mut end = add(add(add(state.move_clock, crate::timers::TICK), crate::timers::TICK), crate::timers::TICK);
+    while real_of(next) > real_of(end) && tick < state.ticks + 12 {
+        tick += 1;
+        end = add(end, crate::timers::TICK);
+    }
+    tick
+}
+
 /// The first update after `tick`: updates come before the script's timers
 /// in a tick, so an order given at an update tick waits for the next.
 pub(super) fn next_update_after(tick: u64) -> u64 {
@@ -7503,8 +7516,9 @@ fn prefers_by(
 }
 
 /// The parts of the rating of SPEC-0048 that our games use, in its
-/// order, as flags that are `true` where the candidate ranks lower.
-type Key = [bool; 18];
+/// order, each larger where the candidate ranks lower (a flag 0 or 1, the
+/// level part 15 less the level).
+type Key = [u8; 19];
 
 /// The rating of enemy `other` by unit `h` (SPEC-0048) with `current` its
 /// target, and the squared distance between their centres; `threat`
@@ -7589,7 +7603,15 @@ fn rating(
     let can_attack = !o.attack_removed && od.is_some_and(|d| d.weapon.is_some());
     let life = real_of(o.life.value());
     let rank = threat(state, h, other);
-    let key = [
+    // Part 23: the level of a neutral candidate, for a creep's rating
+    // (c-SEA-4: footman 42667 taking nmrr 36788, level 2, over nmrl
+    // 36818, level 1, at 180.513657).
+    let level = if creep && o.owner >= 12 {
+        15 - od.map_or(0, |d| d.level).clamp(0, 15) as u8
+    } else {
+        0
+    };
+    let flags = [
         !near_hero,                                          // 2
         creep && o.owner >= 12,                              // 3
         attacks_enemy,                                       // 5
@@ -7598,6 +7620,7 @@ fn rating(
         creep && !hits_rater,                                // 15
         big && !(in_range && !near_hero),                    // 16
         big && life >= 100.0,                                // 21
+        false,                                               // 23
         big && life >= 200.0,                                // 25
         big && life >= 300.0,                                // 26
         od.is_some_and(|d| d.armor_type == Some(FORTIFIED)), // 29
@@ -7609,6 +7632,8 @@ fn rating(
         rank != 0,                                           // 36
         rank > 1,                                            // 37
     ];
+    let mut key: Key = flags.map(u8::from);
+    key[8] = level;
     // Ties go to the nearer by the path agents too (c-SBJ-1: ogre 4 took
     // the fleeing Death Knight at 12.918833, 260.3 from it by his agent).
     let tie = ax * ax + ay * ay;
@@ -9366,13 +9391,32 @@ pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: u
     };
     order(state, h, Order::Attack { target }, ORDER_ATTACK, point);
     set_attack_move(state, h, None);
+    let tick = state.ticks;
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        // An attack under way goes on with the captain's target: its checks
+        // hold that one (c-SEA-4: footmen 43219 and 41519, fighting the camp
+        // of murloc 36818, keeping it at 180.513657).
+        let cooldown_end = u.cooldown_end;
+        if let Some(a) = u.attack.as_mut()
+            && a.target != target
+        {
+            a.target = target;
+            if a.resume.is_none_or(|r| r <= tick) {
+                a.resume = None;
+                a.renew_at = None;
+                a.swing_q = cooldown_end;
+            }
+        }
         u.shown_order = Some((ORDER_ATTACK, state.ticks));
         u.entries.captain_attack = true;
         // Its target checks start again 0.01 s on (SPEC-0027; c-SEA-4: all
         // seven Undead members at 170.010498, then every 1.0 s).
         if u.acquire_phase != super::NO_PHASE {
             u.next_acquire = add(add(state.move_clock, crate::timers::TICK), AFTER_DEATH);
+            // Started in group order, they check in that order (c-SEA-4: the
+            // Human members at 180.513657, 42667 before the Blood Mage).
+            state.acquire_starts += 1;
+            u.acquire_seq = state.acquire_starts;
         }
     }
     ordered_before_update(state, h);

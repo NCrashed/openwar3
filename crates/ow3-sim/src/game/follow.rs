@@ -2243,8 +2243,13 @@ const AGENT_REACH: f32 = 6.25 * 6.25;
 
 /// The turn of a captain's agent per update.
 const AGENT_TURN: f32 = 0.4;
-/// The turn below which a walking agent keeps its speed.
-const AGENT_WINDOW: f32 = 0.25;
+/// The turn below which a walking agent keeps its speed: above 0.2107 and
+/// at most 0.2290 (c-SEA-4: the Undead agent at 162.531052 kept it, at its
+/// corner of 179.361053 stopped).
+/// PROVISIONAL: the game applies its propWin of 0.1 at each new leg
+/// (A-sea4agent170: 0.1195 at 170.210083 stood); ours keeps the window, its
+/// paths not being the game's at every corner.
+const AGENT_WINDOW: f32 = 0.22;
 /// The turn below which a standing agent moves at once (its propWin,
 /// SPEC-0018).
 const AGENT_PROP_WINDOW: f32 = 0.1;
@@ -2345,6 +2350,57 @@ pub(super) fn agent_stand(state: &mut State, key: i32, owner: i32, at: [u32; 2])
             since: clock,
             ..CaptainAgent::default()
         });
+}
+
+/// The captains' agents whose reach test passes at this update: within
+/// 6.25 cells of their last W at their place at the update's start, and
+/// facing it within 0.2 (SPEC-0027, "Arrival near the target"; c-SEA-4:
+/// the Undead agent at 170.928589, 6.16 cells, and at 179.480804, 6.07
+/// cells and turned to it). The arrival event comes in that update, at the
+/// agent's place in the cluster pass: the key and the creation number of
+/// the agent's walk.
+pub(super) fn agent_arrivals_due(state: &mut State) -> Vec<(i32, u32)> {
+    let clock = state.move_clock;
+    let mut due = Vec::new();
+    let keys: Vec<i32> = state.captain_agents.keys().copied().collect();
+    for key in keys {
+        let creation = state
+            .table
+            .agent_walks
+            .get(&key)
+            .and_then(|w| w.first())
+            .map_or(u32::MAX, |&e| state.table.creation_of(e));
+        let Some(agent) = state.captain_agents.get_mut(&key) else {
+            continue;
+        };
+        if agent.goal.is_none() || agent.done || agent.arrived || agent.wait > 0 {
+            continue;
+        }
+        let Some(&w) = agent.walk.get(agent.w) else {
+            continue;
+        };
+        if agent.w + 1 < agent.walk.len() {
+            continue;
+        }
+        // PROVISIONAL: its place of its last update; ours walks an update
+        // ahead of the game's from a corner of 170.210083 (A-sea4agent170).
+        let _ = clock;
+        let place = agent.origin;
+        let at = to_cells(place);
+        let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
+        if real(add(mul(dx, dx), mul(dy, dy))) > AGENT_REACH {
+            continue;
+        }
+        let w_world = to_world(w);
+        let dir = super::movement::angle(sub(w_world[0], place[0]), sub(w_world[1], place[1]));
+        let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
+        if d.abs() > 0.2 {
+            continue;
+        }
+        agent.arrived = true;
+        due.push((key, creation));
+    }
+    due
 }
 
 /// The captains' agents' updates, after the units' in an update tick
@@ -2474,15 +2530,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             );
             let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
             agent.velocity = [0, 0];
-            // Within its reach of the last W, its target, an arrival event
-            // follows in the tick after its next update, its place being an
-            // update ahead (SPEC-0027, "Arrival near the target"; c-SEA-4: the
-            // Undead agent 6.16 cells from creep 35748 at 170.923599, the event
-            // at 170.928589).
-            if agent.w + 1 >= agent.walk.len() && !agent.arrived {
-                agent.arrived = true;
-                state.agent_arrivals.push((state.ticks + 6, key));
-            }
+            // Its arrival event came before this step (`agent_arrivals_due`).
             if d.abs() <= 0.2 {
                 agent.advance = true;
                 agent.ready = true;
@@ -2562,7 +2610,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     // A turn of more than a little stops it for an update (c-SEA-4: 0.27 at
     // 159.202972 stopping; 0.088 at 158.090286 and the Undead agent's 0.2107
     // at 162.531052 not).
-    // PROVISIONAL: the limit, taken as 0.25, is not read.
+    // PROVISIONAL: the limit (`AGENT_WINDOW`) is bounded by these cases, not read.
     let small = d.abs() <= AGENT_WINDOW;
     // From standing it moves in this update when its aim lies within 0.1
     // of its heading at the update's start, else it stands and turns (the
@@ -2580,8 +2628,10 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     // Its look-ahead: a moving unit in its way makes it wait (SPEC-0021;
     // c-SEA-4: the Blood Mage at 159.352661, a wait of 4). A standing one
     // looks ahead also when it does not walk yet (c-SEA-4: the Undead agent
-    // at 177.739426, turned to its goal, waiting again).
-    if walk || !was_moving {
+    // at 177.739426, turned to its goal, waiting again). So does one
+    // that turns at a corner (c-SEA-4: the Undead agent blocked at
+    // 178.971863 by ghoul 42830).
+    {
         let others = others(state, agent.handle);
         let ahead = to_cells(aim);
         // The first unit met decides: one moving makes it wait, one standing

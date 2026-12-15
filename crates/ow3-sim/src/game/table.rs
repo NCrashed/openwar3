@@ -1032,6 +1032,9 @@ pub struct UnitEntries {
     /// the next tick and one more at the next update (`ai_captain_reorders`,
     /// `ai_wood_without_target`).
     pub captain_cleanup: Vec<u32>,
+    /// Its captain record went with a pick-up order: the next one the
+    /// captain gives is added, not swapped (`captain_agent_arrived`).
+    pub captain_no_record: bool,
     pub captain_walk: Vec<u32>,
     /// Its member gave up that walk: it goes at its next update
     /// (`captain_walk_given_up`).
@@ -5638,6 +5641,18 @@ pub(super) fn walk_visits(state: &super::State) -> Vec<(u64, u32)> {
         visits.extend(keys.into_iter().map(|key| (key, h)));
     }
     visits
+}
+
+/// The creation number of unit `h`'s given-up walk of movement `key` that
+/// its visit frees (`walk_visited`), the newest of them.
+pub(super) fn visited_walk_creation(state: &super::State, h: u32, key: u64) -> Option<u32> {
+    let u = state.unit(Some(h))?;
+    u.entries
+        .stale
+        .iter()
+        .filter(|&&(_, e)| state.table.walk_key.get(&e).copied().unwrap_or(0) == key)
+        .map(|&(_, e)| state.table.creation_of(e))
+        .max()
 }
 
 /// The visit of unit `h`'s given-up walk of the movement `key`
@@ -10721,8 +10736,16 @@ pub(super) fn captain_agent_arrivals(state: &mut super::State) {
         return;
     }
     state.agent_arrivals.retain(|&(t, _)| t > now);
-    let tick = state.table.now;
     for key in due {
+        captain_agent_arrived(state, key);
+    }
+}
+
+/// The arrival event of captain `key`'s agent near its target
+/// (`captain_agent_arrivals`; `follow::agent_arrivals_due`).
+pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
+    let tick = state.table.now;
+    {
         let members = state
             .table
             .attack_members
@@ -10730,21 +10753,105 @@ pub(super) fn captain_agent_arrivals(state: &mut super::State) {
             .cloned()
             .unwrap_or_default();
         let group = state.table.take(tick, "AI captain: arrival group");
+        // A member on a move away is given the group's attack again in full
+        // (SPEC-0027, "The captain's agent arrives: the group order again";
+        // c-SEA-4: ghoul 43329 at 179.480804): the helper of its move
+        // request first, freed at once.
+        let away: Vec<u32> = members
+            .iter()
+            .copied()
+            .filter(|&h| {
+                state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .is_some_and(|m| m.order_id() == super::movement::ORDER_MOVE)
+            })
+            .collect();
+        // (Freed after that member's walk is taken.)
+        let mut helper =
+            (!away.is_empty()).then(|| state.table.take(tick, "captain: move request helper"));
         // Each member's new record replaces the one of its order, freed
         // after the event (c-SEA-4: 77241 .. 77327 at 170.928680).
         let mut old = Vec::new();
         for &h in &members {
+            if away.contains(&h) {
+                let target = state.table.take(tick, "captain: order target");
+                let order = state.table.take(tick, "captain: attack order");
+                let kept = state.table.take_n(tick, 5, "captain: attack order parts");
+                let transient = state.table.take_n(tick, 6, "captain: attack order parts");
+                let walk = state.table.take_n(tick, 2, "captain: move request walk");
+                if let Some(e) = helper.take() {
+                    state.table.free(tick, e, "captain: move request helper");
+                }
+                let record = state.table.take(tick, "AI captain: arrival member order");
+                // Its move away goes at the end of the tick: its record, the
+                // new order, its parts from the last, then the new transients.
+                let flee = entries(state, h)
+                    .map(|e| std::mem::take(&mut e.order))
+                    .unwrap_or_default();
+                if let Some((&last, rest)) = flee.split_last() {
+                    old.push(last);
+                    old.push(order);
+                    old.extend(rest.iter().rev());
+                } else {
+                    old.push(order);
+                }
+                old.extend(transient.iter().rev());
+                for &e in walk.iter().rev() {
+                    state.table.late_frees.push((state.ticks + 6, e));
+                }
+                // Its walk away goes after it (c-SEA-4: 79538, 79537 at
+                // 179.510742).
+                let away_walk = entries(state, h)
+                    .map(|e| std::mem::take(&mut e.walk))
+                    .unwrap_or_default();
+                for &e in &away_walk {
+                    state.table.late_frees.push((state.ticks + 6, e));
+                }
+                if let Some(e) = entries(state, h) {
+                    e.captain_cleanup = std::iter::once(record).chain([target]).chain(kept).collect();
+                }
+                continue;
+            }
             let e = state.table.take(tick, "AI captain: arrival member order");
+            // One whose record went with its pick-up keeps what it has
+            // (c-SEA-4: the Crypt Lord's 79542 at 179.480804).
+            if let Some(entries) = entries(state, h)
+                && std::mem::take(&mut entries.captain_no_record)
+            {
+                entries.captain_cleanup.insert(0, e);
+                continue;
+            }
             if let Some(entries) = entries(state, h)
                 && let Some(first) = entries.captain_cleanup.first_mut()
             {
                 old.push(std::mem::replace(first, e));
             }
         }
+        // Then each such member takes the captain's target at once.
+        let target = state.table.attack_targets.get(&key).copied();
+        let at = target
+            .and_then(|t| super::movement::position_of(state, t))
+            .unwrap_or_default();
+        for &h in &away {
+            super::movement::captain_target_retaken(state, h, at, target);
+            let parts = state.table.take_n(tick, 4, "captain: acquisition");
+            walk_made_at_order(state, h);
+            if let Some(e) = entries(state, h) {
+                e.captain_tasks = parts[..3].to_vec();
+            }
+            old.push(parts[3]);
+        }
         let helper = state.table.take(tick, "walk: search helper");
         let walk = state.table.take_n(tick, 2, "walk: cluster and path");
         state.table.free(tick, helper, "walk: search helper");
-        state.table.agent_walks.insert(key, walk);
+        // Its walk before goes at its next update (c-SEA-4: 79294, 79293 at
+        // 179.510742).
+        if let Some(before) = state.table.agent_walks.insert(key, walk) {
+            for &e in before.iter().rev() {
+                state.table.late_frees.push((state.ticks + 6, e));
+            }
+        }
         for e in old {
             state.table.defer(e, "AI captain: order");
         }
@@ -11280,6 +11387,7 @@ pub(super) fn captain_item_picked(state: &mut super::State, h: u32, point: [u32;
     }
     if let Some(e) = entries(state, h) {
         e.captain_cleanup = std::iter::once(order_target).chain(kept).collect();
+        e.captain_no_record = true;
     }
 }
 

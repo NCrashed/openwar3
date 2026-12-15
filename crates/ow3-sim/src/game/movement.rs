@@ -4200,9 +4200,35 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     let mut given_up: Vec<u32> = Vec::new();
     // An attack-move that arrived ends at the end of its visit.
     let mut visited: Option<u32> = None;
+    // The captains' agents that arrive in this update: their events come
+    // in the cluster pass after the newer walks' (SPEC-0027, "Arrival near
+    // the target"; c-SEA-4: the Undead agent at 179.480804 after the Crypt
+    // Lord's walk 79803, 79802 of 179.435898).
+    // PROVISIONAL: placed among the given-up walks' visits only.
+    let mut arrivals = if state.update_now {
+        follow::agent_arrivals_due(state)
+    } else {
+        Vec::new()
+    };
     for (walk, h) in visits {
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
+        }
+        // Before the units' own steps too (c-SEA-4: the Undead agent at
+        // 170.928589 before peasant 43619's order of that update).
+        if !arrivals.is_empty() {
+            let older = match walk {
+                Some(key) => super::table::visited_walk_creation(state, h, key),
+                None => Some(0),
+            };
+            if let Some(c) = older {
+                let (now, later): (Vec<_>, Vec<_>) =
+                    arrivals.into_iter().partition(|&(_, agent)| agent > c);
+                arrivals = later;
+                for (k, _) in now {
+                    super::table::captain_agent_arrived(state, k);
+                }
+            }
         }
         // A captain's hero that picked up an item in its step goes on at once.
         if !state.picked_up.is_empty() {
@@ -5918,6 +5944,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         super::widgets::captain_items_picked(state);
     }
     super::table::cluster_walks_flushed(state, None);
+    for (k, _) in arrivals {
+        super::table::captain_agent_arrived(state, k);
+    }
 
     state.marked.clear();
     refresh_call_cells(state);

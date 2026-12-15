@@ -241,6 +241,9 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
             {
                 if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
                     u.attack = None;
+                    // The cooldown's own handler does not walk again
+                    // (c-SEA-4: ghoul 42894 at 180.922806, one walk).
+                    u.entries.cooldown_chased = u.cooldown_end;
                 }
                 super::movement::chase(s, h, a.target, a.order_id, None, false);
                 super::movement::no_renewal(s, h);
@@ -262,6 +265,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
             {
                 if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
                     u.attack = None;
+                    u.entries.cooldown_chased = u.cooldown_end;
                 }
                 super::movement::chase(s, h, a.target, a.order_id, None, false);
                 super::movement::no_renewal(s, h);
@@ -282,6 +286,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
             {
                 if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
                     u.attack = None;
+                    u.entries.cooldown_chased = u.cooldown_end;
                 }
                 // A chase that took its new goal at this update searches
                 // it at the next one (SPEC-0019, "After the swing").

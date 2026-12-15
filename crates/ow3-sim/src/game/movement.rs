@@ -8619,6 +8619,9 @@ fn cooldown_expiries(state: &mut State, until: Option<u32>) {
             if u.attack.is_some() && reaches(state, h, target) {
                 return None;
             }
+            if u.entries.cooldown_chased == u.cooldown_end {
+                return None;
+            }
             let e = real_of(u.cooldown_end);
             // The cooldown timer's own handler: the attack start on the target
             // it holds, the same one too (c-RXD-1: kobold 1048692 at

@@ -1053,6 +1053,9 @@ pub struct UnitEntries {
     /// Its captain record went with a pick-up order: the next one the
     /// captain gives is added, not swapped (`captain_agent_arrived`).
     pub captain_no_record: bool,
+    /// The cooldown end whose expiry its attack start already handled with
+    /// a chase (`attack::hits_before`), so its timer does not again.
+    pub cooldown_chased: u32,
     pub captain_walk: Vec<u32>,
     /// Its member gave up that walk: it goes at its next update
     /// (`captain_walk_given_up`).

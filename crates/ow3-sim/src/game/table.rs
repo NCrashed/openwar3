@@ -737,6 +737,24 @@ impl ObjectTable {
         }
     }
 
+    /// The missiles' timers that expired before queue time `limit` make
+    /// their 0.0001 s frees then: ahead of those given up after it in the
+    /// tick (SPEC-0024, "Missiles"; c-SEA-4: 78591 .. 78587 at 179.870087
+    /// before peasant 33669's of the update at 179.873215).
+    pub fn missiles_first(&mut self, limit: u32) {
+        let now = self.now;
+        let (due, later): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.timed_q).into_iter().partition(|&(q, e, tag)| {
+                tag == "missile" && self.movable(e) && f32::from_bits(q) < f32::from_bits(limit)
+            });
+        self.timed_q = later;
+        let front: Vec<_> = due
+            .into_iter()
+            .map(|(_, entry, tag)| (now, self.made.remove(&entry).unwrap_or(entry), tag))
+            .collect();
+        self.deferred.splice(0..0, front);
+    }
+
     /// The queue's timers of this tick, up to `limit`, free their objects.
     pub fn flush_q(&mut self, tick: u64, limit: u32) {
         let (mut due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.timed_q)

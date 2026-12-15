@@ -1974,6 +1974,10 @@ impl State {
         for h in std::mem::take(&mut self.table.ends_late) {
             table::old_order_ended(self, h);
         }
+        if self.update_now {
+            let at = self.update_time;
+            self.table.missiles_first(at);
+        }
         self.table.flush(tick);
         // The watches' checks come after the 0.0001 s frees (c-SAK-1: the
         // Mountain King's watch at 7903 after the frees of 7902).

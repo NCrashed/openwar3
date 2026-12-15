@@ -2804,6 +2804,44 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
             Ok(Some(Value::Integer(id)))
         }
     );
+    // The item data's level and class of the item's type (common.j's
+    // ITEM_TYPE_* order); the neutral buildings' stock reads them
+    // (c-SEA-4: the item 35748 dropped, its stock update at 180.0).
+    native!(
+        add,
+        state,
+        "native GetItemLevel takes item whichItem returns integer",
+        |vm, state, args| {
+            let s = state.borrow();
+            let level = item(&s, handle(&args[0])).and_then(|i| {
+                s.data.item_pool.iter().find(|p| p.id == i.type_id).map(|p| p.level)
+            });
+            Ok(Some(Value::Integer(level.unwrap_or(0))))
+        }
+    );
+    native!(
+        add,
+        state,
+        "native GetItemType takes item whichItem returns itemtype",
+        |vm, state, args| {
+            let s = state.borrow();
+            let class = item(&s, handle(&args[0])).and_then(|i| {
+                s.data.item_pool.iter().find(|p| p.id == i.type_id).map(|p| {
+                    match p.class.as_str() {
+                        "Permanent" => 0,
+                        "Charged" => 1,
+                        "PowerUp" => 2,
+                        "Artifact" => 3,
+                        "Purchasable" => 4,
+                        "Campaign" => 5,
+                        "Miscellaneous" => 6,
+                        _ => 7,
+                    }
+                })
+            });
+            Ok(Some(super::converted(class.unwrap_or(7))))
+        }
+    );
     for (declaration, y) in [
         ("native GetItemX takes item i returns real", false),
         ("native GetItemY takes item i returns real", true),

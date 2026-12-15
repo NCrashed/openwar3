@@ -328,7 +328,22 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
 - **What the captain does with each enemy a check hands it** (read in
   the game; the tests in this order, each one stopping the step when it
   holds; some early tests on the enemy were not identified):
-  1. the enemy is the captain's target or its next target: nothing;
+  1. the enemy is the captain's target: nothing;
+  1a. switch to a nearer attacker: when the captain has a target and
+     either that target is not attacking (most likely: it has no attack
+     target of its own)
+     or the enemy is attacking and is nearer to the captain's point
+     than the target, the enemy becomes the target and the captain does
+     the group step without a new order (its agent's walk, a cluster
+     group, one record per member holding its current order). Read at
+     181.102432: murloc 36818 attacked footman 41519; target was 36720
+     (654 from the point, 36818 413), so 36818 became the target
+     (vector `c-SEA-4.human-captain-181.10-records.tsv`). The same
+     test kept 36818 at 181.0, when 36720 (farther) was handed.
+     This step also runs when a member is attacked (the enemy being the
+     attacker); that call was read once (181.102432), its event not
+     identified;
+  1b. the enemy is the next target: nothing;
   2. the captain has no member: nothing;
   3. no target, or the target can no longer be attacked: the enemy
      becomes the target and the group gets the attack on it (the

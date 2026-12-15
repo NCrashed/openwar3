@@ -223,14 +223,20 @@ open.
      among several corpses were not read (one corpse each time).
   5. the hero is ordered to cast (order 852551) on that corpse. The
      order replaces the current one (the captain's attack).
-- **The cast** (181.06): the hero walks to the corpse (walk taken at
-  the order, again at 181.401810) and the effect comes at 181.531540:
+- **The cast** (181.06): the corpse was 188 away, within range, so the
+  hero did not move: the walk taken at the order only turns it to the
+  corpse (heading 1.178 at the order, about 2.01 = the corpse's
+  direction by 181.14). The cast starts when it faces the corpse, the
+  effect comes `castpt` (0.4 s for the Crypt Lord) later, at 181.531540,
+  and the order ends `castbsw` (1.1 s) after the effect, at 182.629257,
+  when the order held before the cast (the captain's attack) goes on
+  (its attack records of 182.629257). At the effect:
   one beetle (`ucs1` at level 1, unit 39552, owner the hero's player)
   is made and the corpse is removed. Captain records are taken for the
   beetle in the effect tick and at the next whole second (182.0), so
   most likely the hero's captain takes it up. The cooldown runs 6.0 s
-  from the effect. At 182.629257 the hero gets an attack order again
-  (its source was not read).
+  from the effect. Records of the effect tick: vector
+  `c-SEA-4.cryptlord-beetle-effect-181.53-records.tsv`.
 - Records of the order: see the vector (order target, task action,
   tasks, task order parameter, task target, ability target, six
   transients, a walk).

@@ -1788,6 +1788,9 @@ pub(super) fn mines_left_before(vm: &mut Vm, state: &Rc<RefCell<State>>, before:
         // So do the hits (c-SEA-4: troll 40672's missile at queue 176.243530
         // before peasant 41486 out at 176.244217).
         super::attack::hits_ahead_of(vm, state, left_at);
+        // And the goals of backswings ending before it (c-SEA-4: troll
+        // 40642's at queue 179.903381 before peon 42416 out at 179.903458).
+        super::attack::after_swing_walks(&mut state.borrow_mut(), Some(left_at));
         let waited = state.borrow().mines.get(&mine).is_some_and(|m| {
             m.waiting
                 .iter()

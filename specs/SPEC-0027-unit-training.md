@@ -416,12 +416,31 @@ vectors
   cells, 6.16 cells from the creep at (722.97, 573.03) (6.40 at the
   update before); event at 170.928589 (queue 170.933578), records
   77549 .. 77559, 77557 freed at once (vector
-  `c-SEA-4.captain-arrival-170.93.tsv`). At the next event of the same
-  agent timer, 0.03 s of queue time later (170.963516, queue
-  170.963577, before the other events of that queue time), that new
-  cluster group is freed, then the cluster and path of the walk it
-  gave up (those of the 170.0 re-order), path first. The member
-  records and the new walk stay (not freed by 170.97).
+  `c-SEA-4.captain-arrival-170.93.tsv`). The member records and the
+  new walk stay (not freed by 170.97).
+- **When the cluster group is freed.** The group counts the clusters
+  that belong to it: the clusters of members' move requests made
+  through the group order. Members that keep their current order add
+  none. Each update cycle (SPEC-0020 step 4, one every 6 ticks) starts
+  with a pass over all cluster groups, before any cluster step. A
+  group that holds no cluster at that pass is freed. The pass skips
+  the cycle that made the group, since the group did not exist yet at
+  its start. A cluster that ends in a cycle (its walk given up or
+  replaced) leaves the group only at its own cluster step, after that
+  cycle's group pass. So the group is freed one cycle after its last
+  cluster ends, and at the first cycle after the arrival if it never
+  had one. In that pass the group goes before the cycle's cluster
+  steps, which free the captain's old walk (cluster and path, path
+  first).
+  - 170.928589 (queue 170.933578): group 77549 has no cluster. It is
+    freed at the next cycle, 170.963516 (queue 170.963577). Then the
+    walk of the 170.0 re-order is freed.
+  - 179.480804 (queue 179.483231): group 79809 holds ghoul 43329's
+    move-request cluster 79826. The cycle at 179.510742 (queue
+    179.513229) passes the group while 79826 is still in it. 79826 is
+    then freed at its cluster step, because 43329's new acquisition
+    walk replaces it. The group is freed at the next cycle, 179.540680
+    (queue 179.543228).
 - **Members.** Each member makes its own searches to its own point of
   the group order (for example 41519 to (7591.52, -9118.77) at
   157.790909). They do not follow the captain's agent.

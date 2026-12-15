@@ -325,6 +325,33 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   the small check kept finding the 7 members and three creeps (35748,
   40642, 40672). So the order is given once per enemy newly in range,
   not every second it stays in range.
+- **What the captain does with each enemy a check hands it** (read in
+  the game; the tests in this order, each one stopping the step when it
+  holds; some early tests on the enemy were not identified):
+  1. the enemy is the captain's target or its next target: nothing;
+  2. the captain has no member: nothing;
+  3. no target, or the target can no longer be attacked: the enemy
+     becomes the target and the group gets the attack on it (the
+     re-order of 170.0 and 180.5 below);
+  4. a target and no next target: the enemy becomes the next target
+     (36788 at 180.5, 40672 at 170.0); no order;
+  5. a target and a next target: only if the enemy is attacking some
+     unit at that moment, each member is offered that enemy, in group
+     order: most likely the member the enemy attacks takes it as its attack target
+     at once (no acquisition check; footman 41519, attacked by nmrm 36720
+     since 180.194321, at 181.000000). Then, when a hero member's attack
+     target differs from the captain's target, the hero's target becomes
+     the captain's target and the captain gives the group step without a
+     new order: its agent's walk, a cluster group, one record per member
+     holding its current order (the Blood Mage on 36720 at 181.0;
+     vector `c-SEA-4.human-captain-181.0-records.tsv`).
+  - An enemy is "new" only at the first fire that finds it; it is not
+    offered again at later fires. 40642, new for the Undead small check
+    at 171.000000, was attacking no unit then (its camp took ghoul 43329
+    at 171.028381): nothing happened, and nothing at later fires.
+  - The area of a check: most likely centre distance at most the range
+    plus the unit's collision size (40672 found at 501 for 487.5, 36788
+    at 458 for 450, 40642 not found at 524.2 for 487.5 at 170.5).
 - **The next target.** At 170.0 the captain also kept the second
   creep handed, 40672, as its next target (the first, 35748, became its
   target). 40642, found by the check only from 171.0, was not kept.

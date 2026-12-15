@@ -10661,16 +10661,117 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
             let y = |h: u32| state.unit(Some(h)).map_or(0.0, |u| f32::from_bits(u.y));
             y(b).total_cmp(&y(a))
         });
-        if let Some(&enemy) = fresh.first() {
-            attack_move_reorder(state, key, enemy, second);
+        // Each one handed, by the steps of SPEC-0027 ("What the captain does
+        // with each enemy a check hands it").
+        for enemy in fresh {
+            let alive = |state: &super::State, t: Option<u32>| {
+                t.is_some_and(|t| state.unit(Some(t)).is_some_and(|u| u.alive))
+            };
+            let target = state.table.attack_targets.get(&key).copied();
+            let next = state.table.attack_next.get(&key).copied();
+            if target == Some(enemy) && alive(state, target) || next == Some(enemy) {
+                continue;
+            }
+            if !state.table.attack_members.contains_key(&key) && target.is_some() {
+                continue;
+            }
+            if !alive(state, target) {
+                attack_move_reorder(state, key, enemy, second);
+            } else if !alive(state, next) {
+                // The next target (SPEC-0027, "The next target"; c-SEA-4:
+                // 40672 at 170.0, 36788 at 180.5).
+                state.table.attack_next.insert(key, enemy);
+            } else {
+                captain_offers_enemy(state, key, enemy);
+            }
         }
-        // The second one handed is kept as its next target, when none is
-        // kept yet (SPEC-0027, "The next target"; c-SEA-4: 40672 at 170.0).
-        if let Some(&next) = fresh.get(1)
-            && !state.table.attack_next.contains_key(&key)
-        {
-            state.table.attack_next.insert(key, next);
+    }
+}
+
+/// Step 5 of what attack captain `key` does with `enemy` its check hands
+/// it, with a target and a next target (SPEC-0027, "What the captain does
+/// with each enemy a check hands it"; c-SEA-4: the Human captain and nmrm
+/// 36720 at 181.000000): with the enemy attacking a unit, the member it
+/// attacks takes it as its attack target (two task targets, the second
+/// freed at the end of the tick, and a walk); then, a hero member's target
+/// differing from the captain's, the captain takes it: its agent's walk, a
+/// cluster group, each member a record holding its order, the old ones
+/// freed at the end of the tick.
+/// PROVISIONAL: the member taking it is the one the enemy attacks (the
+/// comparison is not read); the agent's goal is kept.
+fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
+    let tick = state.table.now;
+    let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
+    let attacked = state.unit(Some(enemy)).and_then(|u| {
+        u.attack
+            .map(|a| a.target)
+            .or(match u.movement.map(|m| m.order) {
+                Some(super::movement::Order::Attack { target }) => Some(target),
+                _ => None,
+            })
+    });
+    let Some(attacked) = attacked else {
+        return;
+    };
+    let Some(at) = super::movement::position_of(state, enemy) else {
+        return;
+    };
+    let mut end_frees = Vec::new();
+    if members.contains(&attacked) {
+        let h = attacked;
+        let kept = state.table.take(tick, "captain: offer task target");
+        let transient = state.table.take(tick, "captain: offer task target");
+        let old = entries(state, h).and_then(|e| {
+            let old = e
+                .current
+                .take()
+                .or_else(|| (e.captain_tasks.len() == 3).then(|| e.captain_tasks.pop()).flatten());
+            e.captain_tasks.push(kept);
+            old
+        });
+        end_frees.extend(old);
+        end_frees.push(transient);
+        super::movement::captain_target_retaken(state, h, at, Some(enemy));
+        walk_made_at_order(state, h);
+    }
+    // A hero member on another target than the captain's gives it its own.
+    let target = state.table.attack_targets.get(&key).copied();
+    let hero_target = members.iter().find_map(|&h| {
+        let u = state.unit(Some(h)).filter(|u| u.alive && crate::data::is_hero(u.type_id))?;
+        let t = u.attack.map(|a| a.target).or(match u.movement.map(|m| m.order) {
+            Some(super::movement::Order::Attack { target }) => Some(target),
+            _ => None,
+        })?;
+        (Some(t) != target).then_some(t)
+    });
+    if let Some(t) = hero_target {
+        state.table.attack_targets.insert(key, t);
+        let helper = state.table.take(tick, "walk: search helper");
+        let walk = state.table.take_n(tick, 2, "captain: agent walk");
+        state.table.free(tick, helper, "walk: search helper");
+        let next = super::movement::next_update_tick(state);
+        if let Some(before) = state.table.agent_walks.insert(key, walk) {
+            for &e in before.iter().rev() {
+                state.table.late_frees.push((next, e));
+            }
         }
+        let group = state.table.take(tick, "captain: offer group");
+        state.table.late_frees.push((next, group));
+        let pair = state.table.attack_pairs.remove(&key).unwrap_or_default();
+        for e in pair.into_iter().rev() {
+            state.table.late_frees.push((next, e));
+        }
+        for &h in &members {
+            let e = state.table.take(tick, "captain: offer member record");
+            if let Some(entries) = entries(state, h)
+                && let Some(first) = entries.captain_cleanup.first_mut()
+            {
+                end_frees.push(std::mem::replace(first, e));
+            }
+        }
+    }
+    for e in end_frees {
+        state.table.defer(e, "captain: offer");
     }
 }
 

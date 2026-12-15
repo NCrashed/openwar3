@@ -962,7 +962,16 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     } else {
         state.budget.high[usize::from(move_kind(state, walker.handle) & 0xF)] > HIGH_BUDGET
     };
-    if fresh && high_used && !priority {
+    // Not one whose start and goal share a block or a node: that call
+    // runs no search (SPEC-0021, "Searches that need no high-level
+    // search"; c-SEA-4: ghoul 33702 at 178.038803, the table at 5001).
+    let direct = || {
+        state
+            .grid
+            .as_ref()
+            .is_some_and(|g| path::high_level_direct(g, at, order_cells, walker.class))
+    };
+    if fresh && high_used && !priority && !direct() {
         return Steer::Hold;
     }
     let reassigned_fresh = state.ai_reassigned_fresh.remove(&walker.handle);
@@ -2221,6 +2230,10 @@ pub struct CaptainAgent {
     arrived: bool,
     /// The goal of its local path (cells).
     segment: [u32; 2],
+    /// Blocked at its last update: its next search is the local one alone.
+    reblocked: bool,
+    /// It has waited and not walked since.
+    waited: bool,
 }
 
 /// The reach of a captain's agent to its waypoint W, squared cells (6.25
@@ -2277,6 +2290,8 @@ pub(super) fn agent_order(
     agent.speed = speed;
     agent.group_search = true;
     agent.searched = false;
+    agent.reblocked = false;
+    agent.arrived = false;
     agent.local.clear();
     agent.ready = false;
     agent.walk.clear();
@@ -2398,7 +2413,10 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             let cost = path::high_level_cost(grid, at, to_cells(goal), 0);
             state.budget.window_high[kind] += cost;
         }
-        if state.budget.window_high[kind] > CAPTAIN_BUDGET {
+        // After a block only the local search runs again, not held by the
+        // high-level window (c-SEA-4: the Undead agent at 178.038803).
+        let reblocked = std::mem::take(&mut agent.reblocked);
+        if !reblocked && state.budget.window_high[kind] > CAPTAIN_BUDGET {
             return;
         }
         let others = others(state, agent.handle);
@@ -2416,11 +2434,14 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             }
         }
         let w = agent.walk[agent.w.min(agent.walk.len() - 1)];
-        let waypoints = path::high_level(grid, at, w, 0)
-            .map(|f| f.points)
-            .unwrap_or_default();
-        let (_, segment) = next_segment(&waypoints, 0);
-        let segment = segment.unwrap_or(w);
+        let segment = if reblocked {
+            agent.segment
+        } else {
+            let waypoints = path::high_level(grid, at, w, 0)
+                .map(|f| f.points)
+                .unwrap_or_default();
+            next_segment(&waypoints, 0).1.unwrap_or(w)
+        };
         agent.segment = segment;
         let searched = WithUnits {
             grid,
@@ -2514,7 +2535,14 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         aim
     };
     let aim = to_world(aim);
-    let dir = super::movement::angle(sub(aim[0], agent.origin[0]), sub(aim[1], agent.origin[1]));
+    // While it waits it turns towards its goal, at its look-ahead towards
+    // its next corner (c-SEA-4: the Undead agent 177.589737 .. 177.889114,
+    // 0.5062 to 40672's place, 0.7127 to the corner).
+    let waiting = agent.wait > 0;
+    let heading_before = agent.heading;
+    let toward = if waiting { goal } else { aim };
+    let dir =
+        super::movement::angle(sub(toward[0], agent.origin[0]), sub(toward[1], agent.origin[1]));
     let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
     let turned = d.abs() <= AGENT_TURN;
     agent.heading = if turned {
@@ -2524,10 +2552,11 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     } else {
         sub(agent.heading, AGENT_TURN.to_bits())
     };
-    if agent.wait > 0 {
+    if waiting {
         agent.wait -= 1;
         agent.velocity = [0, 0];
         agent.ready = false;
+        agent.waited = true;
         return;
     }
     // A turn of more than a little stops it for an update (c-SEA-4: 0.27 at
@@ -2544,27 +2573,59 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     let walk = if was_moving {
         turned && agent.ready && small
     } else {
-        d.abs() < AGENT_PROP_WINDOW && (agent.ready || searched_now)
+        // Not after a block: it walks when facing (c-SEA-4: the Undead agent
+        // at 178.218430, 0.0109 off after its turns).
+        d.abs() < AGENT_PROP_WINDOW && (agent.ready || searched_now || !agent.waited)
     };
     // Its look-ahead: a moving unit in its way makes it wait (SPEC-0021;
-    // c-SEA-4: the Blood Mage at 159.352661, a wait of 4).
-    if walk {
+    // c-SEA-4: the Blood Mage at 159.352661, a wait of 4). A standing one
+    // looks ahead also when it does not walk yet (c-SEA-4: the Undead agent
+    // at 177.739426, turned to its goal, waiting again).
+    if walk || !was_moving {
         let others = others(state, agent.handle);
         let ahead = to_cells(aim);
-        let blocked = path::ahead_cells(at, ahead, 0).into_iter().any(|cell| {
-            others.by_cell.get(&cell).is_some_and(|os| {
-                os.iter()
-                    .any(|o| others.units.get(o).is_some_and(|u| u.moving))
-            })
+        // The first unit met decides: one moving makes it wait, one standing
+        // blocks it as an obstacle (c-SEA-4: the Undead agent at 178.008865,
+        // ghoul 33702 standing in (720, 569)).
+        let met = path::ahead_cells(at, ahead, 0).into_iter().find_map(|cell| {
+            others
+                .by_cell
+                .get(&cell)
+                .and_then(|os| os.iter().find_map(|o| others.units.get(o).map(|u| u.moving)))
         });
-        if blocked {
+        if met == Some(true) {
             agent.wait = WAIT - 1;
             agent.velocity = [0, 0];
             agent.ready = false;
             return;
         }
+        // Blocked, it turns towards its goal and searches again at its next
+        // update (SPEC-0020; c-SEA-4: heading 0.4865 to 40672's place, the
+        // search of 178.038803).
+        // PROVISIONAL: its patience count is not kept.
+        if met == Some(false) {
+            let dir = super::movement::angle(
+                sub(goal[0], agent.origin[0]),
+                sub(goal[1], agent.origin[1]),
+            );
+            let d = f32::from_bits(super::facing::angle_difference(dir, heading_before));
+            agent.heading = if d.abs() <= AGENT_TURN {
+                dir
+            } else if d > 0.0 {
+                add(heading_before, AGENT_TURN.to_bits())
+            } else {
+                sub(heading_before, AGENT_TURN.to_bits())
+            };
+            agent.velocity = [0, 0];
+            agent.ready = false;
+            agent.searched = false;
+            agent.reblocked = true;
+            agent.local.clear();
+            return;
+        }
     }
     if walk {
+        agent.waited = false;
         use ow3_math::natives::{cos, sin};
         agent.velocity = [
             mul(agent.speed, cos(agent.heading)),

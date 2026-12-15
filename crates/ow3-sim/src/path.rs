@@ -1178,6 +1178,15 @@ fn high_level_limited(
     high_level_chain(grid, s, g, class, limit).map(|(found, _)| found)
 }
 
+/// Whether the high-level search from `s` to `g` (cells) ends at once with
+/// a direct result: start and goal in the same block or in the same node
+/// (SPEC-0021, "Searches that need no high-level search"). Such a call is
+/// charged nothing and not refused by the budgets.
+pub fn high_level_direct(grid: &Grid, s: [u32; 2], g: [u32; 2], class: u8) -> bool {
+    high_level_chain(grid, s, g, class, 0)
+        .is_some_and(|(found, _)| found.iterations == 0 && found.reached)
+}
+
 /// The high-level search with iteration limit `limit`, and the squares and
 /// positions of the nodes of its path, one for each point.
 fn high_level_chain(

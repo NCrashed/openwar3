@@ -266,21 +266,35 @@ A captain that is out with its group (read for the Undead attack
 captain in `c-SEA-4`, 168.0 .. 174.0) has more checks around its point,
 which is the place of its own agent (below), so the checks move with
 it. Ranges seen: 487.5 (the small check), 975 (inner), 1175 (outer)
-and 1375. For the Undead captain all run at every whole world second.
-Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
-`c-SEA-4.human-captain-reorder-180.5-records.tsv`.
+and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
+`c-SEA-4.human-captain-reorder-180.5-records.tsv`,
+`c-SEA-4.captain-check-timers.tsv`.
 
-- The Human attack captain of `c-SEA-4` gave the same re-order at a
-  half second, 180.500000 (queue 180.503677). It was started by its
-  range check, an event of the check's timer (not of a member or of
-  the creep). The check found murloc 36818 of a creep camp, which had
-  acquired footman 41519 at 180.194321 (with a reaction delay) and was
-  coming nearer. The captain gave its four members (footmen 43219,
-  41519, 42667 and Blood Mage 42608, in that order) the attack on
-  36818, with the record list below. The only difference is the first
-  record after the captain's: a helper of the group's move request
-  (freed at once). So this captain's checks most likely run at the
-  half seconds; the phase of each captain's check timer was not read.
+- **Timers.** Every captain (attack and defense, all four players) has
+  four range checks on two kinds of timers, all started at map
+  start and never restarted (not by an attack order, not by a change of
+  range; the same timers run all game):
+  - the small check (487.5 for the Undead attack captain at 170) and
+    the 1375 one: period 0.5 s, first at 0.5, so at every whole and
+    half second (queue time a few ms after: 0.505000, 170.000519,
+    180.503677);
+  - the 975 and 1175 ones (the inner and outer checks of the ready
+    counting above): period 1.0 s, first at 1.0, so at every whole
+    second.
+  - Each check's centre is the captain's point (its agent's place for
+    a captain out with its group; a fixed home point otherwise) and its
+    range is set by the captain; both change without touching the
+    timer. Ranges at map start: mostly 400 and 1500 (0.5 s timers). At 170 and
+    180.5: Undead attack 487.5 / 1375, Human attack 450 / 1300 (0.5 s);
+    Undead attack 975 / 1175, Human attack 900 / 1100 (1.0 s).
+- The Human attack captain of `c-SEA-4` gave the re-order below at a
+  half second, 180.500000 (queue 180.503677), from its small check
+  (450): murloc 36818 of a creep camp, which had acquired footman 41519
+  at 180.194321 (with a reaction delay), was handed as new (then nmrr
+  36788). The captain gave its four members (footmen 43219, 41519,
+  42667 and Blood Mage 42608, in that order) the attack on 36818, with
+  the record list below. The only difference is the first record after
+  the captain's: a helper of the group's move request (freed at once).
 
 - The ready counting above was idle here: all 7 members were counted
   ready before 168.0, and the inner check handed only the camp's creeps

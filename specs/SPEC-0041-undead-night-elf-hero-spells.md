@@ -184,6 +184,57 @@ A rooted unit neither moves nor attacks for `Dur`; its order is put
 aside (its walk is given up) as for a stun. The roots' buff takes two
 objects, kept to the buff's end.
 
+### Carrion beetles (`AUcb`, corpse; crypt lord): the automatic cast
+
+Read in `c-SEA-4` (computer player's Crypt Lord 43213, 150 .. 200 s;
+vectors `c-SEA-4.cryptlord-beetles-autocast-150-200.tsv`,
+`c-SEA-4.cryptlord-scarabs-181.06-records.tsv`). Partial: the start
+and the check are read, some cancellations and the corpse search are
+open.
+
+- **The check timer.** The ability has one timer that runs its
+  automatic-cast check. Starting it again replaces a pending expiry.
+  - It is started with 0.02 s whenever the hero takes a new order
+    (156.892776, 170.000000, 177.569778, 178.038803, 188.008072,
+    188.502045, 199.219757), and with 0.02 s at the end of the
+    ability's cooldown (187.529068, 6.0 s after the effect of
+    181.531540).
+  - After a check that casts nothing it is started again with 3.0 s
+    (170.020477, 173.019241, 176.018005); after a check that orders a
+    cast, with 6.4 s.
+  - Some pending checks did not run: the 6.4 s one after the cast of
+    181.06 (due 187.46; the cooldown end came first at 187.53), the
+    0.02 s one of 188.502045 and the 3.0 s one of 188.028030. What
+    cancels a pending check was not read (most likely the start of the
+    cooldown at the effect, and a state of the hero after 188.5).
+- **The check**, in this order; any failing test ends it (then the 3.0
+  s restart):
+  1. the ability's automatic cast is on (set for this computer hero
+     from its creation; the hero's own setting was not read) and the
+     ability is not disabled;
+  2. the ability can be cast now (mana and cooldown; both were ready
+     at every check read);
+  3. the hero is not in a state that blocks it (three unit states, not
+     identified; none blocked in the cases read);
+  4. a corpse is found by the ability's search: the corpse of creep
+     35748 at 181.062515 (dead at 177.569778; not found by the check
+     of 177.589737, 0.02 s after the death, nor at 178.058762), the
+     corpse of 40672 at 187.549026. The search range and the choice
+     among several corpses were not read (one corpse each time).
+  5. the hero is ordered to cast (order 852551) on that corpse. The
+     order replaces the current one (the captain's attack).
+- **The cast** (181.06): the hero walks to the corpse (walk taken at
+  the order, again at 181.401810) and the effect comes at 181.531540:
+  one beetle (`ucs1` at level 1, unit 39552, owner the hero's player)
+  is made and the corpse is removed. Captain records are taken for the
+  beetle in the effect tick and at the next whole second (182.0), so
+  most likely the hero's captain takes it up. The cooldown runs 6.0 s
+  from the effect. At 182.629257 the hero gets an attack order again
+  (its source was not read).
+- Records of the order: see the vector (order target, task action,
+  tasks, task order parameter, task target, ability target, six
+  transients, a walk).
+
 ## Edge cases
 
 - Several spells (death coil, frost nova, mana burn, entangling roots,

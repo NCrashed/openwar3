@@ -11624,3 +11624,53 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
         e.order = std::iter::once(target).chain(kept).chain([record]).collect();
     }
 }
+
+/// Hero `h` is ordered by its automatic Carrion Beetles check to cast on a
+/// corpse (SPEC-0041, "Carrion beetles: the automatic cast"; c-SEA-4: the
+/// Crypt Lord at 181.062515, 80406 .. 80418): the order target, a
+/// transient, a task action, two tasks and a task order parameter, a task
+/// target, the ability target and five transients. At the end of the tick
+/// the first transient, its old order's records and the five (from the
+/// last) go. Its walk follows (`beetles_ordered_walk`).
+/// PROVISIONAL: the task target goes 14 ticks on (181.132462); the order's
+/// kept records are not freed yet.
+pub(super) fn beetles_ordered(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let target = state.table.take(tick, "beetles: order target");
+    let first = state.table.take(tick, "beetles: order");
+    let parts = state.table.take_n(tick, 4, "beetles: order parts");
+    let task_target = state.table.take(tick, "beetles: task target");
+    let ability_target = state.table.take(tick, "beetles: ability target");
+    let transients = state.table.take_n(tick, 5, "beetles: order");
+    state.table.defer(first, "beetles: order");
+    let old = entries(state, h)
+        .map(|e| {
+            let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks).into_iter().rev().collect();
+            // The five parts of its captain's attack go; its captain's order
+            // target and member record stay (79542, 79830 to 183.108353).
+            let mut cleanup = std::mem::take(&mut e.captain_cleanup);
+            let parts: Vec<u32> = cleanup.split_off(cleanup.len().saturating_sub(5)).into_iter().rev().collect();
+            e.captain_cleanup = cleanup;
+            e.captain_attack = false;
+            e.captain_point = false;
+            tasks.into_iter().chain(parts).collect::<Vec<u32>>()
+        })
+        .unwrap_or_default();
+    for e in old {
+        state.table.defer(e, "beetles: old order");
+    }
+    for &e in transients.iter().rev() {
+        state.table.defer(e, "beetles: order");
+    }
+    state.table.late_frees.push((state.ticks + 14, task_target));
+    if let Some(e) = entries(state, h) {
+        e.order = std::iter::once(target).chain(parts).collect();
+        e.cast_start = vec![ability_target];
+    }
+}
+
+/// The walk of hero `h` to the corpse of its Carrion Beetles order: a
+/// helper freed at once, the cluster and the path.
+pub(super) fn beetles_ordered_walk(state: &mut super::State, h: u32) {
+    walk_made_at_order(state, h);
+}

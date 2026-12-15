@@ -4182,3 +4182,136 @@ fn decay_spawn(s: &mut State) -> u32 {
     }
     g.fraction()
 }
+
+/// The Carrion Beetles ability (`AUcb`) hero `h` learned, with its level.
+fn beetles_of(state: &State, h: u32) -> Option<(i32, i32)> {
+    let u = state.unit(Some(h))?;
+    u.skills.iter().copied().find(|&(a, level)| {
+        level > 0
+            && state
+                .data
+                .abilities
+                .get(&a)
+                .is_some_and(|d| d.code == i32::from_be_bytes(*b"AUcb"))
+    })
+}
+
+/// Hero `h` takes a new order: its automatic Carrion Beetles check comes
+/// 0.02 s later, replacing a pending one (SPEC-0041, "Carrion beetles: the
+/// automatic cast"; c-SEA-4: the Crypt Lord at 178.038803, check at
+/// 178.058762).
+/// PROVISIONAL: the automatic cast is on for a computer player's hero only.
+pub(super) fn beetles_arm(state: &mut State, h: u32) {
+    if beetles_of(state, h).is_none() {
+        return;
+    }
+    let computer = state.unit(Some(h)).is_some_and(|u| {
+        state
+            .setup
+            .slots
+            .get(u.owner as usize)
+            .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER)
+    });
+    if !computer {
+        return;
+    }
+    let now = state.event_time.unwrap_or_else(|| state.timers.time());
+    state.beetle_checks.insert(h, add(now, 0.02f32.to_bits()));
+}
+
+/// The automatic Carrion Beetles checks due before `before` (all of this
+/// tick without it): with the ability ready and a corpse found, the hero is
+/// ordered to cast on it and checks again 6.4 s on; else 3.0 s on
+/// (SPEC-0041, "Carrion beetles: the automatic cast"; c-SEA-4: the Crypt
+/// Lord on 35748's corpse at 181.062515).
+/// PROVISIONAL: a corpse counts from its unit's death time after the death
+/// (35748 not found 0.5 s after it, found 3.5 s after); the nearest within
+/// the cast range is taken; the hero states that block it are not done.
+pub(super) fn beetle_checks_due(state: &mut State, before: Option<u32>) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    let mut due: Vec<(u32, u32)> = state
+        .beetle_checks
+        .iter()
+        .filter(|&(_, &q)| {
+            f32::from_bits(q) <= f32::from_bits(end)
+                && before.is_none_or(|b| f32::from_bits(q) < f32::from_bits(b))
+        })
+        .map(|(&h, &q)| (q, h))
+        .collect();
+    due.sort_by(|a, b| f32::from_bits(a.0).total_cmp(&f32::from_bits(b.0)));
+    for (q, h) in due {
+        state.beetle_checks.remove(&h);
+        let Some((ability, level)) = beetles_of(state, h) else {
+            continue;
+        };
+        if !state.unit(Some(h)).is_some_and(|u| u.alive) {
+            continue;
+        }
+        let corpse = ready(state, h, ability, level)
+            .then(|| corpse_for(state, h, numbers(state, ability, level).range))
+            .flatten();
+        let Some(corpse) = corpse else {
+            state.beetle_checks.insert(h, add(q, 3.0f32.to_bits()));
+            continue;
+        };
+        let Some(at) = movement::position_of(state, corpse) else {
+            continue;
+        };
+        state.table_at(q);
+        super::table::beetles_ordered(state, h);
+        let casting = Casting {
+            order_id: BEETLES_ORDER,
+            ability,
+            level,
+            target: None,
+            effect_at: None,
+            end_at: 0,
+            effect_q: 0,
+            point: Some(at),
+        };
+        if movement::cast_point_order(state, h, BEETLES_ORDER, at)
+            && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        {
+            u.casting = Some(casting);
+        }
+        super::table::beetles_ordered_walk(state, h);
+        state.table.now = state.ticks;
+        // (The order re-arms the check at 0.02 s; a cast sets 6.4 s.)
+        state.beetle_checks.insert(h, add(q, 6.4f32.to_bits()));
+    }
+}
+
+/// The order of Carrion Beetles (`carrionscarabs`).
+const BEETLES_ORDER: i32 = 852_551;
+
+/// The corpse nearest to hero `h` within `range` that its check can take:
+/// a dead unit, not a hero nor a building, its body still there and its
+/// death time over.
+fn corpse_for(state: &State, h: u32, range: u32) -> Option<u32> {
+    let u = state.unit(Some(h))?;
+    let (x, y) = (f32::from_bits(u.x), f32::from_bits(u.y));
+    let reach = f32::from_bits(range).max(0.0);
+    let tick = state.ticks;
+    state
+        .units
+        .iter()
+        .filter_map(|&o| {
+            let Some(Object::Unit(t)) = state.objects.get(&o) else {
+                return None;
+            };
+            let d = state.data.units.get(&t.type_id)?;
+            let since = t.died_at?;
+            let over = since + super::attack::ticks(d.death_time) <= tick;
+            let (dx, dy) = (f32::from_bits(t.x) - x, f32::from_bits(t.y) - y);
+            let far = dx * dx + dy * dy;
+            (!t.alive
+                && !is_hero(t.type_id)
+                && !d.building
+                && t.entries.dead_corpse.is_some()
+                && over
+                && far <= reach * reach)
+                .then_some((far, o))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, o)| o)
+}

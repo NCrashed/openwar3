@@ -621,6 +621,16 @@ pub(super) fn next_given(state: &mut State, h: u32) -> u64 {
 /// Gives unit `h` an order towards `target`; false for a unit that cannot
 /// follow it. A unit that is moving takes the order at its next update.
 fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2]) -> bool {
+    let taken = order_given(state, h, order, order_id, target);
+    // A new order arms the hero's automatic Carrion Beetles check
+    // (SPEC-0041); an acquisition is none.
+    if taken && order_id != 0 && !state.beetles_quiet {
+        super::cast::beetles_arm(state, h);
+    }
+    taken
+}
+
+fn order_given(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2]) -> bool {
     // Any new order ends a move to the captain object (`State::captain_walkers`).
     state.captain_walkers.remove(&h);
     let tick = state.ticks;
@@ -6407,7 +6417,10 @@ pub(super) fn chase(
     let Some(at) = at.or_else(|| position_of(state, target)) else {
         return;
     };
-    if !order(state, h, Order::Attack { target }, order_id, at) {
+    state.beetles_quiet = true;
+    let taken = order(state, h, Order::Attack { target }, order_id, at);
+    state.beetles_quiet = false;
+    if !taken {
         return;
     }
     let (tick, min) = (state.ticks, [state.world_bounds[0], state.world_bounds[1]]);
@@ -7241,7 +7254,10 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             u.entries.called = false;
         }
         freeze(state, h);
-        if order(state, h, Order::Attack { target }, order_id, at) {
+        state.beetles_quiet = true;
+        let taken = order(state, h, Order::Attack { target }, order_id, at);
+        state.beetles_quiet = false;
+        if taken {
             // A target in reach takes an order with no reach limit
             // (SPEC-0019; c-SAK-1: the Mountain King on gnoll 16 at 3616).
             if reaches_at_commit(state, h, target)

@@ -1225,6 +1225,12 @@ pub struct State {
     /// The heroes whose pick-up records came at their visits, for their
     /// pick-up events (`widgets::captain_items_picked`).
     picked_events: Vec<u32>,
+    /// The automatic Carrion Beetles checks of heroes, by hero: the queue
+    /// time of the next (`cast::beetle_checks_due`).
+    beetle_checks: BTreeMap<u32, u32>,
+    /// Set while an attack is chased or a target acquired: those orders
+    /// arm no Carrion Beetles check (SPEC-0041).
+    beetles_quiet: bool,
     /// Heroes that dropped an item at their updates of this tick: (hero,
     /// item, point), for `widgets::items_dropped`.
     dropped: Vec<(u32, u32, [u32; 2])>,
@@ -1710,6 +1716,8 @@ impl State {
             call_acquired: Vec::new(),
             picked_up: Vec::new(),
             picked_events: Vec::new(),
+            beetle_checks: BTreeMap::new(),
+            beetles_quiet: false,
             dropped: Vec::new(),
             reviving: BTreeMap::new(),
             creep_casts: Vec::new(),
@@ -3024,6 +3032,7 @@ impl<'a> Game<'a> {
                 widgets::critters_before(&mut self.state.borrow_mut(), first_step);
             }
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(at));
+            cast::beetle_checks_due(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
         table::captain_agent_arrivals(&mut self.state.borrow_mut());
@@ -3115,6 +3124,7 @@ impl<'a> Game<'a> {
             widgets::critters_before(&mut self.state.borrow_mut(), first_step);
         }
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
+        cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         widgets::blight_checks_before(&mut self.state.borrow_mut(), None);
         // The after-swing walks due before the first of those wanders come
         // first (c-SEA-4: ghoul 33702's at 174.113510 before nsea 40942's

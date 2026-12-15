@@ -6129,6 +6129,19 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
             }
         }
         walk_made_at_order(state, h);
+        // A captain's member's walk of the switch is a cluster of its own,
+        // newer than those before it (c-SEA-4: footman 42667's walk of
+        // 180.513657, visited at 180.773117 before sea turtle 40846's of
+        // 180.348999).
+        if entries(state, h).is_some_and(|e| e.captain_attack)
+            && let Some((walk, _)) = state.table.walk_pending.remove(&h)
+        {
+            state.orders_given += 1;
+            let given = state.orders_given;
+            for e in walk {
+                state.table.walk_key.insert(e, given);
+            }
+        }
         return;
     }
     // On attack-move, still attacking an acquired target: the object kept

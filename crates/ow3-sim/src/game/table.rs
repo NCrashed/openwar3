@@ -10855,11 +10855,15 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         for e in old {
             state.table.defer(e, "AI captain: order");
         }
-        // At the agent timer's next event that group goes, then the walk the
-        // captain gave up, path first (c-SEA-4: 77549, 77225, 77224 at
-        // 170.963516).
+        // At the next update cycle that group goes, then the walk the captain
+        // gave up, path first (c-SEA-4: 77549, 77225, 77224 at 170.963516).
+        // Holding a member's move request, one cycle after that ends, at the
+        // next update (SPEC-0027, "When the cluster group is freed"; c-SEA-4:
+        // 79809 at 179.540680).
+        // PROVISIONAL: the cycles counted as 7 and 6 ticks.
         let later = state.ticks + 7;
-        state.table.late_frees.push((later, group));
+        let group_at = if away.is_empty() { later } else { state.ticks + 12 };
+        state.table.late_frees.push((group_at, group));
         let walk = state.table.attack_pairs.remove(&key).unwrap_or_default();
         for e in walk.into_iter().rev() {
             state.table.late_frees.push((later, e));

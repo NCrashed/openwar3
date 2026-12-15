@@ -375,6 +375,25 @@ three peasants were refused although the local table stood at 299 of
 the 2000 / 300 table was back at 0 and the other three searched (6,
 13, 16), while the local table was not reset (299 -> 689), as above.
 
+**Searches that need no high-level search.** A high-level search
+first maps its start and its goal to high-level blocks and nodes.
+- Start and goal in the same block, or in the same node: the call ends
+  at once with a direct result. It runs no search, charges nothing and
+  is not refused even when the table is used up.
+- A goal block without a node does not end the call: the search runs
+  to its iteration limit (no path) and is charged that much.
+
+Read in `c-SEA-4` at 178.038803 (cycle 6959, Undead player):
+- Ghoul 43329's move away goes from block (359, 286) to block
+  (350, 285), which has no node. Its cluster's search (limit 5000)
+  removed 5000 nodes without reaching the goal: the 5000 / 800 table
+  went 0 -> 5001. Its own search (limit 400) removed 400: the 400 / 900
+  table went 0 -> 401.
+- Right after, ghoul 33702's two high-level searches (blocks (360, 285)
+  to (363, 286), one node) returned at once with nothing charged, and
+  its local search ran in the same cycle, although the 5000 / 800 table
+  stood at 5001.
+
 **One set of tables per player.** Every budget table, the local one
 and the three high-level ones, is kept once for each player: a search
 counts against the tables of the player who owns the searching unit,

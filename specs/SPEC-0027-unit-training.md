@@ -266,8 +266,21 @@ A captain that is out with its group (read for the Undead attack
 captain in `c-SEA-4`, 168.0 .. 174.0) has more checks around its point,
 which is the place of its own agent (below), so the checks move with
 it. Ranges seen: 487.5 (the small check), 975 (inner), 1175 (outer)
-and 1375. All run at every whole world second. Vectors
-`c-SEA-4.undead-reorder-170-records.tsv`.
+and 1375. For the Undead captain all run at every whole world second.
+Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
+`c-SEA-4.human-captain-reorder-180.5-records.tsv`.
+
+- The Human attack captain of `c-SEA-4` gave the same re-order at a
+  half second, 180.500000 (queue 180.503677). It was started by its
+  range check, an event of the check's timer (not of a member or of
+  the creep). The check found murloc 36818 of a creep camp, which had
+  acquired footman 41519 at 180.194321 (with a reaction delay) and was
+  coming nearer. The captain gave its four members (footmen 43219,
+  41519, 42667 and Blood Mage 42608, in that order) the attack on
+  36818, with the record list below. The only difference is the first
+  record after the captain's: a helper of the group's move request
+  (freed at once). So this captain's checks most likely run at the
+  half seconds; the phase of each captain's check timer was not read.
 
 - The ready counting above was idle here: all 7 members were counted
   ready before 168.0, and the inner check handed only the camp's creeps

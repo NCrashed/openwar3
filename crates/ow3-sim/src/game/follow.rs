@@ -2243,15 +2243,8 @@ const AGENT_REACH: f32 = 6.25 * 6.25;
 
 /// The turn of a captain's agent per update.
 const AGENT_TURN: f32 = 0.4;
-/// The turn below which a walking agent keeps its speed: above 0.2107 and
-/// at most 0.2290 (c-SEA-4: the Undead agent at 162.531052 kept it, at its
-/// corner of 179.361053 stopped).
-/// PROVISIONAL: the game applies its propWin of 0.1 at each new leg
-/// (A-sea4agent170: 0.1195 at 170.210083 stood); ours keeps the window, its
-/// paths not being the game's at every corner.
-const AGENT_WINDOW: f32 = 0.22;
-/// The turn below which a standing agent moves at once (its propWin,
-/// SPEC-0018).
+/// The turn below which the agent moves in an update (its propWin,
+/// SPEC-0018; SPEC-0027, "Turn, then go").
 const AGENT_PROP_WINDOW: f32 = 0.1;
 
 /// Captain `key` of player `owner` sends its agent from `from` to `goal`
@@ -2283,7 +2276,7 @@ pub(super) fn agent_order(
     // 163.000076, 0.01996 s after its update, then searching at 163.010056).
     let at = state.move_clock;
     if agent.velocity != [0, 0] {
-        let dt = sub(sub(at, agent.since), agent.step);
+        let dt = sub(at, agent.since);
         agent.origin = [
             add(agent.origin[0], mul(agent.velocity[0], dt)),
             add(agent.origin[1], mul(agent.velocity[1], dt)),
@@ -2309,21 +2302,16 @@ pub(super) fn agent_order(
 /// target: the agent stops there, drops its path and searches again to its
 /// W at its next update (c-SEA-4: the Undead agent at 163.000076, searching
 /// at 163.010056).
-pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32, ahead: bool) {
+pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
     let Some(agent) = state.captain_agents.get_mut(&key) else {
         return;
     };
     if agent.goal.is_none() || agent.done {
         return;
     }
-    // Cut back by its last step when its place is an update ahead; the small
-    // range check's re-order stops it where it is (c-SEA-4: at 170.0 at
-    // (10596.498, 5698.975), 0.029419 s after its update).
-    let dt = if ahead {
-        sub(sub(at, agent.since), agent.step)
-    } else {
-        sub(at, agent.since)
-    };
+    // It stops where it is (c-SEA-4: at 170.0 at (10596.498, 5698.975),
+    // 0.029419 s after its update).
+    let dt = sub(at, agent.since);
     agent.origin = [
         add(agent.origin[0], mul(agent.velocity[0], dt)),
         add(agent.origin[1], mul(agent.velocity[1], dt)),
@@ -2407,10 +2395,13 @@ pub(super) fn agent_arrivals_due(state: &mut State) -> Vec<(i32, u32)> {
         if agent.w + 1 < agent.walk.len() {
             continue;
         }
-        // PROVISIONAL: its place of its last update; ours walks an update
-        // ahead of the game's from a corner of 170.210083 (A-sea4agent170).
-        let _ = clock;
-        let place = agent.origin;
+        // Its place at this update, moved on from its last one (SPEC-0027;
+        // c-SEA-4: the Human agent at 181.671249, 6.140 cells).
+        let dt = sub(clock, agent.since);
+        let place = [
+            add(agent.origin[0], mul(agent.velocity[0], dt)),
+            add(agent.origin[1], mul(agent.velocity[1], dt)),
+        ];
         let at = to_cells(place);
         let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
         if real(add(mul(dx, dx), mul(dy, dy))) > AGENT_REACH {
@@ -2466,7 +2457,6 @@ pub(super) fn agents_update(state: &mut State) {
 }
 
 fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32; 2], again: bool) {
-    let was_moving = agent.velocity != [0, 0];
     let at = to_cells(agent.origin);
     let kind = usize::from((agent.owner & 0xF) as u8);
     if agent.done {
@@ -2485,7 +2475,6 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         }
         agent.searched = false;
     }
-    let searched_now = !agent.searched;
     if !agent.searched {
         // The group's search first, in its player's window table.
         if std::mem::take(&mut agent.group_search)
@@ -2635,24 +2624,16 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         agent.waited = true;
         return;
     }
-    // A turn of more than a little stops it for an update (c-SEA-4: 0.27 at
-    // 159.202972 stopping; 0.088 at 158.090286 and the Undead agent's 0.2107
-    // at 162.531052 not).
-    // PROVISIONAL: the limit (`AGENT_WINDOW`) is bounded by these cases, not read.
-    let small = d.abs() <= AGENT_WINDOW;
-    // From standing it moves in this update when its aim lies within 0.1
+    // Walking or standing, it moves in this update when its aim lies within 0.1
     // of its heading at the update's start, else it stands and turns (the
     // propWin rule of SPEC-0018 with the agent's 0.1; c-SEA-4: the Undead
     // agent walking at once at 163.010056, 0.0416 off; turning first at
     // 164.781372, 0.1896 off), also right after a wait (c-SEA-4: the Human
     // agent at 159.652, its heading kept through the wait).
-    let walk = if was_moving {
-        turned && agent.ready && small
-    } else {
-        // Not after a block: it walks when facing (c-SEA-4: the Undead agent
-        // at 178.218430, 0.0109 off after its turns).
-        d.abs() < AGENT_PROP_WINDOW
-    };
+    // So does a walking one at a corner (SPEC-0027, "Turn, then go"; c-SEA-4:
+    // 0.27 at 159.202972 and 0.16 at 161.842483 standing, 0.088 at 158.090286
+    // walking on; the Undead agent standing at 162.531052 on 0.2066).
+    let walk = d.abs() < AGENT_PROP_WINDOW;
     // Its look-ahead: a moving unit in its way makes it wait (SPEC-0021;
     // c-SEA-4: the Blood Mage at 159.352661, a wait of 4). A standing one
     // looks ahead also when it does not walk yet (c-SEA-4: the Undead agent
@@ -2714,4 +2695,13 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     }
     agent.ready = turned;
     let _ = key;
+}
+
+impl CaptainAgent {
+    /// On its way: a goal not reached, whether it stands this update to
+    /// turn or wait (c-SEA-4: the Undead agent standing at 162.531052, ghoul
+    /// 42830 capped at 162.560989).
+    pub(super) fn on_its_way(&self) -> bool {
+        self.goal.is_some() && !self.done && !self.arrived
+    }
 }

@@ -4378,7 +4378,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             .and_then(|k| state.captain_agents.get(&k))
         {
             Some(agent)
-                if agent.velocity != [0, 0]
+                if agent.on_its_way()
                     && real_of(speed) > real_of(agent.speed)
                     && matches!(m.order, Order::Point)
                     && state.captain_walkers.contains_key(&h) =>
@@ -4449,10 +4449,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         {
             state.captain_targets.insert(h, (m.given, state.move_clock));
             let min = [state.world_bounds[0], state.world_bounds[1]];
-            // The agent's place of its last update, the agents updating after
-            // the units (c-SEA-4: ghoul 43414 at 162.950180 to (9111.527,
-            // 4769.916), the agent's place of 162.920242).
-            let refreshed = absolute(agent.origin, min);
+            // The agent's place now, moved on from its last update, the agents
+            // updating after the units (c-SEA-4: ghoul 43414 at 162.950180 to
+            // (9111.527, 4769.916)).
+            let dt = sub(state.move_clock, agent.since);
+            let now = [
+                add(agent.origin[0], mul(agent.velocity[0], dt)),
+                add(agent.origin[1], mul(agent.velocity[1], dt)),
+            ];
+            let refreshed = absolute(now, min);
             // A walker whose target point moved searches again at once,
             // keeping its walk (c-SEA-4: ghoul 42894 at 162.950201, its path
             // to the agent's new place, no record taken).

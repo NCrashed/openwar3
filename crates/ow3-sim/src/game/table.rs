@@ -10878,9 +10878,19 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
 /// cluster group, one record per member holding its current order; the
 /// old records go at the end of the tick after `end_frees` (SPEC-0027;
 /// c-SEA-4: the Human captain at 181.000000 and 181.102432).
-/// PROVISIONAL: the agent's goal is kept.
+/// The agent walks to the captain's target's place (c-SEA-4: the Human
+/// agent at 181.102432 to murloc 36818, arriving at 181.671249).
 fn captain_group_step(state: &mut super::State, key: i32, end_frees: &mut Vec<u32>) {
     let tick = state.table.now;
+    if let Some(t) = state.table.attack_targets.get(&key).copied()
+        && let Some(at) = super::movement::position_of(state, t)
+        && let Some(agent) = state.captain_agents.get(&key)
+    {
+        let min = [state.world_bounds[0], state.world_bounds[1]];
+        let (owner, speed) = (agent.owner, agent.speed);
+        let from = super::movement::absolute(agent.origin, min);
+        super::follow::agent_order(state, key, owner, from, at, speed);
+    }
     let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
     let helper = state.table.take(tick, "walk: search helper");
     let walk = state.table.take_n(tick, 2, "captain: agent walk");
@@ -11070,6 +11080,9 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     // So does the captain's agent (c-SEA-4: standing at (10596.498, 5698.975)
     // in the Crypt Lord's search of 170.000519).
     super::follow::agent_reordered(state, key, second, false);
+    if let Some(at) = super::movement::position_of(state, enemy) {
+        super::follow::agent_goal(state, key, at);
+    }
     let mut transients = Vec::new();
     for &h in &members {
         super::movement::captain_attack_moved(state, h, at, enemy);

@@ -2335,6 +2335,31 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32, ahead: bool)
     agent.ready = false;
 }
 
+/// Captain `key`'s agent, re-ordered, walks to `goal` (absolute world): a
+/// new goal drops its walk, searched again from its place (SPEC-0027,
+/// steps 3, 1a and 5; c-SEA-4: the Human agent to murloc 36818's place at
+/// 180.5).
+pub(super) fn agent_goal(state: &mut State, key: i32, goal: [u32; 2]) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let goal = super::movement::relative(goal, min);
+    let Some(agent) = state.captain_agents.get_mut(&key) else {
+        return;
+    };
+    if agent.goal == Some(goal) {
+        return;
+    }
+    agent.goal = Some(goal);
+    agent.group_search = true;
+    agent.searched = false;
+    agent.reblocked = false;
+    agent.arrived = false;
+    agent.local.clear();
+    agent.walk.clear();
+    agent.w = 0;
+    agent.advance = false;
+    agent.done = false;
+}
+
 /// Captain `key` of player `owner` gets its agent standing at `at`
 /// (absolute world), if it has none yet.
 pub(super) fn agent_stand(state: &mut State, key: i32, owner: i32, at: [u32; 2]) {

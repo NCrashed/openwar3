@@ -354,10 +354,17 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   4. a target and no next target: the enemy becomes the next target
      (36788 at 180.5, 40672 at 170.0); no order;
   5. a target and a next target: only if the enemy is attacking some
-     unit at that moment, each member is offered that enemy, in group
-     order: most likely the member the enemy attacks takes it as its attack target
-     at once (no acquisition check; footman 41519, attacked by nmrm 36720
-     since 180.194321, at 181.000000). Then, when a hero member's attack
+     unit at that moment, every member's attack gets a notice "this
+     enemy attacks that unit", in group order (all members passed the
+     notice's tests: alliance, owner, able to attack the enemy). The
+     attack decides itself whether to take the enemy as its target at
+     once (no acquisition check, no record otherwise): at 181.000000
+     footman 41519 (attacked by nmrm 36720 since 180.194321, its target
+     then murloc 36818) took 36720 and the other three kept theirs; at
+     181.501602 nmrr 36758, new and attacking 41519 (whose target was
+     36720), was offered to all four and none took it, so the hand made
+     no record. The attack's own rule for taking it was not read (most
+     likely the call-for-help response of SPEC-0019). Then, when a hero member's attack
      target differs from the captain's target, the hero's target becomes
      the captain's target and the captain gives the group step without a
      new order: its agent's walk, a cluster group, one record per member

@@ -2613,7 +2613,10 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     // 0.5062 to 40672's place, 0.7127 to the corner).
     let waiting = agent.wait > 0;
     let heading_before = agent.heading;
-    let toward = if waiting { goal } else { aim };
+    // Its goal here is its W point (c-SEA-4: the Human agent waiting at
+    // 159.35 .. 159.65 with no turn, its W straight ahead).
+    let w_goal = agent.walk.get(agent.w).map_or(goal, |&w| to_world(w));
+    let toward = if waiting { w_goal } else { aim };
     let dir =
         super::movement::angle(sub(toward[0], agent.origin[0]), sub(toward[1], agent.origin[1]));
     let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
@@ -2641,14 +2644,14 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     // of its heading at the update's start, else it stands and turns (the
     // propWin rule of SPEC-0018 with the agent's 0.1; c-SEA-4: the Undead
     // agent walking at once at 163.010056, 0.0416 off; turning first at
-    // 164.781372, 0.1896 off). After a wait it first turns for an update
-    // (c-SEA-4: the Human agent of 158.12 .. 158.5, PROVISIONAL).
+    // 164.781372, 0.1896 off), also right after a wait (c-SEA-4: the Human
+    // agent at 159.652, its heading kept through the wait).
     let walk = if was_moving {
         turned && agent.ready && small
     } else {
         // Not after a block: it walks when facing (c-SEA-4: the Undead agent
         // at 178.218430, 0.0109 off after its turns).
-        d.abs() < AGENT_PROP_WINDOW && (agent.ready || searched_now || !agent.waited)
+        d.abs() < AGENT_PROP_WINDOW
     };
     // Its look-ahead: a moving unit in its way makes it wait (SPEC-0021;
     // c-SEA-4: the Blood Mage at 159.352661, a wait of 4). A standing one

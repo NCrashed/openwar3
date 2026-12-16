@@ -1663,6 +1663,7 @@ fn damage_unit(
         if f32::from_bits(damage) > 0.0
             && let Some(attacker) = source
         {
+            super::table::poison_hit(&mut state.borrow_mut(), target, attacker);
             super::movement::flee_test(&mut state.borrow_mut(), target, attacker, life);
         }
     }

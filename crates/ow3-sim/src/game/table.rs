@@ -11223,6 +11223,11 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                 }
                 continue;
             }
+            // A member casting gets none (c-SEA-4: the Blood Mage on its Flame
+            // Strike at 181.671249).
+            if state.unit(Some(h)).is_some_and(|u| u.casting.is_some()) {
+                continue;
+            }
             let e = state.table.take(tick, "AI captain: arrival member order");
             // One whose record went with its pick-up keeps what it has
             // (c-SEA-4: the Crypt Lord's 79542 at 179.480804).
@@ -11255,8 +11260,13 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         let helper = state.table.take(tick, "walk: search helper");
         let walk = state.table.take_n(tick, 2, "walk: cluster and path");
         state.table.free(tick, helper, "walk: search helper");
-        // Its walk before goes at its next update (c-SEA-4: 79294, 79293 at
-        // 179.510742).
+        // Its walk before goes at its next update, after a group freed there
+        // (c-SEA-4: 79294, 79293 at 179.510742; 80623, then 80427, 80426 at
+        // 181.701187).
+        let next_cycle = super::movement::next_update_tick(state) + 1;
+        if away.is_empty() {
+            state.table.late_frees.push((next_cycle, group));
+        }
         if let Some(before) = state.table.agent_walks.insert(key, walk) {
             for &e in before.iter().rev() {
                 state.table.late_frees.push((state.ticks + 6, e));
@@ -11270,10 +11280,11 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         // Holding a member's move request, one cycle after that ends, at the
         // next update (SPEC-0027, "When the cluster group is freed"; c-SEA-4:
         // 79809 at 179.540680).
-        // PROVISIONAL: the cycles counted as 7 and 6 ticks.
-        let later = state.ticks + 7;
-        let group_at = if away.is_empty() { later } else { state.ticks + 12 };
-        state.table.late_frees.push((group_at, group));
+        // PROVISIONAL: the move request's case counted as 12 ticks.
+        let later = next_cycle;
+        if !away.is_empty() {
+            state.table.late_frees.push((state.ticks + 12, group));
+        }
         let walk = state.table.attack_pairs.remove(&key).unwrap_or_default();
         for e in walk.into_iter().rev() {
             state.table.late_frees.push((later, e));
@@ -11955,4 +11966,43 @@ pub(super) fn beetles_corpse_removed(state: &mut super::State, h: u32, corpse: u
         state.table.defer(e, "beetles: corpse");
     }
     state.table.defer(parts[1], "beetles: corpse removal");
+}
+
+/// Unit `target` hit by `attacker` (SPEC-0027, "Computer units moving away
+/// when hit"; c-SEA-4: murloc 36720 on footman 41519 at 181.731125): an
+/// attacker with Envenomed Weapons (`Aven`) poisons it, its poison and the
+/// poison's damage over time taking two records, before the move-away
+/// test.
+/// PROVISIONAL: a hit on a unit still poisoned takes none; the records'
+/// free and the poison's duration (the ability's) are not read.
+pub(super) fn poison_hit(state: &mut super::State, target: u32, attacker: u32) {
+    let Some(a) = state.unit(Some(attacker)) else {
+        return;
+    };
+    let Some(level) = state
+        .data
+        .units
+        .get(&a.type_id)
+        .and_then(|t| {
+            t.abilities
+                .iter()
+                .find(|&&ab| &ability_code(state, ab) == b"Aven")
+        })
+        .and_then(|ab| state.data.abilities.get(ab))
+        .and_then(|d| d.per_level.first().copied())
+    else {
+        return;
+    };
+    let clock = state.move_clock;
+    if state
+        .poisoned
+        .get(&target)
+        .is_some_and(|&until| f32::from_bits(until) > f32::from_bits(clock))
+    {
+        return;
+    }
+    let until = ow3_math::add(clock, level.duration);
+    state.poisoned.insert(target, until);
+    let tick = state.table.now;
+    state.table.take_n(tick, 2, "poison: effect");
 }

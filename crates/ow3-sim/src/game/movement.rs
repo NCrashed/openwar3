@@ -1225,20 +1225,48 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 }
             }
         }
-        let speed = (!held.iter().any(|&h| h) && !arrived.iter().any(|&a| a)).then(|| {
-            let speeds: Vec<u32> = cluster
-                .members
-                .iter()
-                .filter_map(|&h| state.unit(Some(h)))
-                .map(|u| state.data.units.get(&u.type_id).map_or(0, |t| t.speed))
-                .collect();
-            speeds[1..].iter().fold(
-                speeds[0],
-                |a, &s| {
-                    if real_of(s) < real_of(a) { s } else { a }
-                },
-            )
-        });
+        // A member arriving at this update, tested on its place after this
+        // update's step, lifts the group speed at once for all (SPEC-0025,
+        // "Group speed"; c-SEA-4: footman 41519 at 119.332626, the Blood Mage
+        // at its own speed from that update).
+        let w_now = cluster.waypoints[cluster.current];
+        let arriving = !went_on
+            && cluster.members.iter().zip(&cluster.offsets).any(|(&h, o)| {
+                state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .is_some_and(|mv| {
+                        if mv.next_update > tick || mv.arrived {
+                            return false;
+                        }
+                        let p = mul_both(mv.position(state.move_clock), CELL);
+                        let place = [add(w_now[0], o[0]), add(w_now[1], o[1])];
+                        let (dx, dy) = (sub(place[0], p[0]), sub(place[1], p[1]));
+                        real_of(add(mul(dx, dx), mul(dy, dy))) <= real_of(mul(ARRIVAL, ARRIVAL))
+                    })
+            });
+        // Members arrived at the last waypoint leave at this step and count no
+        // more; a cluster left with one member has no group speed (c-SEA-4:
+        // the Human cluster at 137.872330 back to 270 after footman 41519 left;
+        // the Blood Mage alone at its own 300 after 119.332626).
+        let at_last = cluster.current + 1 == cluster.waypoints.len();
+        let staying = arrived.iter().filter(|&&a| !(at_last && a)).count();
+        let arrived_counted = !at_last && arrived.iter().any(|&a| a);
+        let speed = (!held.iter().any(|&h| h) && !arriving && !arrived_counted && staying >= 2)
+            .then(|| {
+                let speeds: Vec<u32> = cluster
+                    .members
+                    .iter()
+                    .filter_map(|&h| state.unit(Some(h)))
+                    .map(|u| state.data.units.get(&u.type_id).map_or(0, |t| t.speed))
+                    .collect();
+                speeds[1..].iter().fold(
+                    speeds[0],
+                    |a, &s| {
+                        if real_of(s) < real_of(a) { s } else { a }
+                    },
+                )
+            });
         let last = cluster.current + 1 == cluster.waypoints.len();
         let size = cluster.members.len();
         for (i, &h) in cluster.members.iter().enumerate() {

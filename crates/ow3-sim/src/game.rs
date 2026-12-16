@@ -1231,6 +1231,9 @@ pub struct State {
     /// Set while an attack is chased or a target acquired: those orders
     /// arm no Carrion Beetles check (SPEC-0041).
     beetles_quiet: bool,
+    /// Casters of a Flame Strike walked to: its mover comes at the cast's
+    /// start (`cast::start`).
+    flame_pending: BTreeSet<u32>,
     /// Heroes that dropped an item at their updates of this tick: (hero,
     /// item, point), for `widgets::items_dropped`.
     dropped: Vec<(u32, u32, [u32; 2])>,
@@ -1718,6 +1721,7 @@ impl State {
             picked_events: Vec::new(),
             beetle_checks: BTreeMap::new(),
             beetles_quiet: false,
+            flame_pending: BTreeSet::new(),
             dropped: Vec::new(),
             reviving: BTreeMap::new(),
             creep_casts: Vec::new(),

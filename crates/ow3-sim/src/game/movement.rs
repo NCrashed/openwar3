@@ -8296,6 +8296,36 @@ pub(super) fn retaliate(
             CALL_COOLDOWN
         };
         v.call_until = (now + cooldown).to_bits();
+        // A captain's member's call runs its captain's enemy step with the
+        // attacker (SPEC-0027, step 1a; c-SEA-4: footman 41519 hit by murloc
+        // 36818 at 181.102432).
+        if let Some(key) = super::table::captain_key(state, victim)
+            && key >= super::table::ATTACK_CAPTAIN
+            && state.table.attack_members.get(&key).is_some_and(|m| m.contains(&victim))
+        {
+            let at = state.timers.time();
+            // After a switch the player's hero-spell check runs 0.001 s later:
+            // a member hero with Flame Strike ready casts it on the attacker
+            // (SPEC-0039, "Flame strike ordered by a computer player's hero
+            // AI"; c-SEA-4: the Blood Mage on 36818 at 181.102432).
+            // PROVISIONAL: what starts the check and its tests are not read.
+            if super::table::captain_enemy_step(state, key, attacker, at)
+                && let Some(point) = position_of(state, attacker)
+            {
+                let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
+                for m in members {
+                    if !state.unit(Some(m)).is_some_and(|u| u.alive && crate::data::is_hero(u.type_id)) {
+                        continue;
+                    }
+                    state.table.ai_spell_order = true;
+                    let cast = super::cast::point_order(state, m, "flamestrike", point) == Some(true);
+                    state.table.ai_spell_order = false;
+                    if cast {
+                        break;
+                    }
+                }
+            }
+        }
     }
     // The other members of the victim's group try their own calls, whether
     // the victim's call was made or not (SPEC-0030, "Groups").

@@ -460,7 +460,9 @@ pub(super) fn point_order(state: &mut State, h: u32, name: &str, at: [u32; 2]) -
     }
     // Its objects (SPEC-0024; c-RZJ-1: the Blizzard order of 2.5).
     super::table::spell_point_ordered(state, h, false);
-    flame_mover(state, h, ability);
+    // Walking to it, its Flame Strike's mover comes 0.01 s after the cast
+    // starts (c-SEA-4: the Blood Mage, start 181.162399, mover 181.172287).
+    state.flame_pending.insert(h);
     Some(true)
 }
 
@@ -645,6 +647,11 @@ const BLIZZARD_BUFF: u32 = 0x3F7D_70A4;
 /// The cast of `h` starts in tick `tick`: the effect `castpt` later.
 pub(super) fn start(state: &mut State, h: u32, tick: u64) {
     super::table::cast_started(state, h);
+    if state.flame_pending.remove(&h)
+        && let Some(c) = state.unit(Some(h)).and_then(|u| u.casting)
+    {
+        flame_mover(state, h, c.ability);
+    }
     let Some(u) = state.unit(Some(h)) else {
         return;
     };

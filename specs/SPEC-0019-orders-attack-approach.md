@@ -711,7 +711,27 @@ time to time:
   nothing ran at 178.013855, and both searches ran at its next update,
   178.038803 (high-level limits 5000 and 400, then the local search).
   Most likely the same holds for the walks taken at the attack's other
-  events (cooldown end, a new target); not read. The goal is the target's position at the start of the tick
+  events (cooldown end, a new target).
+  For the cooldown end this was read in the game. A new walk taken at
+  an event between the unit's updates stops the unit at once, at the
+  event's time:
+  - its position is set to the position of its last update plus its
+    velocity times the time since that update;
+  - its velocity becomes 0;
+  - at its next update it searches from there and sets its velocity;
+    that update makes no step, so the first step comes one update
+    later.
+  So a walk re-made between updates costs the unit a part of a step.
+  This is an extra commit between updates (SPEC-0018). `c-SEA-4` ghoul
+  42830 chasing troll 40672 (`c-SEA-4.ghoul42830-177.92-178.25.tsv`):
+  - update 177.919052 at 10783.994, velocity 269.995;
+  - cooldown end at 177.929031 (0.009979 later): position 10786.688,
+    velocity 0;
+  - searches at 177.948990, no step there;
+  - steps of 8.082 from 177.978928 (10794.770);
+  - within reach at 178.158554 (10843.262), stands and turns;
+  - reached range at 178.188492.
+  The goal is the target's position at the start of the tick
   in which the backswing ends (in `c-RXR-1` rifleman 9's backswing
   ended in 5053 and its goal was grunt 15's position at the start of
   5053, not at its end; all agent commits match with this). It moves

@@ -120,7 +120,13 @@ pub(super) fn coming_update_time(state: &State) -> Option<u32> {
 pub(super) fn next_update_tick(state: &State) -> u64 {
     let next = add(state.update_time, UPDATE_STEP);
     let mut tick = state.ticks + 1;
-    let mut end = add(add(add(state.move_clock, crate::timers::TICK), crate::timers::TICK), crate::timers::TICK);
+    let mut end = add(
+        add(
+            add(state.move_clock, crate::timers::TICK),
+            crate::timers::TICK,
+        ),
+        crate::timers::TICK,
+    );
     while real_of(next) > real_of(end) && tick < state.ticks + 12 {
         tick += 1;
         end = add(end, crate::timers::TICK);
@@ -1909,7 +1915,9 @@ pub(super) fn ai_build_order(
         // A wisp at work when ordered searches in the cluster's first update
         // (c-SEA-4: wisp 43321, ordered at 173.598038, searching at
         // 173.603027).
-        let was_working = state.unit(Some(worker)).is_some_and(|u| u.harvest.is_some());
+        let was_working = state
+            .unit(Some(worker))
+            .is_some_and(|u| u.harvest.is_some());
         order(state, worker, Order::Build { type_id }, type_id, site);
         ai_reassigned(state, worker, false);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
@@ -4441,12 +4449,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         {
             state.captain_targets.insert(h, (m.given, state.move_clock));
             let min = [state.world_bounds[0], state.world_bounds[1]];
-            let dt = sub(state.move_clock, agent.since);
-            let now = [
-                add(agent.origin[0], mul(agent.velocity[0], dt)),
-                add(agent.origin[1], mul(agent.velocity[1], dt)),
-            ];
-            let refreshed = absolute(now, min);
+            // The agent's place of its last update, the agents updating after
+            // the units (c-SEA-4: ghoul 43414 at 162.950180 to (9111.527,
+            // 4769.916), the agent's place of 162.920242).
+            let refreshed = absolute(agent.origin, min);
             // A walker whose target point moved searches again at once,
             // keeping its walk (c-SEA-4: ghoul 42894 at 162.950201, its path
             // to the agent's new place, no record taken).
@@ -8301,7 +8307,11 @@ pub(super) fn retaliate(
         // 36818 at 181.102432).
         if let Some(key) = super::table::captain_key(state, victim)
             && key >= super::table::ATTACK_CAPTAIN
-            && state.table.attack_members.get(&key).is_some_and(|m| m.contains(&victim))
+            && state
+                .table
+                .attack_members
+                .get(&key)
+                .is_some_and(|m| m.contains(&victim))
         {
             let at = state.timers.time();
             // After a switch the player's hero-spell check runs 0.001 s later:
@@ -8312,13 +8322,22 @@ pub(super) fn retaliate(
             if super::table::captain_enemy_step(state, key, attacker, at)
                 && let Some(point) = position_of(state, attacker)
             {
-                let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
+                let members = state
+                    .table
+                    .attack_members
+                    .get(&key)
+                    .cloned()
+                    .unwrap_or_default();
                 for m in members {
-                    if !state.unit(Some(m)).is_some_and(|u| u.alive && crate::data::is_hero(u.type_id)) {
+                    if !state
+                        .unit(Some(m))
+                        .is_some_and(|u| u.alive && crate::data::is_hero(u.type_id))
+                    {
                         continue;
                     }
                     state.table.ai_spell_order = true;
-                    let cast = super::cast::point_order(state, m, "flamestrike", point) == Some(true);
+                    let cast =
+                        super::cast::point_order(state, m, "flamestrike", point) == Some(true);
                     state.table.ai_spell_order = false;
                     if cast {
                         break;
@@ -9743,8 +9762,12 @@ pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Opt
     // most 15 removals (SPEC-0026, "The reach test"; c-SEA-4: the Night Elf
     // Moon Well of 173.598038, all 331 queries of ours alike).
     // PROVISIONAL: searched as a unit of size class 2; the class is not read.
-    let to_cells =
-        |x: f32, y: f32| [((x - min[0]) / 32.0).to_bits(), ((y - min[1]) / 32.0).to_bits()];
+    let to_cells = |x: f32, y: f32| {
+        [
+            ((x - min[0]) / 32.0).to_bits(),
+            ((y - min[1]) / 32.0).to_bits(),
+        ]
+    };
     let centre = to_cells(cx, cy);
     let reaches = |x: f32, y: f32| {
         state.grid.as_ref().is_none_or(|g| {
@@ -10111,7 +10134,10 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
 /// attacker's range plus 100 is taken), nor the distance from an attacker
 /// without an attack.
 pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u32) {
-    let Some(u) = state.unit(Some(h)).filter(|u| u.alive && u.illusion.is_none()) else {
+    let Some(u) = state
+        .unit(Some(h))
+        .filter(|u| u.alive && u.illusion.is_none())
+    else {
         return;
     };
     let computer = state
@@ -10134,7 +10160,10 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     let Some(data) = state.data.units.get(&u.type_id) else {
         return;
     };
-    let Some(a) = state.unit(Some(attacker)).filter(|a| a.alive && !a.attack_removed) else {
+    let Some(a) = state
+        .unit(Some(attacker))
+        .filter(|a| a.alive && !a.attack_removed)
+    else {
         return;
     };
     let Some(ad) = state.data.units.get(&a.type_id) else {
@@ -10148,10 +10177,13 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     let max = real_of(u.life.max);
     let own = super::attack::weapon_for(state, u.type_id, Some(attacker)).map(|w| real_of(w.range));
     let ra = super::attack::weapon_for(state, a.type_id, Some(h)).map_or(0.0, |w| real_of(w.range));
-    let target = u.attack.map(|t| t.target).or(match u.movement.map(|m| m.order) {
-        Some(Order::Attack { target }) => Some(target),
-        _ => None,
-    });
+    let target = u
+        .attack
+        .map(|t| t.target)
+        .or(match u.movement.map(|m| m.order) {
+            Some(Order::Attack { target }) => Some(target),
+            _ => None,
+        });
     let flees = match own {
         None => true,
         Some(rm) => {

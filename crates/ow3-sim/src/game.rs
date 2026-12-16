@@ -1234,6 +1234,8 @@ pub struct State {
     /// Casters of a Flame Strike walked to: its mover comes at the cast's
     /// start (`cast::start`).
     flame_pending: BTreeSet<u32>,
+    /// Attack-moves held aside through a cast (`movement::hold_attack_move`).
+    held_attack_moves: BTreeMap<u32, movement::AttackMove>,
     /// Heroes that dropped an item at their updates of this tick: (hero,
     /// item, point), for `widgets::items_dropped`.
     dropped: Vec<(u32, u32, [u32; 2])>,
@@ -1722,6 +1724,7 @@ impl State {
             beetle_checks: BTreeMap::new(),
             beetles_quiet: false,
             flame_pending: BTreeSet::new(),
+            held_attack_moves: BTreeMap::new(),
             dropped: Vec::new(),
             reviving: BTreeMap::new(),
             creep_casts: Vec::new(),

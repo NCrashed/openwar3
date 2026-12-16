@@ -2188,6 +2188,7 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
             bounce(s, h, c, &n, BounceKind::Roots);
         }
         b"AHfs" => flame_strike(s, h, c, &n),
+        b"AUcb" => beetles_effect(s, h, c, &n),
         // A wave from the caster towards the point, DataA long and Area
         // wide: the enemy ground units in it are thrown up, stunned for
         // DataD and then Dur (heroes HeroDur), and take DataC when they
@@ -4266,6 +4267,7 @@ pub(super) fn beetle_checks_due(state: &mut State, before: Option<u32>) {
         };
         state.table_at(q);
         super::table::beetles_ordered(state, h);
+        movement::hold_attack_move(state, h);
         let casting = Casting {
             order_id: BEETLES_ORDER,
             ability,
@@ -4321,4 +4323,57 @@ fn corpse_for(state: &State, h: u32, range: u32) -> Option<u32> {
         })
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|(_, o)| o)
+}
+
+/// The effect of Carrion Beetles on the corpse at the cast's point: a
+/// beetle of the caster's player made at the corpse, the corpse removed
+/// (SPEC-0041; c-SEA-4: the Crypt Lord at 181.531540, beetle 39552 from
+/// 35748's corpse).
+/// PROVISIONAL: one beetle; the beetle's timed life, limit and the
+/// captain's records for it are not done.
+fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLevel) {
+    let Some(at) = c.point else {
+        return;
+    };
+    let corpse = s
+        .units
+        .iter()
+        .copied()
+        .filter(|&o| {
+            s.unit(Some(o))
+                .is_some_and(|t| !t.alive && t.entries.dead_corpse.is_some())
+        })
+        .min_by(|&a, &b| {
+            let d = |o: u32| {
+                s.unit(Some(o)).map_or(f32::INFINITY, |t| {
+                    let (dx, dy) = (
+                        f32::from_bits(t.x) - f32::from_bits(at[0]),
+                        f32::from_bits(t.y) - f32::from_bits(at[1]),
+                    );
+                    dx * dx + dy * dy
+                })
+            };
+            d(a).total_cmp(&d(b)).then(a.cmp(&b))
+        });
+    let Some(corpse) = corpse else {
+        return;
+    };
+    let Some((owner, facing)) = s.unit(Some(h)).map(|u| (u.owner, u.facing)) else {
+        return;
+    };
+    let Some(place) = s.unit(Some(corpse)).map(|t| [t.x, t.y]) else {
+        return;
+    };
+    let beetle = super::widgets::create_unit(
+        s,
+        owner,
+        n.unit_id,
+        [place[0], place[1], super::facing::to_degrees(facing)],
+    );
+    let _ = beetle;
+    super::table::beetles_corpse_removed(s, h, corpse);
+    // Its check comes again 0.02 s after the cooldown's end, the pending one
+    // cancelled (c-SEA-4: 187.529068 + 0.02).
+    s.beetle_checks
+        .insert(h, add(add(c.effect_q, n.cooldown), 0.02f32.to_bits()));
 }

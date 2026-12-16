@@ -10206,3 +10206,16 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
         super::table::ai_flee_walk(state, h);
     }
 }
+
+/// Unit `h` is ordered to cast: its attack-move is held aside for the
+/// cast, not taken up again by its periodic checks (SPEC-0041; c-SEA-4:
+/// the Crypt Lord's captain attack held through its Carrion Beetles of
+/// 181.062515).
+/// PROVISIONAL: its resumption at the cast's end is not done.
+pub(super) fn hold_attack_move(state: &mut State, h: u32) {
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(a) = u.attack_move.take()
+    {
+        state.held_attack_moves.insert(h, a);
+    }
+}

@@ -11776,7 +11776,8 @@ pub(super) fn beetles_ordered(state: &mut super::State, h: u32) {
     state.table.late_frees.push((state.ticks + 14, task_target));
     if let Some(e) = entries(state, h) {
         e.order = std::iter::once(target).chain(parts).collect();
-        e.cast_start = vec![ability_target];
+        // The ability target goes at the effect (`beetles_corpse_removed`).
+        e.impact = vec![ability_target];
     }
 }
 
@@ -11784,4 +11785,34 @@ pub(super) fn beetles_ordered(state: &mut super::State, h: u32) {
 /// helper freed at once, the cluster and the path.
 pub(super) fn beetles_ordered_walk(state: &mut super::State, h: u32) {
     walk_made_at_order(state, h);
+}
+
+/// The corpse `corpse` taken by hero `h`'s Carrion Beetles is removed: two
+/// objects; at the end of the tick the first, the death's objects it still
+/// holds (the newest first), the cast's ability target, the corpse's
+/// objects and the second (SPEC-0041; c-SEA-4: 80589, 79341 .. 79339,
+/// 80413, 35764 .. 35748, 80590 at 181.531631).
+pub(super) fn beetles_corpse_removed(state: &mut super::State, h: u32, corpse: u32) {
+    let tick = state.table.now;
+    let parts = state.table.take_n(tick, 2, "beetles: corpse removal");
+    let (queue, held) = held_dead(state, corpse);
+    let mut queue: Vec<u32> = queue
+        .into_iter()
+        .filter(|&e| state.table.creation_of(e) != u32::MAX)
+        .collect();
+    queue.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+    let target = entries(state, h)
+        .map(|e| std::mem::take(&mut e.impact))
+        .unwrap_or_default();
+    state.table.defer(parts[0], "beetles: corpse removal");
+    for e in queue {
+        state.table.defer(e, "beetles: corpse");
+    }
+    for e in target {
+        state.table.defer(e, "beetles: ability target");
+    }
+    for e in held.map(|(_, list)| list).unwrap_or_default() {
+        state.table.defer(e, "beetles: corpse");
+    }
+    state.table.defer(parts[1], "beetles: corpse removal");
 }

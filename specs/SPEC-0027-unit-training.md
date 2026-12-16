@@ -454,6 +454,21 @@ vectors
     not read.
   - Its aim choice is the unit one: 158.090286, index 20 -> 16, line
     tests of size class 0.
+  - At every update the start window of SPEC-0018 applies with the
+    agent's own values: turn rate 0.4 rad, window (`propWin`) 0.1 rad.
+    When the direction to its aim (from its place) differs from its
+    heading by less than 0.1, it walks in that update with that
+    direction as its heading (re-aims and small corners); otherwise it
+    stands that update (velocity 0) and turns by at most 0.4, and walks
+    from the first update that passes the test. Read for both attack
+    captains' agents (Human and Undead; both hold 6.25 / 8.4375 or
+    6.8784 / 0.4 / 0.1 as reach / speed / turn rate / window): Human
+    158.090286 (0.088) walks on, 159.202972 (0.27) stands, 161.842483
+    (0.16) stands, 180.708252 (0.017) and 181.222183 (0.056) walk on,
+    180.862930 (0.137) and 181.341934 (0.109) stand; Undead 162.531052
+    (aim from path point 23 to the end point (689.5, 537.5) in line,
+    0.2066) stands with velocity 0, turns to 0.2107 and walks at
+    162.560989.
   - When it has nothing to do (the target is its own place, no turn
     needed), it leaves the walk pair at once, and the pair is freed at
     the next check (152.092758).

@@ -79,6 +79,35 @@ flame strike its first hit only; the later waves and hits did nothing
 (test RYH; the same spells against units that were not paused, test
 RYI, did all of the above).
 
+### Flame strike ordered by a computer player's hero AI
+
+Read in `c-SEA-4` 170 .. 200 (Blood Mage 42608 of the Human computer
+player; vector `c-SEA-4.member-calls-170-200.tsv`). Partial.
+
+- The computer player has a hero-spell check, started with 0.001 s by
+  other AI events (a new start replaces a pending one); it is not
+  periodic. In 170 .. 200 the Human player's check ran twice, at
+  181.102432 and 191.600601, each 0.001 s after a call for help of a
+  member of its attack group (footman 41519 hit by murloc 36818;
+  footman 42667 hit by nmrm 36720) in the same tick, and each time
+  after the captain had switched its target to that attacker
+  (SPEC-0027, step 1a).
+- Both runs ordered the Blood Mage to cast Flame strike (852488) on the
+  attacker's position at that moment: (2637.25, -8289.0) for 36818,
+  (2874.72, -8368.01) for 36720. The cast itself is the one above.
+- The other 23 member calls of the Human group in 181.1 .. 200 started
+  no check. Between the two casts Flame strike was cooling down (10.5 s
+  apart); whether the check is started only when a spell is ready, or
+  started and finds nothing, was not separated (the 0.001 s start was
+  seen only with a cast). What starts the check (the call, the
+  captain's switch, or both), the tests (mana, cooldown, the number of
+  enemies in the area) and the choice of the point beyond "the
+  attacker's position" were not read.
+- The creeps' (player 12) computer AI ran the same check at 171.5,
+  182.0, 185.0, 188.0 and 189.5 and ordered nothing. The other computer
+  heroes (Crypt Lord, Blademaster, Priestess of the Moon) got no such
+  order in 170 .. 200.
+
 ## Edge cases
 
 - The paused-unit case above.

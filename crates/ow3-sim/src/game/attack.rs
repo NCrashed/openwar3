@@ -245,6 +245,10 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                     // (c-SEA-4: ghoul 42894 at 180.922806, one walk).
                     u.entries.cooldown_chased = u.cooldown_end;
                 }
+                // A walking unit stops there, its next update searching without
+                // a step (SPEC-0019, "After the swing"; c-SEA-4: ghoul 42830 at
+                // 177.929031).
+                super::movement::freeze_now(s, h);
                 super::movement::chase(s, h, a.target, a.order_id, None, false);
                 super::movement::no_renewal(s, h);
                 continue;

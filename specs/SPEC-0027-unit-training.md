@@ -688,6 +688,27 @@ Cases in `c-SEA-4`:
   ends), and an order record with the attacker as context (kept).
 - 43329's previous attack order ends at the end of the tick with its
   captain record, its acquisition records and its re-order parts.
+- Footman 41519 at 181.731125 (hit by murloc 36720, a poison attack)
+  gets the same records in the same order (vector
+  `c-SEA-4.foot41519-flee-181.73-records.tsv`):
+  - the poison of the hit comes first, with two records of its own (the
+    poison effect and its damage over time, both kept beyond 185);
+  - then the 14 order records, the walk (3) and the order record. That
+    record has the attacker first in its context, so a trace that names
+    the first unit lists it under 36720.
+  - The kept order records are freed at 182.868851, when the order
+    ends. The walk's cluster and path go at the next cluster update,
+    182.898697.
+  - End of the tick, in this order:
+    - the captain's arrival record holding 41519's order (181.671249);
+    - the transient order record;
+    - the task target set by the captain's small check at 181.0;
+    - the two task records of the attack's start (180.5);
+    - the 180.5 group order's member records, from the last;
+    - the five tasks and the task action of the new order, from the
+      last.
+  The ghoul had no poison records because the trolls' attack does not
+  poison.
 - Its order ended at 179.480804, when its captain gave its group a new
   order (the captain's records start that tick; not read further).
 - In the same tick as the order, 43329's path agent was placed at

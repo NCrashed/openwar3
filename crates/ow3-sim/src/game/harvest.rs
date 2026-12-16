@@ -3424,6 +3424,9 @@ fn pay_mines_to(state: &mut State, end: u32, before: Option<u32>) {
                     // this tick's events before it (c-SEA-1: nsea 9708 at 83.707245
                     // before the entangled mine's payment at 83.70742; a critter's
                     // end of wander at 82.7028 before the payment at 82.70732).
+                    // So do the walks of backswings ending before it (c-SEA-4: footman
+                    // 43219 at 181.593185, the payment at 181.595795).
+                    super::attack::after_swing_walks(state, Some(e));
                     super::widgets::critters_before(state, Some(e));
                     let tick = state.table.now;
                     state.table.flush_due(tick);

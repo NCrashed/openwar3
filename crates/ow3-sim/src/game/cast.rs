@@ -4370,7 +4370,9 @@ fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLe
         n.unit_id,
         [place[0], place[1], super::facing::to_degrees(facing)],
     );
-    let _ = beetle;
+    if let Some(beetle) = beetle {
+        super::table::unit_made(s, beetle);
+    }
     super::table::beetles_corpse_removed(s, h, corpse);
     // Its check comes again 0.02 s after the cooldown's end, the pending one
     // cancelled (c-SEA-4: 187.529068 + 0.02).

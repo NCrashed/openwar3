@@ -920,6 +920,12 @@ impl ObjectData {
                 .filter(|b| b.len() == 4)
                 .map_or(0, |b| i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
         };
+        // The summoned unit type, else a unit type in DataC (Carrion Beetles,
+        // `AUcb`: `ucs1`).
+        let unit_code = |id: Option<&String>, data_c: Option<&String>| match code(id) {
+            0 => code(data_c.filter(|t| t.trim().parse::<f32>().is_err())),
+            id => id,
+        };
         let cost = |v: Option<&String>| -> i32 {
             v.and_then(|v| v.trim().parse::<f32>().ok())
                 .map_or(0, |v| v as i32)
@@ -981,7 +987,10 @@ impl ObjectData {
                                 data_d: real(values[at + 9].as_ref()),
                                 data_e: real(values[at + 10].as_ref()),
                                 data_f: real(values[at + 11].as_ref()),
-                                unit_id: code(values[at + 12].as_ref()),
+                                unit_id: unit_code(
+                                    values[at + 12].as_ref(),
+                                    values[at + 5].as_ref(),
+                                ),
                                 cast: real(values[at + 13].as_ref()),
                             }
                         })

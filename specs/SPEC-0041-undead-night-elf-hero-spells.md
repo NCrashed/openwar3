@@ -232,9 +232,20 @@ open.
   when the order held before the cast (the captain's attack) goes on
   (its attack records of 182.629257). At the effect:
   one beetle (`ucs1` at level 1, unit 39552, owner the hero's player)
-  is made and the corpse is removed. Captain records are taken for the
-  beetle in the effect tick and at the next whole second (182.0), so
-  most likely the hero's captain takes it up. The cooldown runs 6.0 s
+  is made and the corpse is removed. In the effect tick, after the
+  beetle's 17 unit records: its computer player's AI makes a unit AI
+  for it (a unit list record and the unit AI record, both kept), which
+  gives it two orders at once (851972, then 851974; their records freed
+  at the end of the tick); the hero's attack captain takes it up and
+  orders it to move to a unit (order 851986 on a unit handle, with its
+  walk); then the Carrion Beetles buff on the beetle (the ability's mark
+  of its summon, kept); then the captain's records again and a second
+  move order on a unit with its walk (kept to the next whole second);
+  then the corpse's removal. At the next whole second (182.000000) the
+  captain's group order gives the beetle the attack (851983) on its
+  target's place, the old move order is freed (182.000092) and its walk
+  one update later (182.000565); the beetle takes the target (40672) at
+  once and walks. The cooldown runs 6.0 s
   from the effect. Records of the effect tick: vector
   `c-SEA-4.cryptlord-beetle-effect-181.53-records.tsv`.
 - Records of the order: see the vector (order target, task action,

@@ -10815,14 +10815,13 @@ fn captain_group_step(state: &mut super::State, key: i32, end_frees: &mut Vec<u3
 /// Step 5 of what attack captain `key` does with `enemy` its check hands
 /// it, with a target and a next target (SPEC-0027, "What the captain does
 /// with each enemy a check hands it"; c-SEA-4: the Human captain and nmrm
-/// 36720 at 181.000000): with the enemy attacking a unit, the member it
-/// attacks takes it as its attack target (two task targets, the second
-/// freed at the end of the tick, and a walk); then, a hero member's target
+/// 36720 at 181.000000): with the enemy attacking a unit, each member that
+/// takes it as its attack target makes two task targets, the second freed
+/// at the end of the tick, and a walk; then, a hero member's target
 /// differing from the captain's, the captain takes it: its agent's walk, a
 /// cluster group, each member a record holding its order, the old ones
 /// freed at the end of the tick.
-/// PROVISIONAL: the member taking it is the one the enemy attacks (the
-/// comparison is not read); the agent's goal is kept.
+/// PROVISIONAL: the agent's goal is kept.
 fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
     // Offered once (c-SEA-4: troll 40642 at 171.0, attacking nothing, not
     // offered again at the calls of 175.129852).
@@ -10840,15 +10839,26 @@ fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
                 _ => None,
             })
     });
-    let Some(attacked) = attacked else {
+    if attacked.is_none() {
         return;
-    };
+    }
     let Some(at) = super::movement::position_of(state, enemy) else {
         return;
     };
     let mut end_frees = Vec::new();
-    if members.contains(&attacked) {
-        let h = attacked;
+    // Every member's attack is told, in group order, and takes the enemy
+    // by its own rating (c-SEA-4: footman 41519 taking nmrm 36720 at
+    // 181.000000; nmrr 36758 taken by none at 181.501602, 41519 keeping
+    // 36720).
+    // PROVISIONAL: the attack's rule is not read; a member casting or
+    // without a target does not take it.
+    for &h in &members {
+        let takes = state.unit(Some(h)).is_some_and(|u| u.alive && u.casting.is_none())
+            && attack_target_of(state, h)
+                .is_some_and(|c| c != enemy && super::movement::notice_takes(state, h, c, enemy));
+        if !takes {
+            continue;
+        }
         let kept = state.table.take(tick, "captain: offer task target");
         let transient = state.table.take(tick, "captain: offer task target");
         let old = entries(state, h).and_then(|e| {

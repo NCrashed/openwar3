@@ -7518,6 +7518,12 @@ fn prefers(state: &State, h: u32, current: u32, other: u32) -> bool {
     prefers_by(state, h, current, other, threat)
 }
 
+/// Whether unit `h`, attacking `current`, takes `other` when told that
+/// `other` attacks some unit (SPEC-0027, step 5): by its rating.
+pub(super) fn notice_takes(state: &State, h: u32, current: u32, other: u32) -> bool {
+    prefers(state, h, current, other)
+}
+
 /// [`prefers`] with the threat rating `threat`.
 fn prefers_by(
     state: &State,

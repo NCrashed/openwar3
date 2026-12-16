@@ -238,6 +238,9 @@ pub struct ObjectTable {
     ai_ancient_tail: Vec<u32>,
     /// A unit is being made by the end of its training (`unit_made`).
     pub training_made: bool,
+    /// A unit is being summoned for a computer player: its unit AI keeps
+    /// its two, the rest come with its captain (`summon_taken_up`).
+    pub summon_made: bool,
     /// Parts retained between that building's unit layout and construction
     /// layout: a computer-tail part, then the start and event objects.
     ai_construction_tail: Option<u32>,
@@ -443,6 +446,7 @@ impl ObjectTable {
             ai_ancient_constructing: false,
             ai_ancient_tail: Vec::new(),
             training_made: false,
+            summon_made: false,
             ai_construction_tail: None,
             ai_construction_start: None,
             ai_wisp_construction_tail: Vec::new(),
@@ -1389,6 +1393,17 @@ const UNIT_PLAIN: Making = Making {
     level: &[],
     corpse: &[14, 13, 12, 8, 7, 6, 5, 4, 9, 2, 3, 1, 0],
 };
+// An Undead unit without an ability of its own and without an inventory:
+// ten, its L, blight regeneration, Move, Attack and the pair (`read_body`;
+// c-SEA-4: the beetle 39552 at 181.531540, 80518 .. 80533).
+// PROVISIONAL: its corpse's order is taken as the plain unit's without 14.
+const UNDEAD_PLAIN: Making = Making {
+    count: 16,
+    deferred: &[15, 14],
+    death: &[10, 11],
+    level: &[],
+    corpse: &[13, 12, 8, 7, 6, 5, 4, 9, 2, 3, 1, 0],
+};
 // A peasant (c-RXI-1, 22 objects): the footman's 0 .. 11, Build's ability
 // and second part (12, 13), Move (14), Attack (15), Harvest (16), Call to
 // Arms (17), Repair (18), a part of Harvest's (19), the start order's two
@@ -1571,6 +1586,81 @@ pub(super) fn summon_made(state: &mut super::State, caster: u32, h: u32, cost: i
             attack_ability: Some(entries[13]),
             ..UnitEntries::default()
         };
+    }
+}
+
+
+/// The beetle `h` its computer player's hero `caster` summoned (SPEC-0041,
+/// "Carrion beetles"; c-SEA-4: 39552 at 181.531540, 80536 .. 80588), after
+/// its unit records and its unit AI's two: the unit AI's first order
+/// (seven), a captain record, the hero's attack captain's move (an order
+/// and task, 13 parts, the walk), the ability's buff, the captain's unit
+/// record, the unit AI's order again and a second move. All go at the end
+/// of the tick but the second move's first seven parts, held to its next
+/// order, and the first walk, freed at the beetle's next update.
+/// PROVISIONAL: the target of the moves (a unit) is taken as the
+/// captain's agent's place.
+pub(super) fn summon_taken_up(state: &mut super::State, caster: u32, h: u32) {
+    let tick = state.table.now;
+    let computer = state.unit(Some(h)).is_some_and(|u| {
+        state
+            .setup
+            .slots
+            .get(u.owner as usize)
+            .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER)
+    });
+    if !computer {
+        return;
+    }
+    let Some(key) = captain_key(state, caster) else {
+        return;
+    };
+    if let Some(agent) = state.captain_agents.get(&key) {
+        let min = [state.world_bounds[0], state.world_bounds[1]];
+        let place = super::movement::absolute(agent.origin, min);
+        super::movement::point_order(state, h, "move", place);
+    }
+    let first = state.table.take_n(tick, 7, "AI unit: order");
+    let record = state.table.take(tick, "AI captain: record");
+    let a_head = state.table.take_n(tick, 2, "AI captain: order");
+    let a_parts = state.table.take_n(tick, 13, "AI captain: move");
+    walk_made_at_order(state, h);
+    let a_walk = entries(state, h)
+        .map(|e| std::mem::take(&mut e.walk))
+        .unwrap_or_default();
+    state.table.take(tick, "beetles: buff");
+    state.table.take(tick, "AI captain: unit");
+    state.table.captain_members.entry(key).or_default().push(h);
+    let second = state.table.take_n(tick, 7, "AI unit: order");
+    let b_head = state.table.take_n(tick, 2, "AI captain: order");
+    let b_parts = state.table.take_n(tick, 13, "AI captain: move");
+    walk_made_at_order(state, h);
+    for k in [1, 6, 5, 4, 3, 2, 0] {
+        state.table.defer(first[k], "AI unit: order");
+    }
+    state.table.defer(a_head[1], "AI captain: order");
+    state.table.defer(a_head[0], "AI captain: order");
+    for &e in a_parts[7..].iter().rev() {
+        state.table.defer(e, "AI captain: move");
+    }
+    state.table.defer(record, "AI captain: record");
+    state.table.defer(second[1], "AI unit: order");
+    for &e in a_parts[..7].iter().rev() {
+        state.table.defer(e, "AI captain: move");
+    }
+    for k in [6, 5, 4, 3, 2, 0] {
+        state.table.defer(second[k], "AI unit: order");
+    }
+    state.table.defer(b_head[1], "AI captain: order");
+    state.table.defer(b_head[0], "AI captain: order");
+    for &e in b_parts[7..].iter().rev() {
+        state.table.defer(e, "AI captain: move");
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = b_parts[..7].iter().rev().copied().collect();
+    }
+    if let Some(e) = entries(state, h) {
+        e.stale.extend(a_walk.into_iter().map(|w| (tick, w)));
     }
 }
 
@@ -1779,6 +1869,11 @@ fn computer_tail(state: &mut super::State, h: u32, owner: i32, type_id: i32, bui
     // Two kept, a town hall too (c-SCC-1: the necropolis, call 3099, hub
     // #15).
     let kept = 2;
+    if state.table.summon_made {
+        let tick = state.table.now;
+        state.table.take_n(tick, kept, "computer unit");
+        return;
+    }
     // A worker sent to gather at once takes none: its order's runs follow
     // (`computer_harvest_ordered`; c-SCC-1, hub #15). One that stays idle
     // takes 3 more for each idle worker of its player, itself included
@@ -2090,7 +2185,11 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
     {
         &NEUTRAL_UNIT
     } else if own_abilities(state, type_id) == 0 {
-        &UNIT_PLAIN
+        if read_body(state, type_id) == Some(UNDEAD_PLAIN.count) {
+            &UNDEAD_PLAIN
+        } else {
+            &UNIT_PLAIN
+        }
     } else {
         &UNIT
     };
@@ -11805,11 +11904,29 @@ pub(super) fn beetles_ordered_walk(state: &mut super::State, h: u32) {
 pub(super) fn beetles_corpse_removed(state: &mut super::State, h: u32, corpse: u32) {
     let tick = state.table.now;
     let parts = state.table.take_n(tick, 2, "beetles: corpse removal");
-    let (queue, held) = held_dead(state, corpse);
-    let mut queue: Vec<u32> = queue
+    // Only the queue's objects still waiting for their timers (c-SEA-4:
+    // 35748's, its entries 39209, 39210 freed before and taken again).
+    let pending: Vec<u32> = entries(state, corpse)
+        .map(|e| e.dead_queue.clone())
+        .unwrap_or_default()
         .into_iter()
-        .filter(|&e| state.table.creation_of(e) != u32::MAX)
+        .filter(|&e| {
+            state.table.timed_q.iter().any(|t| t.1 == e)
+                || state.table.rest_q.iter().any(|t| t.1 == e)
+                || state.table.rest_w.iter().any(|t| t.1 == e)
+                || state.table.timed_w.iter().any(|t| t.1 == e)
+        })
         .collect();
+    let (queue, held) = held_dead(state, corpse);
+    let mut queue: Vec<u32> = queue.into_iter().filter(|e| pending.contains(e)).collect();
+    // A creep's corpse gives its removal's group B: its plain objects from
+    // the last down, then its first set; a camp's group object stays
+    // (c-SEA-4: 35748's 35764, 35762, 35761 .. 35748, 35767 kept).
+    let group_b = entries(state, corpse)
+        .map(|e| std::mem::take(&mut e.removal.1))
+        .unwrap_or_default();
+    let held = held.map(|(_, list)| list).unwrap_or_default();
+    let held = if group_b.is_empty() { held } else { group_b };
     queue.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
     let target = entries(state, h)
         .map(|e| std::mem::take(&mut e.impact))
@@ -11821,7 +11938,7 @@ pub(super) fn beetles_corpse_removed(state: &mut super::State, h: u32, corpse: u
     for e in target {
         state.table.defer(e, "beetles: ability target");
     }
-    for e in held.map(|(_, list)| list).unwrap_or_default() {
+    for e in held {
         state.table.defer(e, "beetles: corpse");
     }
     state.table.defer(parts[1], "beetles: corpse removal");

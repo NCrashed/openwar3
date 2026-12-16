@@ -11850,7 +11850,7 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
             let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks).into_iter().rev().collect();
             let cleanup = std::mem::take(&mut e.captain_cleanup);
             let first = cleanup.first().copied();
-            let parts: Vec<u32> = cleanup.into_iter().skip(1).rev().collect();
+            let parts: Vec<u32> = cleanup.into_iter().skip(1).collect();
             e.captain_attack = false;
             e.captain_point = false;
             e.group_walk = false;
@@ -11858,6 +11858,10 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
         })
         .unwrap_or_default();
     let (first, tasks, parts) = old;
+    // The old order's parts from the last made (c-SEA-4: ghoul 43329's 79228
+    // .. 79223 at 178.023834, footman 41519's 80169 .. 80163 at 181.731125).
+    let mut parts = parts;
+    parts.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
     for e in first.into_iter().chain([order]).chain(tasks).chain(parts) {
         state.table.defer(e, "flee: old order");
     }

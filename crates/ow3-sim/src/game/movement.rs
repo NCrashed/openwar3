@@ -1340,7 +1340,6 @@ fn cluster_path(state: &State, from: [u32; 2], goal: [u32; 2], class: u8) -> Vec
 /// the Undead attack cluster at 169.341888, 42830, 43414, 43329 searching,
 /// the others finding the budget used up).
 fn member_step_search(state: &mut State, h: u32, size: usize, tick: u64) {
-    let min = [state.world_bounds[0], state.world_bounds[1]];
     if state.paths.contains_key(&h) || state.grid.is_none() {
         return;
     }
@@ -1359,7 +1358,7 @@ fn member_step_search(state: &mut State, h: u32, size: usize, tick: u64) {
         flee: false,
         handle: h,
         here: m.position(state.move_clock),
-        order: relative(m.target, min),
+        order: member_goal(state, h, m.target),
         class,
         squared_speed: follow::squared_speed(m.velocity),
         cluster: size,
@@ -5169,7 +5168,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 }
             }
             if !m.arrived && !follower_stands {
-                let goal = relative(m.target, min);
+                let goal = member_goal(state, h, m.target);
                 let (dx, dy) = (sub(goal[0], here[0]), sub(goal[1], here[1]));
                 // The squared distance in cells.
                 let (cx, cy) = (mul(dx, CELL), mul(dy, CELL));
@@ -10260,5 +10259,24 @@ pub(super) fn hold_attack_move(state: &mut State, h: u32) {
         && let Some(a) = u.attack_move.take()
     {
         state.held_attack_moves.insert(h, a);
+    }
+}
+
+/// The goal of unit `h` walking to `target` (absolute world), relative to
+/// the world corner: a member's place as the cluster laid it out, in
+/// cells, not rounded through the absolute target (c-SEA-4: footman
+/// 41519's place (645.2678, 86.3801) of 152.0, y 0x42ACC29B).
+fn member_goal(state: &State, h: u32, target: [u32; 2]) -> [u32; 2] {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    match state.member_places.get(&h) {
+        Some(&place) => {
+            let exact = mul_both(place, CELLS_TO_WORLD);
+            if absolute(exact, min) == target {
+                exact
+            } else {
+                relative(target, min)
+            }
+        }
+        None => relative(target, min),
     }
 }

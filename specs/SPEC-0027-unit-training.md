@@ -334,7 +334,7 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      target of its own)
      or the enemy is attacking and is nearer to the captain's point
      than the target, the enemy becomes the target and the captain does
-     the group step without a new order (its agent's walk, a cluster
+     the group step without a new order (its agent's walk to the new target's place, a cluster
      group, one record per member holding its current order). Read at
      181.102432: murloc 36818 attacked footman 41519; target was 36720
      (654 from the point, 36818 413), so 36818 became the target
@@ -367,7 +367,7 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      likely the call-for-help response of SPEC-0019). Then, when a hero member's attack
      target differs from the captain's target, the hero's target becomes
      the captain's target and the captain gives the group step without a
-     new order: its agent's walk, a cluster group, one record per member
+     new order: its agent's walk to the new target's place, a cluster group, one record per member
      holding its current order (the Blood Mage on 36720 at 181.0;
      vector `c-SEA-4.human-captain-181.0-records.tsv`).
   - An enemy is "new" only at the first fire that finds it; it is not

@@ -375,6 +375,21 @@ would (SPEC-0018). The cluster then limits it:
   speed is the smallest speed limit (`spd`) of the members; otherwise
   there is no group speed. (A shared limit over several clusters of one
   order also exists; not studied.)
+  "Reached its place" includes the arrival tests of this same update
+  (SPEC-0019, "Arrival at the member's place", made on the position
+  after this update's step). All members of the cluster are tested
+  before any member's velocity of the update is set. So a member that
+  arrives at this update lifts the group speed for the others at the
+  same update, whatever the member order. Read in the game, `c-SEA-4`
+  (`c-SEA-4.human-cluster-arrival-119.27-136.01.tsv`): footman 41519
+  arrived at the test of 119.332626 (squared distance 0.0863; 0.2989
+  at 119.302643), tested after the Blood Mage in that tick, and the
+  Blood Mage walked at 270 at 119.302643 and at its own 300 from
+  119.332626. Footman 41519 arrived at 135.981262 (0.1516), tested
+  before the Blood Mage, and the Blood Mage walked at 300 from
+  135.981262. The cluster went on to its next waypoint after that
+  update; the new angle and the cleared marks are in place at the
+  cluster step of 136.011200.
 - Each member's speed is `s = min(own speed, group speed)`, and its
   velocity is set from `s` as in SPEC-0018, step 5:
   `w = (mul(s, cos H), mul(s, sin H))`. The limit of step 5 still uses

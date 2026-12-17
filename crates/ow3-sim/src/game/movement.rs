@@ -10227,6 +10227,17 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     true
 }
 
+/// Unit `h` took damage from `attacker`: an enemy is kept as its last
+/// attacker (`flee_test`).
+pub(super) fn attacker_noted(state: &mut State, h: u32, attacker: u32) {
+    let owners = state.unit(Some(h)).map(|u| u.owner).zip(state.unit(Some(attacker)).map(|a| a.owner));
+    if owners.is_some_and(|(o, a)| enemies(state, o, a))
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+    {
+        u.entries.last_attacker = Some(attacker);
+    }
+}
+
 /// Unit `h` took damage from `attacker`: a computer player's unit may be
 /// ordered to move away from it (SPEC-0027, "Computer units moving away
 /// when hit"; c-SEA-4: ghoul 43329 at life 145 from troll 40672's hit at
@@ -10255,7 +10266,13 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     } else {
         state.units_flee.contains(&u.owner)
     };
-    if !allowed || u.movement.is_some_and(|m| m.order_id == ORDER_MOVE) {
+    // Already moving away, an allied spell orders it again (c-SEA-4: footman
+    // 43219, away since 182.788925, again at 183.118240).
+    // PROVISIONAL: read on this one.
+    let ally_hit = state
+        .unit(Some(attacker))
+        .is_some_and(|a| !enemies(state, u.owner, a.owner));
+    if !allowed || (!ally_hit && u.movement.is_some_and(|m| m.order_id == ORDER_MOVE)) {
         return;
     }
     let Some(data) = state.data.units.get(&u.type_id) else {
@@ -10273,16 +10290,24 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     if real_of(data.speed) < 100.0 || ad.weapon.is_none() {
         return;
     }
-    // Hit by an allied hero's area spell it moves away from the spell's
-    // point, having no attack against its source (c-SEA-4: footman 43219 in
-    // the Blood Mage's Flame Strike at 182.788925, 200 from the strike's
-    // point (2637.25, -8289.0)).
-    // PROVISIONAL: the test and the distance of this case are not read.
+    // Hit by an allied hero's area spell it moves away from the last enemy
+    // that damaged it, as from that enemy's hit, having no attack against
+    // the spell's source (c-SEA-4: footman 41519 in the Blood Mage's Flame
+    // Strike at 183.118240, 200 from murloc 36720, its attacker of
+    // 181.731125); with none, from the spell's point (footman 43219 at
+    // 182.788925, 200 from (2637.25, -8289.0)).
+    // PROVISIONAL: the test of this case is not read: it always moves away.
     let ally = !enemies(state, u.owner, a.owner);
-    let from = match (ally, state.damage_from) {
-        (false, _) => [a.x, a.y],
-        (true, Some(p)) => p,
-        (true, None) => return,
+    let last = u
+        .entries
+        .last_attacker
+        .and_then(|l| state.unit(Some(l)))
+        .filter(|l| ally && l.alive);
+    let (from, source) = match (ally, last, state.damage_from) {
+        (false, _, _) => ([a.x, a.y], Some(attacker)),
+        (true, Some(l), _) => ([l.x, l.y], u.entries.last_attacker),
+        (true, None, Some(p)) => (p, None),
+        (true, None, None) => return,
     };
     // The life before this hit's damage (c-SEA-4: 145 at 178.023834).
     let life = real_of(life_before);
@@ -10323,7 +10348,14 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     if !flees {
         return;
     }
-    let d = if ally { 200.0 } else { ra + 100.0 };
+    let d = match source {
+        Some(s) if s != attacker => {
+            let st = state.unit(Some(s)).map_or(0, |s| s.type_id);
+            super::attack::weapon_for(state, st, Some(h)).map_or(0.0, |w| real_of(w.range)) + 100.0
+        }
+        Some(_) => ra + 100.0,
+        None => 200.0,
+    };
     // From the place the order commits: a walking unit stopped at the hit
     // (SPEC-0027; c-SEA-4: ghoul 43329 at 180.024673, its point (9988.805,
     // 5659.361)).

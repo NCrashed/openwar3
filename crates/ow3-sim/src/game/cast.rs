@@ -3266,7 +3266,12 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
                 .filter(|&o| {
                     s.unit(Some(o)).is_some_and(|t| {
                         let (dx, dy) = (f32::from_bits(t.x) - x, f32::from_bits(t.y) - y);
-                        t.alive && !t.hidden && dx * dx + dy * dy <= b.area * b.area
+                        // Its size counts (c-SEA-4: footman 41519 at 211.69 in the
+                        // area of 200 at 183.118240, collision 31).
+                        // PROVISIONAL: read on this one.
+                        let r = b.area
+                            + s.data.units.get(&t.type_id).map_or(0.0, |d| f32::from_bits(d.collision));
+                        t.alive && !t.hidden && dx * dx + dy * dy <= r * r
                     })
                 })
                 .collect();

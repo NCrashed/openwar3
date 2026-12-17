@@ -1100,6 +1100,9 @@ pub struct UnitEntries {
     /// The point of the captain's group attack order it was last given
     /// (`ai_attack_move_kill`; `table::captain_target_died`).
     pub group_point: Option<[u32; 2]>,
+    /// The last enemy unit that damaged it (`widgets` damage), for a move
+    /// away when an allied spell hits it (`movement::flee_test`).
+    pub last_attacker: Option<u32>,
     pub captain_late: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
@@ -11791,7 +11794,20 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             state.table.agent_walks_gone.push((key, old));
         }
         let group = state.table.take(tick, "captain: movement group");
-        state.table.late_frees.push((state.ticks + 4, group));
+        // At the next update after this tick (c-SEA-4: 79295 at 177.589737,
+        // 81261 at 183.138199).
+        // PROVISIONAL: taken as the first member's next update after this
+        // tick.
+        let after = hit
+            .first()
+            .and_then(|&m| state.unit(Some(m)))
+            .and_then(|u| u.movement)
+            .map(|m| m.next_update)
+            .filter(|&t| t != u64::MAX)
+            .map_or_else(|| super::movement::next_update_after(state.ticks), |t| {
+                if t <= state.ticks { t + 6 } else { t }
+            });
+        state.table.late_frees.push((after, group));
         // A member with no unit to attack whose order is not the group's
         // current attack (on its AI move to the captain, or held by an
         // Ensnare on an older group point) is given the attack to the new
@@ -12174,7 +12190,16 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
     // .. 79223 at 178.023834, footman 41519's 80169 .. 80163 at 181.731125).
     let mut parts = parts;
     parts.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
-    for e in first.into_iter().chain([order]).chain(tasks).chain(parts) {
+    // An order given again by its captain goes after them, from the last
+    // (c-SEA-4: footman 41519's 81059 .. 81054 at 183.118240); a move away
+    // still under way has its record first, before the new order's
+    // (footman 43219's 81004, then 81427, 80994 .. 80989, 80987).
+    let (given, was_flee) = entries(state, h)
+        .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.flee_order)))
+        .unwrap_or_default();
+    let mut given: Vec<u32> = given.into_iter().rev().collect();
+    let lead = (was_flee && given.len() == 8).then(|| given.remove(0));
+    for e in first.into_iter().chain(lead).chain([order]).chain(tasks).chain(parts).chain(given) {
         state.table.defer(e, "flee: old order");
     }
     for &e in transient.iter().rev() {

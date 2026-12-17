@@ -580,6 +580,26 @@ reach 10.0 blocks, or the goal; the same code is used). On open ground
 member's place is `W` plus its offset, and a member that is at its place
 (within its arrival radius) is marked "arrived".
 
+When `W` moves on, the leg sum starts at the current `W` (the old
+waypoint) and runs along the cluster's path. It does not start at the
+member's position. Each member's own local search has a goal of its
+own: the segment goal of its high-level path (limit 400) to its place,
+with the sum taken from its position. The two can differ.
+
+`c-SEA-4` peon 43261 (a cluster of one, harvest order; arrival radius
+= its harvest reach 4.125 cells), read in the game, in cells:
+- `W` = (647.5, 649.5) from 173.148972. At 176.127777 the peon is
+  4.1027 from it: arrived.
+- At the cluster step of 176.182663, `W` becomes (639.5, 669.5). From
+  (647.5, 649.5) the legs to (647.5, 653.5), (647.5, 657.5),
+  (639.5, 665.5) and (639.5, 669.5) sum to 2.0, 4.0, 9.6569 and
+  11.6569 blocks.
+- The member's high-level search of 176.152725 goes from (648.5629,
+  645.5374) to (639.5, 669.5) through the same points. Its local search
+  goes to (639.5, 665.5): 11.7082 blocks summed from its position.
+- The cluster's own path points were not read; they are taken to be
+  the member's from (647.5, 649.5) on, which gives the observed `W`.
+
 At every cluster update, unless the cluster is at its last waypoint:
 
 - `near` = the members that have not arrived and whose squared distance

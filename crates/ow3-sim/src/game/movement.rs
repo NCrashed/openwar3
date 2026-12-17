@@ -4832,7 +4832,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             m.chase = Some(countdown(here, relative(m.target, min)));
                         }
                     }
-                    if in_range(here, relative(m.target, min), reach) {
+                    let tested = state.cast_tests_from.get(&h).is_none_or(|&t| tick >= t);
+                    if tested && in_range(here, relative(m.target, min), reach) {
                         // In range it turns to its place, the target where
                         // it was at the order, and the cast starts when it
                         // is turned within 0.2 (SPEC-0035; c-RZH-1: the

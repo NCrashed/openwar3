@@ -1231,6 +1231,10 @@ pub struct State {
     /// The units poisoned by an Envenomed Weapons hit, to the clock its
     /// poison ends (SPEC-0027; c-SEA-4: footman 41519 at 181.731125).
     poisoned: BTreeMap<u32, u32>,
+    /// Creeps ordered to cast in a tick before their update there: the cast
+    /// is tested from this tick on (SPEC-0050; c-SEA-4: troll 40672 ordered at
+    /// 182.000565, its cast starting at 182.030502).
+    cast_tests_from: BTreeMap<u32, u64>,
     /// Set while an attack is chased or a target acquired: those orders
     /// arm no Carrion Beetles check (SPEC-0041).
     beetles_quiet: bool,
@@ -1726,6 +1730,7 @@ impl State {
             picked_events: Vec::new(),
             beetle_checks: BTreeMap::new(),
             poisoned: BTreeMap::new(),
+            cast_tests_from: BTreeMap::new(),
             beetles_quiet: false,
             flame_pending: BTreeSet::new(),
             held_attack_moves: BTreeMap::new(),

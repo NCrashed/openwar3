@@ -241,6 +241,9 @@ pub struct ObjectTable {
     /// A unit is being summoned for a computer player: its unit AI keeps
     /// its two, the rest come with its captain (`summon_taken_up`).
     pub summon_made: bool,
+    /// Summoned units joining their captain's attack at the next whole
+    /// second (`summon_join`).
+    pub summon_joins: Vec<(i32, u32)>,
     /// Parts retained between that building's unit layout and construction
     /// layout: a computer-tail part, then the start and event objects.
     ai_construction_tail: Option<u32>,
@@ -447,6 +450,7 @@ impl ObjectTable {
             ai_ancient_tail: Vec::new(),
             training_made: false,
             summon_made: false,
+            summon_joins: Vec::new(),
             ai_construction_tail: None,
             ai_construction_start: None,
             ai_wisp_construction_tail: Vec::new(),
@@ -1631,6 +1635,7 @@ pub(super) fn summon_taken_up(state: &mut super::State, caster: u32, h: u32) {
     state.table.take(tick, "beetles: buff");
     state.table.take(tick, "AI captain: unit");
     state.table.captain_members.entry(key).or_default().push(h);
+    state.table.summon_joins.push((key, h));
     let second = state.table.take_n(tick, 7, "AI unit: order");
     let b_head = state.table.take_n(tick, 2, "AI captain: order");
     let b_parts = state.table.take_n(tick, 13, "AI captain: move");
@@ -10218,6 +10223,9 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
     if !(now < second && second <= then) {
         return;
     }
+    for (key, h) in std::mem::take(&mut state.table.summon_joins) {
+        summon_join(state, key, h, second.to_bits());
+    }
     let owners: Vec<i32> = state.table.captain_members.keys().copied().collect();
     for owner in owners {
         let Some(point) = state.ai_captains.get(&owner).copied() else {
@@ -12009,4 +12017,59 @@ pub(super) fn poison_hit(state: &mut super::State, target: u32, attacker: u32) {
     state.poisoned.insert(target, until);
     let tick = state.table.now;
     state.table.take_n(tick, 2, "poison: effect");
+}
+
+/// Summoned unit `h` taken up by attack captain `key` gets the captain's
+/// attack at the next whole second `second` (SPEC-0041, "Carrion beetles";
+/// c-SEA-4: the beetle 39552 at 182.000000, 80698 .. 80720): the order
+/// target, a transient, 11 more (five kept), its walk; then its attack
+/// order starts on the captain's target (three tasks and a transient) with
+/// a walk. At the end of the tick the transient, its move's kept parts
+/// (from the last), the six and the order's transient go.
+/// PROVISIONAL: when the kept ones go is not modelled (182.634338).
+fn summon_join(state: &mut super::State, key: i32, h: u32, second: u32) {
+    if !state.unit(Some(h)).is_some_and(|u| u.alive) {
+        return;
+    }
+    let Some(enemy) = state.table.attack_targets.get(&key).copied() else {
+        return;
+    };
+    let tick = state.table.now;
+    let target = state.table.take(tick, "summon join: order target");
+    let task = state.table.take(tick, "summon join: task");
+    let run = state.table.take_n(tick, 11, "summon join: order");
+    walk_made_at_order(state, h);
+    let first_walk = entries(state, h)
+        .map(|e| std::mem::take(&mut e.walk))
+        .unwrap_or_default();
+    super::movement::captain_attack_moved(state, h, second, enemy);
+    let tasks = state.table.take_n(tick, 3, "summon join: attack task");
+    let transient = state.table.take(tick, "summon join: attack task");
+    walk_made_at_order(state, h);
+    state.table.defer(task, "summon join: task");
+    let old = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
+    for e in old {
+        state.table.defer(e, "summon join: old order");
+    }
+    for &e in run[5..].iter().rev() {
+        state.table.defer(e, "summon join: order");
+    }
+    state.table.defer(transient, "summon join: attack task");
+    if let Some(e) = entries(state, h) {
+        // Given up before this tick's update, at whose visit it goes (c-SEA-4:
+        // 80713, 80712 at 182.000565).
+        e.stale
+            .extend(first_walk.into_iter().map(|w| (tick.saturating_sub(1), w)));
+        e.order = std::iter::once(target)
+            .chain(run[..5].iter().copied())
+            .chain(tasks)
+            .collect();
+    }
+    if let Some(m) = state.table.attack_members.get_mut(&key)
+        && !m.contains(&h)
+    {
+        m.push(h);
+    }
 }

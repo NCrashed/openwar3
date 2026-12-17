@@ -1362,7 +1362,7 @@ fn decide(
         };
         let (dx, dy) = (sub(place[0], walker.here[0]), sub(place[1], walker.here[1]));
         let off = super::facing::angle_difference(super::movement::angle(dx, dy), direction);
-        let in_reach = super::movement::in_range(walker.here, place, reach);
+        let in_reach = super::movement::within_reach(walker.here, place, reach);
         if in_reach || follow.touching {
             // Not yet turned to it: it stands and turns this update
             // (c-RYP-1: peasant 5 at 1009, arrived at 1015).
@@ -1690,7 +1690,7 @@ fn decide(
             if let Some((reach, _, _)) = walker.arrive
                 && walker.tree.is_some()
                 && !follow.touching
-                && !super::movement::in_range(walker.here, walker.order, reach)
+                && !super::movement::within_reach(walker.here, walker.order, reach)
                 && touches(&shared.tree, at, class)
             {
                 follow.touching = true;
@@ -1710,7 +1710,7 @@ fn decide(
             if let Some((reach, _, _)) = walker.arrive
                 && walker.tree.is_some()
                 && !follow.touching
-                && !super::movement::in_range(walker.here, walker.order, reach)
+                && !super::movement::within_reach(walker.here, walker.order, reach)
             {
                 if follow.patience == 1 {
                     follow.touching = true;

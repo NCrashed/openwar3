@@ -1679,6 +1679,7 @@ pub(super) fn spell_hit(
         let mut s = state.borrow_mut();
         if matches!(s.objects.get(&target), Some(Object::Unit(u)) if u.alive) {
             let at = s.event_time.unwrap_or_else(|| s.timers.time());
+            super::table::member_attacked(&mut s, target, h);
             super::table::ensnared(&mut s, target, &objects, at);
             super::movement::stop(&mut s, target);
         }

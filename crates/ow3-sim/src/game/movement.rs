@@ -6153,6 +6153,21 @@ pub(super) fn in_range(a: [u32; 2], b: [u32; 2], reach: u32) -> bool {
     real_of(d2) < real_of(r2) || real_of(sub(d2, r2)).abs() < real_of(RANGE_SLACK)
 }
 
+/// The arrival test's reach of SPEC-0019, "Arrival at the member's place":
+/// the squared distance in cells at most `R * R`, with `R` at least 0.49,
+/// with no slack (c-SEA-4: peon 43261 4.125079 from its tree at
+/// 182.509506, reach 4.125, not arrived).
+pub(super) fn within_reach(a: [u32; 2], b: [u32; 2], reach: u32) -> bool {
+    let r = if real_of(reach) < real_of(ARRIVAL) {
+        ARRIVAL
+    } else {
+        reach
+    };
+    let (dx, dy) = (mul(sub(b[0], a[0]), CELL), mul(sub(b[1], a[1]), CELL));
+    let d2 = add(mul(dx, dx), mul(dy, dy));
+    real_of(d2) <= real_of(mul(r, r))
+}
+
 /// The cell of the 64 x 64 grid of the high-level search (SPEC-0020)
 /// that holds point `p`, relative to the world corner.
 fn grid64(p: [u32; 2]) -> [i32; 2] {

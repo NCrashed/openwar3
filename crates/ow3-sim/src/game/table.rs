@@ -11489,6 +11489,46 @@ pub(super) fn shop_scans(state: &mut super::State) {
     }
 }
 
+/// Enemy `attacker` attacks `target`, a member of an attack captain's
+/// group, with a spell missile (SPEC-0027, step 5; c-SEA-4: troll 40672's
+/// Ensnare on the carrion beetle at 182.634247, the Crypt Lord's 80935 ..
+/// 80941 before the hit's own records): each other member on its
+/// captain's attack walk with no target takes the attacker: two tasks and a
+/// task target kept, a second task target freed at the end of the tick,
+/// and a walk.
+/// PROVISIONAL: a member with a target is not told; the kept records'
+/// frees (183.108353) are not built.
+pub(super) fn member_attacked(state: &mut super::State, target: u32, attacker: u32) {
+    let Some(key) = captain_key(state, target).filter(|&k| k >= ATTACK_CAPTAIN) else {
+        return;
+    };
+    let Some(at) = super::movement::position_of(state, attacker) else {
+        return;
+    };
+    let tick = state.table.now;
+    let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
+    for h in members {
+        // Not one off the captain's attack walk (c-SEA-4: ghouls 43329 and
+        // 42460, workers again, at 182.634247).
+        let takes = h != target
+            && state.unit(Some(h)).is_some_and(|u| {
+                u.alive && u.casting.is_none() && u.attack_move.is_some()
+            })
+            && attack_target_of(state, h).is_none();
+        if !takes {
+            continue;
+        }
+        let kept = state.table.take_n(tick, 3, "member attacked: tasks");
+        let transient = state.table.take(tick, "member attacked: task target");
+        state.table.defer(transient, "member attacked: task target");
+        if let Some(e) = entries(state, h) {
+            e.captain_tasks = kept;
+        }
+        super::movement::captain_target_retaken(state, h, at, Some(attacker));
+        walk_made_at_order(state, h);
+    }
+}
+
 /// Ensnare's missile of `caster` arrives at `target` (SPEC-0050, "The
 /// buff"; c-SEA-4: ghoul 42460 at 173.498245, 78300 .. 78335): the buff
 /// and its two timing parts, a walk given up at once, two effect images,
@@ -11530,6 +11570,15 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
         old.extend(cleanup.iter().skip(1).take(5).copied());
         e.captain_cleanup = cleanup.into_iter().take(1).collect();
         e.captain_walk_gone = !e.captain_walk.is_empty();
+        // A summon's order of its joining (`summon_join`): its attack
+        // tasks and order records from the last, the order target kept
+        // (c-SEA-4: beetle 39552's 80716 .. 80714, 80704 .. 80700 at
+        // 182.634338, 80698 kept).
+        if old.is_empty() && e.order.len() == 9 {
+            let order = std::mem::take(&mut e.order);
+            old.extend(order[6..].iter().rev().chain(order[1..6].iter().rev()));
+            e.order = order[..1].to_vec();
+        }
         old
     });
     for e in old.unwrap_or_default() {
@@ -11908,8 +11957,7 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
 /// target, the ability target and five transients. At the end of the tick
 /// the first transient, its old order's records and the five (from the
 /// last) go. Its walk follows (`beetles_ordered_walk`).
-/// PROVISIONAL: the task target goes 14 ticks on (181.132462); the order's
-/// kept records are not freed yet.
+/// PROVISIONAL: the task target goes 14 ticks on (181.132462).
 pub(super) fn beetles_ordered(state: &mut super::State, h: u32) {
     let tick = state.table.now;
     let target = state.table.take(tick, "beetles: order target");
@@ -11940,7 +11988,9 @@ pub(super) fn beetles_ordered(state: &mut super::State, h: u32) {
     }
     state.table.late_frees.push((state.ticks + 14, task_target));
     if let Some(e) = entries(state, h) {
-        e.order = std::iter::once(target).chain(parts).collect();
+        // They go at the order's end from the last, the target last
+        // (c-SEA-4: 80411 .. 80408, 80406 at 182.629257).
+        e.order = parts.iter().rev().copied().chain([target]).collect();
         // The ability target goes at the effect (`beetles_corpse_removed`).
         e.impact = vec![ability_target];
     }

@@ -12052,6 +12052,13 @@ fn summon_join(state: &mut super::State, key: i32, h: u32, second: u32) {
         return;
     };
     let tick = state.table.now;
+    // Its move's walk goes at its visit of this tick's update (c-SEA-4: 80588,
+    // 80587 at 182.000565).
+    if let Some(e) = entries(state, h) {
+        let walk = std::mem::take(&mut e.walk);
+        e.stale
+            .extend(walk.into_iter().map(|w| (tick.saturating_sub(1), w)));
+    }
     let target = state.table.take(tick, "summon join: order target");
     let task = state.table.take(tick, "summon join: task");
     let run = state.table.take_n(tick, 11, "summon join: order");

@@ -8113,6 +8113,9 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     for h in ordered {
         state.table.ai_captain_moves.retain(|&(_, m)| m != h);
         state.table.ai_captain_moves.push((now, h));
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.entries.group_point = Some(point);
+        }
     }
     // A group not gathered at its captain: the agent is put by the member
     // nearest the members' mean place, on the first free spot round it, and

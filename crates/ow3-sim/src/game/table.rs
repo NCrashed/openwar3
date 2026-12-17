@@ -289,6 +289,9 @@ pub struct ObjectTable {
     pub dispel_marks: Vec<(u32, Vec<u32>)>,
     /// Objects freed at the start of a tick (`ai_captain_arrived`).
     pub late_frees: Vec<(u64, u32)>,
+    /// The kept parts of the re-orders at a target's death
+    /// (`captain_target_died`), freed from the last at the next one.
+    pub reorder_parts: std::collections::BTreeSet<u32>,
     /// Those of `late_frees` freed at their clusters' updates in the pathing
     /// pass: after the newer walks visited there (`cluster_walks_flushed`).
     pub cluster_walks: Vec<u32>,
@@ -473,6 +476,7 @@ impl ObjectTable {
             timed_q: Vec::new(),
             dispel_marks: Vec::new(),
             late_frees: Vec::new(),
+            reorder_parts: std::collections::BTreeSet::new(),
             cluster_walks: Vec::new(),
             cluster_due: Vec::new(),
             group_sweeps: Vec::new(),
@@ -1093,6 +1097,9 @@ pub struct UnitEntries {
     pub ensnare: Vec<u32>,
     /// The end of that buff (movement clock).
     pub ensnare_until: u32,
+    /// The point of the captain's group attack order it was last given
+    /// (`ai_attack_move_kill`; `table::captain_target_died`).
+    pub group_point: Option<[u32; 2]>,
     pub captain_late: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
@@ -10229,6 +10236,42 @@ pub(super) fn human_work_steps_due(state: &mut super::State, at_visit: Option<u3
 /// group is ordered again at that second.
 /// PROVISIONAL: the range as 800 + 25 per member is read on the
 /// Human captain's 825 and 850 alone.
+
+/// Idle member `h` of attack captain `key` is called to the captain by the
+/// captain's event at whole second `at` (SPEC-0027; c-SEA-4: ghoul 43329 at
+/// 182.998489, 81115 .. 81130): the AI move (851988) to the captain's
+/// agent, with the order target and five records kept, a task action and
+/// six transients freed at the end of the tick (the six from the last),
+/// and a walk.
+/// PROVISIONAL: the kept records go with the captain's next group order
+/// (183.108353), not built.
+fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(place) = state
+        .captain_agents
+        .get(&key)
+        .map(|a| super::movement::absolute(a.origin, min))
+    else {
+        return;
+    };
+    let tick = state.table.now;
+    let order_target = state.table.take(tick, "captain call: order target");
+    let first = state.table.take(tick, "captain call: task action");
+    let kept = state.table.take_n(tick, 5, "captain call: kept");
+    let transient = state.table.take_n(tick, 6, "captain call");
+    super::movement::captain_reordered(state, h, at, place);
+    walk_made_at_order(state, h);
+    state.table.defer(first, "captain call: task action");
+    if let Some(e) = entries(state, h) {
+        e.group_point = None;
+    }
+    for &e in transient.iter().rev() {
+        state.table.defer(e, "captain call");
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = std::iter::once(order_target).chain(kept).collect();
+    }
+}
 fn ai_captain_checks(state: &mut super::State, next: u32) {
     let now = f32::from_bits(state.table.captain_clock);
     let then = f32::from_bits(next);
@@ -10239,6 +10282,28 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
     }
     for (key, h) in std::mem::take(&mut state.table.summon_joins) {
         summon_join(state, key, h, second.to_bits());
+    }
+    // Each attack captain's own event at the whole second calls its idle
+    // members to it (c-SEA-4: the Undead attack captain's ghoul 43329,
+    // idle since its move away, at queue 183.000000; the members on their
+    // attacks not called).
+    // PROVISIONAL: the event's tests are not read beyond this case.
+    let keys: Vec<i32> = state.captain_agents.keys().copied().collect();
+    for key in keys {
+        let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
+        for h in members {
+            let now = state.timers.time();
+            let idle = state.unit(Some(h)).is_some_and(|u| {
+                u.alive
+                    && u.movement.is_none()
+                    && u.attack.is_none()
+                    && u.casting.is_none()
+                    && f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(now)
+            }) && super::harvest::target_of(state, h).is_none();
+            if idle {
+                captain_member_called(state, key, h, second.to_bits());
+            }
+        }
     }
     let owners: Vec<i32> = state.table.captain_members.keys().copied().collect();
     for owner in owners {
@@ -11571,7 +11636,9 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
             .collect();
         let cleanup = std::mem::take(&mut e.captain_cleanup);
         old.extend(cleanup.iter().skip(1).take(5).copied());
-        e.captain_cleanup = cleanup.into_iter().take(1).collect();
+        // Its first and its order target stay (c-SEA-4: 42460's 77312 to
+        // 183.108353).
+        e.captain_cleanup = cleanup.iter().take(1).chain(cleanup.iter().skip(6)).copied().collect();
         e.captain_walk_gone = !e.captain_walk.is_empty();
         // A summon's order of its joining (`summon_join`): its attack
         // tasks and order records from the last, the order target kept
@@ -11639,12 +11706,16 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             .iter()
             .copied()
             .filter(|&h| {
+                // Standing on it too, and only one with its captain's
+                // records: not a summon that joined (c-SEA-4: ghoul 42894
+                // standing on 40672 at 183.108261 is, beetle 39552 is not).
                 state.unit(Some(h)).is_some_and(|u| {
                     u.alive
                         && u.entries.captain_attack
-                        && u.movement.is_some_and(|m| {
+                        && !u.entries.captain_cleanup.is_empty()
+                        && (u.movement.is_some_and(|m| {
                             m.order == super::movement::Order::Attack { target: dead }
-                        })
+                        }) || u.attack.is_some_and(|a| a.target == dead))
                 })
             })
             .collect();
@@ -11652,7 +11723,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             continue;
         }
         let mut end_frees: Vec<u32> = Vec::new();
-        let mut walks: Vec<Vec<u32>> = Vec::new();
+        let mut walks: Vec<(u32, Vec<u32>)> = Vec::new();
         for &h in &hit {
             let notice = state.table.take(tick, "captain: death notice");
             let order = state.table.take(tick, "captain: attack order");
@@ -11661,7 +11732,8 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             let helper = state.table.take(tick, "walk: search helper");
             let walk = state.table.take_n(tick, 2, "walk: cluster and path");
             state.table.free(tick, helper, "walk: search helper");
-            walks.push(walk);
+            walks.push((h, walk));
+            let mut reorder_parts = std::mem::take(&mut state.table.reorder_parts);
             let (arrival, old) = entries(state, h)
                 .map(|e| {
                     let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks)
@@ -11670,8 +11742,28 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                         .collect();
                     let cleanup = std::mem::take(&mut e.captain_cleanup);
                     let arrival = cleanup.first().copied();
-                    let old: Vec<u32> = tasks.into_iter().chain(cleanup.into_iter().skip(1)).collect();
-                    e.current = None;
+                    // A re-order's parts kept from the one before go from the
+                    // last (c-SEA-4: 79210 .. 79205 at 183.108353).
+                    let mut rest: Vec<u32> = cleanup.into_iter().skip(1).collect();
+                    if !rest.is_empty() && rest.iter().all(|r| reorder_parts.contains(r)) {
+                        rest.reverse();
+                        for r in &rest {
+                            reorder_parts.remove(r);
+                        }
+                    }
+                    // Its target's object first (c-SEA-4: 43414's 78866 at
+                    // 183.108353).
+                    // A resumed order's kept records after its tasks (c-SEA-4: the
+                    // Crypt Lord's 80925 .. 80921).
+                    let order = std::mem::take(&mut e.order);
+                    let old: Vec<u32> = e
+                        .current
+                        .take()
+                        .into_iter()
+                        .chain(tasks)
+                        .chain(order)
+                        .chain(rest)
+                        .collect();
                     e.captain_cleanup = parts[..6].to_vec();
                     // Its walks from here are its own (c-SEA-4: 42894's walk of
                     // 177.849197 freed at 177.948990).
@@ -11685,6 +11777,8 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             end_frees.push(task);
             end_frees.push(notice);
             end_frees.extend(parts[6..].iter().rev());
+            state.table.reorder_parts = reorder_parts;
+            state.table.reorder_parts.extend(parts[..6].iter().copied());
         }
         // The captain: its agent's walk, a movement group, one record per
         // member.
@@ -11698,21 +11792,147 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         }
         let group = state.table.take(tick, "captain: movement group");
         state.table.late_frees.push((state.ticks + 4, group));
-        // The walks given up go after it at the next update, the last
-        // member's first, path before cluster (c-SEA-4: 79295, 79291, 79290,
-        // 79273, 79272, ... at 177.589737).
-        for walk in walks.iter().rev() {
-            state.table.late_frees.push((state.ticks + 4, walk[1]));
-            state.table.late_frees.push((state.ticks + 4, walk[0]));
-        }
+        // A member with no unit to attack whose order is not the group's
+        // current attack (on its AI move to the captain, or held by an
+        // Ensnare on an older group point) is given the attack to the new
+        // target's place before its record: the order target and five kept,
+        // a task action and six transients at the end of the tick; one
+        // standing takes a walk for the sixth (c-SEA-4: ghoul 43329's 81266
+        // .. 81278, ghoul 42460's 81283 .. 81297 at 183.108261; 42460 on the
+        // group's point (10847, 6049) at 177.569778 got none).
+        // PROVISIONAL: the test is read on these two only.
+        let now = state.timers.time();
+        let group_point = state.ai_attack_points.get(&key).copied();
+        let full: Vec<u32> = members
+            .iter()
+            .copied()
+            .filter(|&h| {
+                !hit.contains(&h)
+                    && state.unit(Some(h)).is_some_and(|u| {
+                        u.alive
+                            && u.attack.is_none()
+                            && u.casting.is_none()
+                            && u.movement.is_none_or(|m| {
+                                !matches!(m.order, super::movement::Order::Attack { .. })
+                            })
+                            && u.entries.group_point != group_point
+                    })
+            })
+            .collect();
+        let ensnared = |state: &super::State, h: u32| {
+            state.unit(Some(h)).is_some_and(|u| {
+                f32::from_bits(u.entries.ensnare_until) > f32::from_bits(now)
+            })
+        };
+        let next_point = state
+            .table
+            .attack_next
+            .get(&key)
+            .and_then(|&t| super::movement::position_of(state, t));
+        // The group's walk to it: a helper first, its cluster and path after
+        // the records, given up at once (c-SEA-4: 81262, 81299, 81300).
+        let group_helper = (!full.is_empty()).then(|| state.table.take(tick, "walk: search helper"));
         let mut fresh = Vec::new();
+        let mut full_frees = Vec::new();
         for &h in &members {
+            if full.contains(&h)
+                && let Some(point) = next_point
+            {
+                let order_target = state.table.take(tick, "captain: full order target");
+                let first = state.table.take(tick, "captain: full order");
+                let kept = state.table.take_n(tick, 5, "captain: full order kept");
+                let walking = state.unit(Some(h)).is_some_and(|u| u.movement.is_some());
+                let transient =
+                    state.table.take_n(tick, if walking { 6 } else { 5 }, "captain: full order");
+                super::movement::captain_attack_point(state, h, point);
+                if !walking {
+                    walk_made_at_order(state, h);
+                    // The walk of its Ensnare's order goes after the agent's
+                    // old walk at the agent's update (c-SEA-4: 42460's 78335,
+                    // 78334 at 183.108261).
+                    // PROVISIONAL: read on this one.
+                    let walk = entries(state, h)
+                        .filter(|e| e.ensnare.len() >= 16)
+                        .map(|e| e.ensnare.drain(14..16).collect::<Vec<u32>>());
+                    if let Some(walk) = walk {
+                        state.table.agent_walks_gone.push((key, walk));
+                    }
+                }
+                let old = entries(state, h)
+                    .map(|e| {
+                        let arrival = (!e.captain_cleanup.is_empty()).then(|| e.captain_cleanup.remove(0));
+                        let rest: Vec<u32> = std::mem::take(&mut e.captain_cleanup);
+                        // Then its target's object and tasks (c-SEA-4: 42460's 77312).
+                        let rest: Vec<u32> = e
+                            .current
+                            .take()
+                            .into_iter()
+                            .chain(std::mem::take(&mut e.captain_tasks).into_iter().rev())
+                            .chain(rest)
+                            .collect();
+                        let order = std::mem::take(&mut e.order);
+                        let ensnare: Vec<u32> = if e.ensnare.len() >= 14 {
+                            e.ensnare[9..14].iter().rev().copied().collect()
+                        } else {
+                            Vec::new()
+                        };
+                        if e.ensnare.len() >= 14 {
+                            e.ensnare.drain(9..14);
+                        }
+                        e.order = std::iter::once(order_target).chain(kept).collect();
+                        e.group_point = Some(point);
+                        (arrival, rest, order, ensnare)
+                    })
+                    .unwrap_or_default();
+                let (arrival, rest, order, ensnare) = old;
+                full_frees.extend(arrival);
+                full_frees.push(first);
+                full_frees.extend(order.iter().skip(1).rev().copied());
+                full_frees.extend(order.first().copied());
+                full_frees.extend(ensnare);
+                full_frees.extend(rest);
+                full_frees.extend(transient.iter().rev().copied());
+            }
             let e = state.table.take(tick, "captain: member record");
             fresh.push((h, e));
         }
+        if let Some(helper) = group_helper {
+            let walk = state.table.take_n(tick, 2, "captain: group walk");
+            state.table.free(tick, helper, "walk: search helper");
+            walks.push((full[0], walk));
+        }
+        // The walks given up go after it at the next update, the last
+        // member's first, path before cluster (c-SEA-4: 79295, 79291, 79290,
+        // 79273, 79272, ... at 177.589737).
+        // At the member's next update, in this tick when it is still to
+        // come (c-SEA-4: 81300, 81299, 81257, 81256, ... at 183.108261).
+        let mut any_now = false;
+        for (h, walk) in walks.iter().rev() {
+            let next = state
+                .unit(Some(*h))
+                .and_then(|u| u.movement)
+                .map_or(state.ticks, |m| m.next_update);
+            let now_due = next <= state.ticks && state.updates_started != state.ticks;
+            any_now |= now_due;
+            for e in [walk[1], walk[0]] {
+                if now_due {
+                    state.late_due.push(e);
+                } else {
+                    state.table.late_frees.push((next.max(state.ticks + 1), e));
+                }
+            }
+        }
+        // The dead one's own walk follows, in this tick's pass when the
+        // members' come there (c-SEA-4: troll 40672's 81161, 81160 at
+        // 183.108261).
+        // PROVISIONAL: read on this death only.
+        if any_now {
+            let walk = entries(state, dead).map(|e| std::mem::take(&mut e.walk)).unwrap_or_default();
+            state.late_due.extend(walk);
+        }
         // The members not given the order again let their arrival records go.
         for &h in &members {
-            if hit.contains(&h) {
+            if hit.contains(&h) || full.contains(&h) {
                 continue;
             }
             if let Some(e) = entries(state, h)
@@ -11742,7 +11962,20 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             }
         }
         let mut acquired = Vec::new();
-        for &h in &hit {
+        let takers: Vec<u32> = members
+            .iter()
+            .copied()
+            .filter(|&h| {
+                // Those attacking the dead one, standing too, and not a summon
+                // without an attack of its own (c-SEA-4: ghoul 42894 standing on
+                // 40672 takes 40642 at 183.108261, beetle 39552 does not).
+                let attacking = state
+                    .unit(Some(h))
+                    .is_some_and(|u| u.alive && u.attack.is_some_and(|a| a.target == dead));
+                attacking || (full.contains(&h) && !ensnared(state, h))
+            })
+            .collect();
+        for &h in &takers {
             let target = next.or_else(|| super::movement::acquirable(state, h));
             super::movement::captain_target_retaken(state, h, at, target);
             // Given it by the captain, its checks start again 0.01 s on
@@ -11770,7 +12003,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 en.captain_cleanup.insert(0, e);
             }
         }
-        for e in end_frees.into_iter().chain(acquired) {
+        for e in end_frees.into_iter().chain(full_frees).chain(acquired) {
             state.table.defer(e, "captain: target died");
         }
     }
@@ -12150,7 +12383,9 @@ fn summon_join(state: &mut super::State, key: i32, h: u32, second: u32) {
     if let Some(m) = state.table.attack_members.get_mut(&key)
         && !m.contains(&h)
     {
-        m.push(h);
+        // First in the group's list (c-SEA-4: beetle 39552's member record
+        // first at 183.108261).
+        m.insert(0, h);
     }
 }
 

@@ -659,7 +659,13 @@ before the damage; `c-SEA-4` 43329: 330 = full life at 35748's hit of
     or if its life is below 1/3 of its maximum.
 
 The order is 851986 (move) to the unit's place plus `d` along the
-direction from the attacker to the unit:
+direction from the attacker to the unit. The unit's place is the one
+committed by the order itself: a walking unit is first stopped at the
+time of the hit (its place at its last update plus its velocity times
+the time since, as SPEC-0019 "After the swing"). `c-SEA-4` 43329 at
+180.024673: place (4432709a, 440dcbe2) cells at its update of
+180.019684, committed (44327345, 440dcb87), point (442e099c, 440c36b9);
+`c-SEA-4.ghoul43329-moveaway-180.02-182.63.tsv`. Distance:
 
 - for a non-hero, `d` = the attacker's attack range against it + 100
   (600 against the trolls' 500);

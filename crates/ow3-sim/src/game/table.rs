@@ -12192,34 +12192,42 @@ pub(super) fn captain_attack_regiven(state: &mut super::State, h: u32, q: u32) {
         Some(i) => state.table.timed_q.insert(i, (q, task, "cast end: task")),
         None => state.table.defer(task, "cast end: task"),
     }
-    let Some(key) = captain_key(state, h).filter(|&k| k >= ATTACK_CAPTAIN) else {
+    let Some(transient) = captain_attack_given(state, h) else {
         return;
     };
+    // Its check by the cast end's queue time (c-SEA-4: 182.798904).
+    super::movement::attack_check_after(state, h, q);
+    for &e in transient.iter().rev() {
+        state.table.timed_q.push((q, e, "attack regiven"));
+    }
+}
+
+/// Member `h` of an attack captain's group is given the captain's attack
+/// to its point again (SPEC-0027; c-SEA-4: the Blood Mage at 182.788925,
+/// footman 41519 at 182.868759): the order target and five records kept,
+/// six transients (returned, for the caller to free from the last), and
+/// its walk. None when `h` is not such a member.
+fn captain_attack_given(state: &mut super::State, h: u32) -> Option<Vec<u32>> {
+    let key = captain_key(state, h).filter(|&k| k >= ATTACK_CAPTAIN)?;
     // An attack to its captain's point, its target taken by its acquisition
     // 0.01 s on (c-SEA-4: (2637.25, -8289.0), murloc 36720 taken at
     // 182.798904).
     let target = state.table.attack_targets.get(&key).copied();
-    let Some(point) = state
+    let point = state
         .ai_attack_points
         .get(&key)
         .copied()
-        .or_else(|| target.and_then(|t| super::movement::position_of(state, t)))
-    else {
-        return;
-    };
+        .or_else(|| target.and_then(|t| super::movement::position_of(state, t)))?;
+    let tick = state.table.now;
     let order_target = state.table.take(tick, "attack regiven: order target");
     let kept = state.table.take_n(tick, 5, "attack regiven: kept");
     let transient = state.table.take_n(tick, 6, "attack regiven");
     super::movement::captain_attack_point(state, h, point);
-    // Its check by the cast end's queue time (c-SEA-4: 182.798904).
-    super::movement::attack_check_after(state, h, q);
     walk_made_at_order(state, h);
-    for &e in transient.iter().rev() {
-        state.table.timed_q.push((q, e, "attack regiven"));
-    }
     if let Some(e) = entries(state, h) {
         e.order = std::iter::once(order_target).chain(kept).collect();
     }
+    Some(transient)
 }
 
 /// Unit `h` reached the point of its move away (SPEC-0027; c-SEA-4: ghoul
@@ -12228,6 +12236,42 @@ pub(super) fn captain_attack_regiven(state: &mut super::State, h: u32, q: u32) {
 /// task); all go at the end of the tick with the move's kept records.
 pub(super) fn flee_arrived(state: &mut super::State, h: u32) {
     let tick = state.table.now;
+    // A member its captain holds with a target gets the captain's attack
+    // again after one task of the move's end (c-SEA-4: footman 41519 at
+    // 182.868759, 81053 .. 81068; frees 80644 .. 80639, 80637, 81053,
+    // 80654, 81065 .. 81060).
+    // PROVISIONAL: the captain's test is not read; taken as not for a
+    // worker (ghoul 43329, a member of the Undead group's order of 179.48
+    // with its harvest kept, got none at 182.629257).
+    let worker = state.unit(Some(h)).is_some_and(|u| u.harvest.is_some());
+    let held = !worker && captain_key(state, h).is_some_and(|k| {
+        k >= ATTACK_CAPTAIN
+            && state.table.attack_members.get(&k).is_some_and(|m| m.contains(&h))
+            && state
+                .table
+                .attack_targets
+                .get(&k)
+                .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive))
+    });
+    if held {
+        let task = state.table.take(tick, "flee: order end");
+        let old = entries(state, h)
+            .map(|e| {
+                e.flee_order = false;
+                std::mem::take(&mut e.order)
+            })
+            .unwrap_or_default();
+        let transient = captain_attack_given(state, h).unwrap_or_default();
+        let (target, kept, record) = match old.as_slice() {
+            [t, k @ .., r] if k.len() == 6 => (Some(*t), k.to_vec(), Some(*r)),
+            _ => (None, old.clone(), None),
+        };
+        let frees = kept.iter().rev().copied().chain(target).chain([task]).chain(record);
+        for e in frees.chain(transient.iter().rev().copied()).collect::<Vec<_>>() {
+            state.table.defer(e, "flee: arrived");
+        }
+        return;
+    }
     let end = state.table.take_n(tick, 3, "flee: order end");
     let short = state.table.take_n(tick, 4, "flee: short order");
     let old = entries(state, h)

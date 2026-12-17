@@ -4448,6 +4448,23 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         m.next_update = tick + UPDATE;
         // The position is committed first (SPEC-0018).
         m.commit(state.move_clock);
+        // A new order of this tick before this update: the update steps, and
+        // the unit stands turned to its velocity; the order acts from its
+        // next update (c-SEA-4: ghoul 43329 at 179.480804).
+        if state.order_rests.get(&h) == Some(&tick) {
+            state.order_rests.remove(&h);
+            if real_of(follow::squared_speed(m.velocity)) > 0.0 {
+                m.heading = angle(m.velocity[0], m.velocity[1]);
+            }
+            m.velocity = [0, 0];
+            m.walking = false;
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                u.movement = Some(m);
+            }
+            state.updated.insert(h);
+            still.push(h);
+            continue;
+        }
         super::table::captain_walk_freed(state, h);
         super::table::shop_vision(state, h);
         let ai_standing = std::mem::take(&mut m.ai_standing);
@@ -10098,6 +10115,11 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
             && let Some(m) = u.movement.as_mut()
         {
             m.commit(state.move_clock);
+            // Its heading becomes that of its walk's velocity (c-SEA-4: ghoul
+            // 43329 at 179.480804, 404AFB9D).
+            if real_of(follow::squared_speed(m.velocity)) > 0.0 {
+                m.heading = angle(m.velocity[0], m.velocity[1]);
+            }
             [u.x, u.y] = absolute(m.origin, min);
             u.rel = Some(m.origin);
         }

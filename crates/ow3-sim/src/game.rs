@@ -1235,6 +1235,10 @@ pub struct State {
     /// is tested from this tick on (SPEC-0050; c-SEA-4: troll 40672 ordered at
     /// 182.000565, its cast starting at 182.030502).
     cast_tests_from: BTreeMap<u32, u64>,
+    /// Units given a new order in a tick before their update there: that
+    /// update only steps, then stands with the heading of its velocity
+    /// (SPEC-0019, "After the swing"; c-SEA-4: ghoul 43329 at 179.480804).
+    order_rests: BTreeMap<u32, u64>,
     /// Set while an attack is chased or a target acquired: those orders
     /// arm no Carrion Beetles check (SPEC-0041).
     beetles_quiet: bool,
@@ -1731,6 +1735,7 @@ impl State {
             beetle_checks: BTreeMap::new(),
             poisoned: BTreeMap::new(),
             cast_tests_from: BTreeMap::new(),
+            order_rests: BTreeMap::new(),
             beetles_quiet: false,
             flame_pending: BTreeSet::new(),
             held_attack_moves: BTreeMap::new(),

@@ -4371,7 +4371,7 @@ fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLe
     let Some(place) = s.unit(Some(corpse)).map(|t| [t.x, t.y]) else {
         return;
     };
-    let beetle = super::widgets::create_unit(
+    let beetle = super::widgets::create_unit_by_script(
         s,
         owner,
         n.unit_id,

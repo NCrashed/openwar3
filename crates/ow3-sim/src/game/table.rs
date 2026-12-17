@@ -1602,8 +1602,9 @@ pub(super) fn summon_made(state: &mut super::State, caster: u32, h: u32, cost: i
 /// record, the unit AI's order again and a second move. All go at the end
 /// of the tick but the second move's first seven parts, held to its next
 /// order, and the first walk, freed at the beetle's next update.
-/// PROVISIONAL: the target of the moves (a unit) is taken as the
-/// captain's agent's place.
+/// PROVISIONAL: the moves (on a unit) are not walked: the beetle stands
+/// until its attack at the next whole second (c-SEA-4: at (10800, 6000)
+/// to 182.000565).
 pub(super) fn summon_taken_up(state: &mut super::State, caster: u32, h: u32) {
     let tick = state.table.now;
     let computer = state.unit(Some(h)).is_some_and(|u| {
@@ -1619,10 +1620,18 @@ pub(super) fn summon_taken_up(state: &mut super::State, caster: u32, h: u32) {
     let Some(key) = captain_key(state, caster) else {
         return;
     };
+    // Its move takes no step before its attack at the next whole second (c-SEA-4:
+    // the beetle at (10800, 6000) to 182.000565).
+    // PROVISIONAL: what holds it (its birth) is not read.
     if let Some(agent) = state.captain_agents.get(&key) {
         let min = [state.world_bounds[0], state.world_bounds[1]];
         let place = super::movement::absolute(agent.origin, min);
         super::movement::point_order(state, h, "move", place);
+        if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
+            && let Some(m) = u.movement.as_mut()
+        {
+            m.next_update = u64::MAX;
+        }
     }
     let first = state.table.take_n(tick, 7, "AI unit: order");
     let record = state.table.take(tick, "AI captain: record");
@@ -11258,6 +11267,11 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             .unwrap_or_default();
         for &h in &away {
             super::movement::captain_target_retaken(state, h, at, target);
+            // Its update in this tick, if still to come, only steps (c-SEA-4:
+            // ghoul 43329 at 179.480804).
+            if state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| m.next_update <= state.ticks) {
+                state.order_rests.insert(h, state.ticks);
+            }
             let parts = state.table.take_n(tick, 4, "captain: acquisition");
             walk_made_at_order(state, h);
             if let Some(e) = entries(state, h) {

@@ -5487,7 +5487,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                                 m.velocity = [0, 0];
                                 m.walking = false;
                             }
-                            follow::Steer::Hold => {
+                            follow::Steer::Hold | follow::Steer::Keep => {
                                 m.velocity = [0, 0];
                                 m.walking = false;
                             }
@@ -5763,7 +5763,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         follow::Steer::Stand(to) => {
                             motion(&mut m, to, false, speed, limit, turn_rate, window);
                         }
-                        follow::Steer::Hold => {
+                        follow::Steer::Hold | follow::Steer::Keep => {
                             m.velocity = [0, 0];
                             m.walking = false;
                         }

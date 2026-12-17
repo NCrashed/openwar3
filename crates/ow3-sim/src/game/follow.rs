@@ -155,6 +155,8 @@ pub enum Steer {
     Stand([u32; 2]),
     /// No motion and no turn (a new path refused, SPEC-0021).
     Hold,
+    /// No motion and no turn, its path kept (a partial path's end).
+    Keep,
     /// At the order point.
     Arrived,
 }
@@ -1618,6 +1620,20 @@ fn decide(
                 } else {
                     segment_goal
                 });
+            }
+            // A partial path ended short of its segment goal: the next search
+            // goes to the next segment goal, not this one again (c-SEA-4: peon
+            // 43261 at 179.690369, to its place (639.5, 669.5)).
+            // A worker stands there without a turn; the turn comes with the
+            // search (c-SEA-4: peon 43261, heading 2.1464 kept at 179.660431).
+            // PROVISIONAL: read on this worker; others turn as before.
+            if !follow.final_goal {
+                follow.take_segment(order);
+                follow.next = Next::Search;
+                if walker.tree.is_some() {
+                    return Steer::Keep;
+                }
+                return Steer::Stand(segment_goal);
             }
             follow.next = Next::Search;
             return Steer::Stand(segment_goal);

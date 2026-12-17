@@ -7386,15 +7386,13 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             // An engaged unit draws no delay (c-SCA-1: the turtle at 7.009730;
             // the archer's draw at 7.304709 is the one ours made there, hub #14).
             // PROVISIONAL: with no delay at all.
-            // So does a member on its captain's attack whose attack cooldown
-            // is still running (c-SEA-4: the Crypt Lord at 178.048782,
-            // cooldown to 178.652527; the members on 40672 at 177.569778).
-            // PROVISIONAL: other units with a cooldown running draw.
-            let now = state.timers.time();
-            let engaged = state.unit(Some(h)).is_some_and(|u| {
-                u.entries.engaged
-                    || (u.entries.captain_attack && real_of(u.cooldown_end) > real_of(now))
-            });
+            // So does a member on its captain's attack: it has an attack order
+            // (c-SEA-4: the Crypt Lord at 178.048782, the Blood Mage at
+            // 182.798904, no draw and no delay timer; the members on 40672 at
+            // 177.569778).
+            let engaged = state
+                .unit(Some(h))
+                .is_some_and(|u| u.entries.engaged || u.entries.captain_attack);
             let delay = if engaged {
                 0
             } else {

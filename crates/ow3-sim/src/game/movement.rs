@@ -10343,3 +10343,19 @@ fn member_goal(state: &State, h: u32, target: [u32; 2]) -> [u32; 2] {
         None => relative(target, min),
     }
 }
+
+/// Unit `h` takes a new walk at an event of this tick before its update
+/// here: that update makes no step, turn or test for it; the walk acts
+/// from its next update (SPEC-0019, "After the swing"; c-SEA-4: ghoul
+/// 42894's cooldown end at 180.922806, its first turn at 180.952744).
+pub(super) fn rest_this_update(state: &mut State, h: u32) {
+    let tick = state.ticks;
+    if state.update_now
+        && state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .is_some_and(|m| m.next_update <= tick)
+    {
+        state.order_rests.insert(h, (tick, [0, 0]));
+    }
+}

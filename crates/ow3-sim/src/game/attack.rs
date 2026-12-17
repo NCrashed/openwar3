@@ -251,6 +251,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                 super::movement::freeze_now(s, h);
                 super::movement::chase(s, h, a.target, a.order_id, None, false);
                 super::movement::no_renewal(s, h);
+                super::movement::rest_this_update(s, h);
                 continue;
             }
             // So does an attack started standing in reach, its swing waiting
@@ -274,6 +275,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                 super::movement::freeze_now(s, h);
                 super::movement::chase(s, h, a.target, a.order_id, None, false);
                 super::movement::no_renewal(s, h);
+                super::movement::rest_this_update(s, h);
                 continue;
             }
             // A target out of reach when the next swing would start, or at
@@ -283,7 +285,10 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                 // A swing already started goes on to its hit (c-SAK-1:
                 // footman 3, swinging at 8937, hit ogre 18 at 9037 although
                 // it walked out of reach at 9014).
-                && (start == tick
+                // The swing start by its queue time: the cooldown end in this
+                // tick's queue (c-SEA-4: ghoul 42894, cooldown end 180.923416 in
+                // the tick of 180.922806).
+                && ((start == tick && (expiring || s.unit(Some(h)).is_some_and(|u| f32::from_bits(u.cooldown_end) <= f32::from_bits(clock))))
                     || (s.update_now && tick < start && a.renew_at.is_some_and(|r| tick >= r)))
                 && a.renew_at.is_none_or(|r| tick >= r)
                 && standing(s, a.target)
@@ -300,6 +305,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                     // c-SEA-4: ghoul 42830 at 177.929031).
                     super::movement::freeze_now(s, h);
                     super::movement::chase(s, h, a.target, a.order_id, None, false);
+                    super::movement::rest_this_update(s, h);
                 }
                 continue;
             }

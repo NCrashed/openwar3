@@ -349,7 +349,7 @@ pub struct Moving {
     /// The next goal of a resumed chase comes with an update standing.
     renew_stands: bool,
     /// The point the last update steered to, for the trace.
-    aim: [u32; 2],
+    pub(super) aim: [u32; 2],
     /// An attack taken by a check with its target in reach: no reach
     /// limit, it only turns to the target and arrives (SPEC-0019; c-SAK-1:
     /// the Mountain King on gnoll 16 at 3616).
@@ -4451,10 +4451,13 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // A new order of this tick before this update: the update steps, and
         // the unit stands turned to its velocity; the order acts from its
         // next update (c-SEA-4: ghoul 43329 at 179.480804).
-        if state.order_rests.get(&h) == Some(&tick) {
+        if let Some(&(at_tick, old_aim)) = state.order_rests.get(&h)
+            && at_tick == tick
+        {
             state.order_rests.remove(&h);
-            if real_of(follow::squared_speed(m.velocity)) > 0.0 {
-                m.heading = angle(m.velocity[0], m.velocity[1]);
+            // Its old walk's step aims as before; the order's stop comes after.
+            if old_aim != [0, 0] {
+                motion(&mut m, old_aim, true, speed, limit, turn_rate, window);
             }
             m.velocity = [0, 0];
             m.walking = false;
@@ -4850,6 +4853,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         }
                     }
                     let tested = state.cast_tests_from.get(&h).is_none_or(|&t| tick >= t);
+                    // At the order's own update the walk turns it to the target's
+                    // place, untested (c-SEA-4: troll 40672 at 182.000565).
+                    if !tested && in_range(here, relative(m.target, min), reach) {
+                        let place = relative(m.target, min);
+                        motion(&mut m, place, false, speed, limit, turn_rate, window);
+                        cast_turn = true;
+                        m.aim = [0, 0];
+                    }
                     if tested && in_range(here, relative(m.target, min), reach) {
                         // In range it turns to its place, the target where
                         // it was at the order, and the cast starts when it
@@ -10115,11 +10126,6 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
             && let Some(m) = u.movement.as_mut()
         {
             m.commit(state.move_clock);
-            // Its heading becomes that of its walk's velocity (c-SEA-4: ghoul
-            // 43329 at 179.480804, 404AFB9D).
-            if real_of(follow::squared_speed(m.velocity)) > 0.0 {
-                m.heading = angle(m.velocity[0], m.velocity[1]);
-            }
             [u.x, u.y] = absolute(m.origin, min);
             u.rel = Some(m.origin);
         }
@@ -10135,6 +10141,12 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
         set_attack_move(state, h, None);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.captain_attack = true;
+            // Its first tick of motion is not lost (c-SEA-4: ghoul 43329 walking
+            // from 179.630493 with a full step at 179.660431).
+            if let Some(m) = u.movement.as_mut() {
+                m.skip = false;
+                m.restart = false;
+            }
             // Its attack waiting for its cooldown goes on with the new target:
             // at the cooldown's end it swings, or walks out of reach (c-SEA-4:
             // 43329 at 177.968948, 42830 at 177.929031).

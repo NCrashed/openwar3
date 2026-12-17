@@ -1238,7 +1238,7 @@ pub struct State {
     /// Units given a new order in a tick before their update there: that
     /// update only steps, then stands with the heading of its velocity
     /// (SPEC-0019, "After the swing"; c-SEA-4: ghoul 43329 at 179.480804).
-    order_rests: BTreeMap<u32, u64>,
+    order_rests: BTreeMap<u32, (u64, [u32; 2])>,
     /// Set while an attack is chased or a target acquired: those orders
     /// arm no Carrion Beetles check (SPEC-0041).
     beetles_quiet: bool,

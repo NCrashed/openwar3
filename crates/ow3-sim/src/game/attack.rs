@@ -271,6 +271,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                     u.attack = None;
                     u.entries.cooldown_chased = u.cooldown_end;
                 }
+                super::movement::freeze_now(s, h);
                 super::movement::chase(s, h, a.target, a.order_id, None, false);
                 super::movement::no_renewal(s, h);
                 continue;
@@ -295,6 +296,9 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                 // A chase that took its new goal at this update searches
                 // it at the next one (SPEC-0019, "After the swing").
                 if !super::movement::chasing(s, h, a.target) {
+                    // A walking unit stops there (SPEC-0019, "After the swing";
+                    // c-SEA-4: ghoul 42830 at 177.929031).
+                    super::movement::freeze_now(s, h);
                     super::movement::chase(s, h, a.target, a.order_id, None, false);
                 }
                 continue;

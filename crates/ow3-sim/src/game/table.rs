@@ -11266,12 +11266,15 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             .and_then(|t| super::movement::position_of(state, t))
             .unwrap_or_default();
         for &h in &away {
-            super::movement::captain_target_retaken(state, h, at, target);
-            // Its update in this tick, if still to come, only steps (c-SEA-4:
-            // ghoul 43329 at 179.480804).
-            if state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| m.next_update <= state.ticks) {
-                state.order_rests.insert(h, state.ticks);
+            // Its update in this tick, if still to come, steps on its old walk,
+            // aiming as before, and then stands (c-SEA-4: ghoul 43329 at
+            // 179.480804, heading 404AFB9D).
+            if let Some(m) = state.unit(Some(h)).and_then(|u| u.movement)
+                && m.next_update <= state.ticks
+            {
+                state.order_rests.insert(h, (state.ticks, m.aim));
             }
+            super::movement::captain_target_retaken(state, h, at, target);
             let parts = state.table.take_n(tick, 4, "captain: acquisition");
             walk_made_at_order(state, h);
             if let Some(e) = entries(state, h) {

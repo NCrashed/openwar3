@@ -1264,6 +1264,13 @@ enum Deferred {
     /// The buff a Blizzard wave puts on a unit it hits, to queue time
     /// `end`.
     BlizzardHit { target: u32, end: u32 },
+    /// The place the damage after it comes from, for the move away of a
+    /// unit it hits (`State::damage_from`); `None` ends it.
+    DamageFrom { at: Option<[u32; 2]> },
+    /// The captain's attack given again to `caster` at the end of a spell
+    /// its player's AI ordered, its cast order's frees at queue time `q`
+    /// (`table::captain_attack_regiven`).
+    AttackRegiven { caster: u32, q: u32 },
     /// The object of a thunder clap's area pass, after its hits.
     ClapArea { at: u32, first: Option<u32> },
     /// An object taken now and freed by a queue timer at `end` (`u32::MAX`:
@@ -1404,6 +1411,10 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             }
             if c.effect_at.is_some() && tick >= c.end_at && !early_ends.contains(&h) {
                 cast_ended(s, h, &c, tick);
+                if s.ai_spell_casters.remove(&h) {
+                    let q = cast_end_q(&c, tick);
+                    deferred.push(Deferred::AttackRegiven { caster: h, q });
+                }
             }
         }
         // A wave made at an effect has its first update in that tick
@@ -1545,6 +1556,12 @@ fn run_deferred(vm: &mut Vm, state: &Rc<RefCell<State>>, deferred: Vec<Deferred>
                     s.table.free_at_q(end, o, "spell: effect");
                 }
             }
+            Deferred::AttackRegiven { caster, q } => {
+                super::table::captain_attack_regiven(&mut state.borrow_mut(), caster, q);
+            }
+            Deferred::DamageFrom { at } => {
+                state.borrow_mut().damage_from = at;
+            }
             Deferred::ClapArea { at, first } => {
                 super::table::clap_area(&mut state.borrow_mut(), at, first);
             }
@@ -1610,8 +1627,7 @@ fn cast_ended(s: &mut State, h: u32, c: &Casting, tick: u64) {
     // ticks after it; the unit's check comes 0.01 s after that
     // time (c-RZJ-1: the Ogre Lord, end 4.247710, check
     // 4.257710).
-    let after = (tick - c.effect_at.unwrap_or(tick)) as f32 * 0.005;
-    let end_q = add(c.effect_q, after.to_bits());
+    let end_q = cast_end_q(c, tick);
     movement::end_cast_at(s, h, end_q);
     s.table_at(end_q);
     // A spell without a missile kept its order's sixth for an
@@ -1663,6 +1679,13 @@ fn cast_ended(s: &mut State, h: u32, c: &Casting, tick: u64) {
         s.table.defer_to_q(from, end_q);
     }
     s.table.now = tick;
+}
+
+/// The queue time of the end of cast `c` in tick `tick`: the effect's
+/// plus the ticks after it (SPEC-0024).
+fn cast_end_q(c: &Casting, tick: u64) -> u32 {
+    let after = (tick - c.effect_at.unwrap_or(tick)) as f32 * 0.005;
+    add(c.effect_q, after.to_bits())
 }
 
 /// The effect of `h`'s cast if it is due at the order itself (no cast point).
@@ -3234,6 +3257,8 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
                 }
             }
             let [x, y] = b.point.map(f32::from_bits);
+            // The caster's own units too (c-SEA-4: footman 43219 in the Blood
+            // Mage's strike at 182.788925, its buff 80986).
             let hit: Vec<u32> = s
                 .units
                 .iter()
@@ -3241,10 +3266,7 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
                 .filter(|&o| {
                     s.unit(Some(o)).is_some_and(|t| {
                         let (dx, dy) = (f32::from_bits(t.x) - x, f32::from_bits(t.y) - y);
-                        t.alive
-                            && !t.hidden
-                            && movement::enemies(s, b.owner, t.owner)
-                            && dx * dx + dy * dy <= b.area * b.area
+                        t.alive && !t.hidden && dx * dx + dy * dy <= b.area * b.area
                     })
                 })
                 .collect();
@@ -3267,6 +3289,7 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
             // (c-SBH-1: footmen 3, 1, 4, 2; 1037 freed 3 s after the last
             // step).
             let kept = add(b.q, ow3_math::sub(b.factor, 0.01f32.to_bits()));
+            deferred.push(Deferred::DamageFrom { at: Some(b.point) });
             for o in movement::call_order(s, hit) {
                 deferred.push(Deferred::Kept {
                     end: kept,
@@ -3283,6 +3306,7 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
                     later_calls: false,
                 });
             }
+            deferred.push(Deferred::DamageFrom { at: None });
             deferred.push(Deferred::ClapArea {
                 at: b.q,
                 first: Some(b.caster),

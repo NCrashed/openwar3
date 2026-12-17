@@ -6243,6 +6243,9 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
             e.captain_point = false;
             e.captain_tasks = parts[..3].to_vec();
             e.quiet_walk |= in_reach;
+            // Its reaction delay's end makes no other walk (c-SEA-4: the Blood
+            // Mage's walk to 36720 of 182.798904 kept to 182.868759).
+            e.walk_at_acquire = true;
         }
         return;
     }
@@ -12166,6 +12169,56 @@ pub(super) fn held_attack_resumed(state: &mut super::State, h: u32, point: [u32;
     }
     if let Some(e) = entries(state, h) {
         e.order = kept.iter().rev().copied().collect();
+    }
+}
+
+/// The cast of hero `h`, a member of an attack captain's group, that its
+/// player's AI ordered ends, after the spell's hits (SPEC-0039; c-SEA-4:
+/// the Blood Mage's Flame Strike at 182.788925, 81006 .. 81021): a task
+/// of the cast order's end, freed with that order's records before its
+/// last; then the captain's attack to its point is given again: the
+/// order target and five records kept, six freed after the cast order's
+/// (from the last), and its walk. The cast order's frees are at queue
+/// time `q`.
+pub(super) fn captain_attack_regiven(state: &mut super::State, h: u32, q: u32) {
+    let tick = state.table.now;
+    let task = state.table.take(tick, "cast end: task");
+    let last = state
+        .table
+        .timed_q
+        .iter()
+        .rposition(|&(at, _, tag)| at == q && tag == "order end");
+    match last {
+        Some(i) => state.table.timed_q.insert(i, (q, task, "cast end: task")),
+        None => state.table.defer(task, "cast end: task"),
+    }
+    let Some(key) = captain_key(state, h).filter(|&k| k >= ATTACK_CAPTAIN) else {
+        return;
+    };
+    // An attack to its captain's point, its target taken by its acquisition
+    // 0.01 s on (c-SEA-4: (2637.25, -8289.0), murloc 36720 taken at
+    // 182.798904).
+    let target = state.table.attack_targets.get(&key).copied();
+    let Some(point) = state
+        .ai_attack_points
+        .get(&key)
+        .copied()
+        .or_else(|| target.and_then(|t| super::movement::position_of(state, t)))
+    else {
+        return;
+    };
+    let order_target = state.table.take(tick, "attack regiven: order target");
+    let kept = state.table.take_n(tick, 5, "attack regiven: kept");
+    let transient = state.table.take_n(tick, 6, "attack regiven");
+    super::movement::captain_attack_point(state, h, point);
+    // Its check by the cast end's queue time (c-SEA-4: 182.798904).
+    super::movement::attack_check_after(state, h, q);
+    walk_made_at_order(state, h);
+    for &e in transient.iter().rev() {
+        state.table.timed_q.push((q, e, "attack regiven"));
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = std::iter::once(order_target).chain(kept).collect();
     }
 }
 

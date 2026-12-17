@@ -1247,6 +1247,10 @@ pub struct State {
     flame_pending: BTreeSet<u32>,
     /// Attack-moves held aside through a cast (`movement::hold_attack_move`).
     held_attack_moves: BTreeMap<u32, movement::AttackMove>,
+    /// Hero members of an attack captain on a spell their player's AI
+    /// ordered: the captain's attack is given again at its end
+    /// (`table::captain_attack_regiven`).
+    ai_spell_casters: BTreeSet<u32>,
     /// Heroes that dropped an item at their updates of this tick: (hero,
     /// item, point), for `widgets::items_dropped`.
     dropped: Vec<(u32, u32, [u32; 2])>,
@@ -1291,6 +1295,10 @@ pub struct State {
     early_ends: Vec<u32>,
     pub(super) call_only: bool,
     pub(super) victim_only: bool,
+    /// Where the damage dealt now comes from, when not from its source
+    /// unit: a Flame Strike's point (SPEC-0027, "Computer units moving away
+    /// when hit").
+    pub(super) damage_from: Option<[u32; 2]>,
     pub(super) reacquire: Vec<u32>,
     /// Missiles of attacks that arrived at the end of the last tick, with
     /// the queue time of their impact.
@@ -1739,6 +1747,7 @@ impl State {
             beetles_quiet: false,
             flame_pending: BTreeSet::new(),
             held_attack_moves: BTreeMap::new(),
+            ai_spell_casters: BTreeSet::new(),
             dropped: Vec::new(),
             reviving: BTreeMap::new(),
             creep_casts: Vec::new(),
@@ -1759,6 +1768,7 @@ impl State {
             early_ends: Vec::new(),
             call_only: false,
             victim_only: false,
+            damage_from: None,
             reacquire: Vec::new(),
             held_impacts: Vec::new(),
             held_done: false,

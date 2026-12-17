@@ -6650,6 +6650,16 @@ fn set_attack_move(state: &mut State, h: u32, attack_move: Option<AttackMove>) {
     }
 }
 
+/// Unit `h`'s attack-move checks 0.01 s after queue time `at` (an order
+/// given at the end of a cast, `table::captain_attack_regiven`).
+pub(super) fn attack_check_after(state: &mut State, h: u32, at: u32) {
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(a) = u.attack_move.as_mut()
+    {
+        a.next_check = add(at, AFTER_DEATH);
+    }
+}
+
 /// Unit `h` on an attack-move killed its target with the hit of `tick`:
 /// it walks on after its backswing, and checks again 102 ticks after the
 /// kill (SPEC-0019).
@@ -8426,6 +8436,7 @@ pub(super) fn retaliate(
                         super::cast::point_order(state, m, "flamestrike", point) == Some(true);
                     state.table.ai_spell_order = false;
                     if cast {
+                        state.ai_spell_casters.insert(m);
                         break;
                     }
                 }
@@ -10264,10 +10275,23 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     if real_of(data.speed) < 100.0 || ad.weapon.is_none() {
         return;
     }
+    // Hit by an allied hero's area spell it moves away from the spell's
+    // point, having no attack against its source (c-SEA-4: footman 43219 in
+    // the Blood Mage's Flame Strike at 182.788925, 200 from the strike's
+    // point (2637.25, -8289.0)).
+    // PROVISIONAL: the test and the distance of this case are not read.
+    let ally = !enemies(state, u.owner, a.owner);
+    let from = match (ally, state.damage_from) {
+        (false, _) => [a.x, a.y],
+        (true, Some(p)) => p,
+        (true, None) => return,
+    };
     // The life before this hit's damage (c-SEA-4: 145 at 178.023834).
     let life = real_of(life_before);
     let max = real_of(u.life.max);
-    let own = super::attack::weapon_for(state, u.type_id, Some(attacker)).map(|w| real_of(w.range));
+    let own = super::attack::weapon_for(state, u.type_id, Some(attacker))
+        .filter(|_| !ally)
+        .map(|w| real_of(w.range));
     let ra = super::attack::weapon_for(state, a.type_id, Some(h)).map_or(0.0, |w| real_of(w.range));
     let target = u
         .attack
@@ -10301,7 +10325,7 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     if !flees {
         return;
     }
-    let d = ra + 100.0;
+    let d = if ally { 200.0 } else { ra + 100.0 };
     // From the place the order commits: a walking unit stopped at the hit
     // (SPEC-0027; c-SEA-4: ghoul 43329 at 180.024673, its point (9988.805,
     // 5659.361)).
@@ -10309,7 +10333,7 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let up = u.movement.map_or([u.x, u.y], |m| absolute(m.position(hit_at), min));
     let (ux, uy) = (real_of(up[0]), real_of(up[1]));
-    let (dx, dy) = (ux - real_of(a.x), uy - real_of(a.y));
+    let (dx, dy) = (ux - real_of(from[0]), uy - real_of(from[1]));
     let len = (dx * dx + dy * dy).sqrt();
     if len <= 0.0 {
         return;

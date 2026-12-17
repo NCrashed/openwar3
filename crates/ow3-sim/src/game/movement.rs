@@ -5874,11 +5874,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         let facing_done = u.facing == heading;
         // A group member's move ends at its arrival too, turning on (c-RTW-3:
         // footman 933 at 27.809410, 0.67 rad off its heading).
+        // A worker's move away when hit too (c-SEA-4: ghoul 43329 at
+        // 182.629257, its facing 0.4 rad behind its heading).
         let plain_move = m.order == Order::Point
             && u.attack_move.is_none()
-            && !u.entries.game_order
-            && u.harvest.is_none()
-            && u.casting.is_none();
+            && (u.entries.flee_order
+                || !u.entries.game_order && u.harvest.is_none() && u.casting.is_none());
         // A goal taken in reach after a swing ends at the first update that
         // starts with the stored heading on the goal direction, and its walk
         // is given up (SPEC-0024; c-SAK-1: kobold 8 at 1087, gnoll 11 at
@@ -5939,7 +5940,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 // Blademaster at his point in 1573).
                 // A move of its own, as a creep's return home, too (2616).
                 let attack_move = u.attack_move.take().is_some();
-                if !attack_move && u.entries.game_order {
+                if u.entries.flee_order {
+                    super::table::flee_arrived(state, h);
+                    super::table::walk_dropped(state, h);
+                } else if !attack_move && u.entries.game_order {
                     // A creep's walk home, its end after the walks freed at
                     // the updates (c-SAK-1: 9786).
                     state.table.homes.push(h);
@@ -10283,13 +10287,29 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
         return;
     }
     let d = ra + 100.0;
-    let (ux, uy) = (real_of(u.x), real_of(u.y));
+    // From the place the order commits: a walking unit stopped at the hit
+    // (SPEC-0027; c-SEA-4: ghoul 43329 at 180.024673, its point (9988.805,
+    // 5659.361)).
+    let hit_at = state.timers.time();
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let up = u.movement.map_or([u.x, u.y], |m| absolute(m.position(hit_at), min));
+    let (ux, uy) = (real_of(up[0]), real_of(up[1]));
     let (dx, dy) = (ux - real_of(a.x), uy - real_of(a.y));
     let len = (dx * dx + dy * dy).sqrt();
     if len <= 0.0 {
         return;
     }
     let point = [(ux + dx / len * d).to_bits(), (uy + dy / len * d).to_bits()];
+    // The order commits a walking unit at the hit (SPEC-0027).
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+        && m.velocity != [0, 0]
+    {
+        m.commit(hit_at);
+        m.velocity = [0, 0];
+        m.walking = false;
+        [u.x, u.y] = absolute(m.origin, min);
+    }
     super::table::ai_flee_ordered(state, h);
     // Its footprint taken by another unit, its agent goes to the first free
     // cell of the rings round its own before the walk (SPEC-0021, "A unit
@@ -10318,10 +10338,27 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
 /// 181.062515).
 /// PROVISIONAL: its resumption at the cast's end is not done.
 pub(super) fn hold_attack_move(state: &mut State, h: u32) {
-    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
-        && let Some(a) = u.attack_move.take()
-    {
-        state.held_attack_moves.insert(h, a);
+    let next_check = add(state.timers.time(), AFTER_DEATH);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        if let Some(a) = u.attack_move.take() {
+            state.held_attack_moves.insert(h, a);
+        } else if let Some(m) = u.movement
+            && u.entries.captain_attack
+            && matches!(m.order, Order::Point | Order::Attack { .. })
+        {
+            // A captain's attack without an attack-move of its own: its goal
+            // point (c-SEA-4: the Crypt Lord's (10984.75, 6016.25)).
+            state.held_attack_moves.insert(
+                h,
+                AttackMove {
+                    point: m.target,
+                    next_check,
+                    resume_at: None,
+                    resume_q: None,
+                    periodic: None,
+                },
+            );
+        }
     }
 }
 
@@ -10358,4 +10395,10 @@ pub(super) fn rest_this_update(state: &mut State, h: u32) {
     {
         state.order_rests.insert(h, (tick, [0, 0]));
     }
+}
+
+/// The point of unit `h`'s attack-move held aside for a cast, taken off
+/// (`hold_attack_move`).
+pub(super) fn take_held_attack_point(state: &mut State, h: u32) -> Option<[u32; 2]> {
+    state.held_attack_moves.remove(&h).map(|a| a.point)
 }

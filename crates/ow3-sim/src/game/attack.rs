@@ -748,7 +748,7 @@ pub struct Missile {
     launched: u32,
     expiry: u32,
     /// A homing missile: its step per 0.1 s and the tick of its next step.
-    homing: Option<(u32, u64)>,
+    pub(super) homing: Option<(u32, u64)>,
     artillery: bool,
     amount: u32,
     attack_type: i32,

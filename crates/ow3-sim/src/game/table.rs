@@ -1084,6 +1084,8 @@ pub struct UnitEntries {
     /// That attack is to a point: its acquisition takes the captain's four
     /// records and a walk (`acquired`).
     pub captain_point: bool,
+    /// Its order is a move away from its attacker (`ai_flee_walk`).
+    pub flee_order: bool,
     /// Its captain's pick-up order: the order target and the captain's
     /// record, freed at the pick-up (`captain_item_picked`).
     pub captain_item: Option<(u32, u32)>,
@@ -11895,6 +11897,7 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
     }
     if let Some(e) = entries(state, h) {
         e.order = std::iter::once(target).chain(kept).chain([record]).collect();
+        e.flee_order = true;
     }
 }
 
@@ -12095,5 +12098,58 @@ fn summon_join(state: &mut super::State, key: i32, h: u32, second: u32) {
         && !m.contains(&h)
     {
         m.push(h);
+    }
+}
+
+/// Hero `h`'s cast ends and its attack-move held aside goes on to
+/// `point` (SPEC-0041, "Carrion beetles"; c-SEA-4: the Crypt Lord at
+/// 182.629257, 80921 .. 80934): five records kept to its next order, six
+/// freed at the end of the tick (from the last), and its walk.
+pub(super) fn held_attack_resumed(state: &mut super::State, h: u32, point: [u32; 2]) {
+    let tick = state.table.now;
+    let kept = state.table.take_n(tick, 5, "attack resume: kept");
+    let transient = state.table.take_n(tick, 6, "attack resume");
+    super::movement::captain_attack_point(state, h, point);
+    walk_made_at_order(state, h);
+    for &e in transient.iter().rev() {
+        state.table.defer(e, "attack resume");
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = kept.iter().rev().copied().collect();
+    }
+}
+
+/// Unit `h` reached the point of its move away (SPEC-0027; c-SEA-4: ghoul
+/// 43329 at 182.629257, 80914 .. 80920): the move ends (a task action and
+/// two tasks), a short order is made and ended (task, order, task action,
+/// task); all go at the end of the tick with the move's kept records.
+pub(super) fn flee_arrived(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let end = state.table.take_n(tick, 3, "flee: order end");
+    let short = state.table.take_n(tick, 4, "flee: short order");
+    let old = entries(state, h)
+        .map(|e| {
+            e.flee_order = false;
+            std::mem::take(&mut e.order)
+        })
+        .unwrap_or_default();
+    // In the game's order (c-SEA-4: 79970, 80916, 80915, 80914, 79969 ..
+    // 79965, 79963, 80917, 79980, 80919, 80920, 80918).
+    let (target, kept, record) = match old.as_slice() {
+        [t, k @ .., r] if k.len() == 6 => (Some(*t), k.to_vec(), Some(*r)),
+        _ => (None, old.clone(), None),
+    };
+    let mut frees = Vec::new();
+    if let Some(&last) = kept.last() {
+        frees.push(last);
+    }
+    frees.extend(end.iter().rev().copied());
+    frees.extend(kept.iter().rev().skip(1).copied());
+    frees.extend(target);
+    frees.push(short[0]);
+    frees.extend(record);
+    frees.extend([short[2], short[3], short[1]]);
+    for e in frees {
+        state.table.defer(e, "flee: arrived");
     }
 }

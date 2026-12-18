@@ -2642,7 +2642,26 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             grid,
             occupied: &others.standing,
         };
-        let found = path::local(&searched, at, segment, 0, LOCAL_LIMIT);
+        // To its captain's target it ends touching the target's cells, as a
+        // chase (c-SEA-4: the Undead agent's search of 181.551498 ending at
+        // (727, 573), diagonal to troll 40672's (728, 572)).
+        // PROVISIONAL: read on this search; taken for a renewal's walk only
+        // (the walks to creep 35748 of 170.0 end otherwise).
+        let touched = (agent.renewed && segment == w && w == to_cells(goal))
+            .then(|| state.table.attack_targets.get(&key).copied())
+            .flatten()
+            .and_then(|t| state.unit(Some(t)).filter(|u| u.alive))
+            .map(|u| {
+                let class = crate::path::size_class(
+                    state.data.units.get(&u.type_id).map_or(0, |d| d.collision),
+                );
+                let min = [state.world_bounds[0], state.world_bounds[1]];
+                path::occupied_cells(to_cells(super::movement::relative([u.x, u.y], min)), class)
+            });
+        let found = match &touched {
+            Some(cells) => path::local_touching(&searched, at, segment, 0, LOCAL_LIMIT, cells),
+            None => path::local(&searched, at, segment, 0, LOCAL_LIMIT),
+        };
         state.budget.used[kind] += if found.iterations >= LOCAL_LIMIT {
             LOCAL_LIMIT + 1
         } else {

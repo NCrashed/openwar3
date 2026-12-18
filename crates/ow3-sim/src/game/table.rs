@@ -12583,3 +12583,11 @@ pub(super) fn flee_arrived(state: &mut super::State, h: u32) {
         state.table.defer(e, "flee: arrived");
     }
 }
+
+/// The creation number of unit `h`'s current walk (0: none).
+pub(super) fn walk_creation(state: &super::State, h: u32) -> u32 {
+    state
+        .unit(Some(h))
+        .and_then(|u| u.entries.walk.iter().map(|&e| state.table.creation_of(e)).max())
+        .unwrap_or(0)
+}

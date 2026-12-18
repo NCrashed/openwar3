@@ -4277,7 +4277,13 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if !arrivals.is_empty() {
             let older = match walk {
                 Some(key) => super::table::visited_walk_creation(state, h, key),
-                None => Some(0),
+                // A unit's own update by its walk's creation, the clusters
+                // being stepped newest first (c-SEA-4: ghoul 43414's walk
+                // 81313 freed before the Undead agent's arrival (81259) at
+                // 183.322815).
+                // PROVISIONAL: one with no walk of its own (a group's, a
+                // harvest's) still comes after the arrival.
+                None => Some(super::table::walk_creation(state, h)),
             };
             if let Some(c) = older {
                 let (now, later): (Vec<_>, Vec<_>) =

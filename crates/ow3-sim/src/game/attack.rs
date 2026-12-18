@@ -2064,8 +2064,11 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         // The movement's entry starts here, with its walk (c-RXR-1: grunt
         // 1083's at 933 before footman 889's).
         entry_started(state, h, false);
+        // Its goal is taken: the backswing's end below makes no other walk
+        // (c-SEA-4: ghoul 42894 at 183.252960, one walk).
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.early_goal = true;
+            u.entries.swing_goal_at = Some(u.backswing_end);
         }
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.early_walk_q = end;

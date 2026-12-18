@@ -5337,12 +5337,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             // Not while a swing runs: the agent stands, its goal
                             // direction kept (c-RZJ-1: footman 3 swinging from
                             // 20.549961 off his target, 0.6074 kept to 21.5697).
+                            // Not the backswing of a swing at a target that died (c-SEA-4:
+                            // ghoul 43414 turning at 183.262939 in its backswing on troll
+                            // 40672, to 183.473130).
                             let clock = real_of(state.move_clock);
                             let swinging = state.unit(Some(unit)).is_some_and(|u| {
                                 u.attack.is_some_and(|a| {
                                     real_of(a.swing_q) <= clock
                                         && a.hit_at.is_some_and(|q| real_of(q) > clock)
                                 }) || (u.attack.is_some() && real_of(u.backswing_end) > clock)
+                                    && u.attack.is_some_and(|a| a.target == u.cooldown_target)
                             });
                             if !swinging {
                                 motion(&mut m, goal, false, speed, limit, turn_rate, window);
@@ -10230,7 +10234,10 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
 /// Unit `h` took damage from `attacker`: an enemy is kept as its last
 /// attacker (`flee_test`).
 pub(super) fn attacker_noted(state: &mut State, h: u32, attacker: u32) {
-    let owners = state.unit(Some(h)).map(|u| u.owner).zip(state.unit(Some(attacker)).map(|a| a.owner));
+    let owners = state
+        .unit(Some(h))
+        .map(|u| u.owner)
+        .zip(state.unit(Some(attacker)).map(|a| a.owner));
     if owners.is_some_and(|(o, a)| enemies(state, o, a))
         && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
     {
@@ -10361,7 +10368,9 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // 5659.361)).
     let hit_at = state.timers.time();
     let min = [state.world_bounds[0], state.world_bounds[1]];
-    let up = u.movement.map_or([u.x, u.y], |m| absolute(m.position(hit_at), min));
+    let up = u
+        .movement
+        .map_or([u.x, u.y], |m| absolute(m.position(hit_at), min));
     let (ux, uy) = (real_of(up[0]), real_of(up[1]));
     let (dx, dy) = (ux - real_of(from[0]), uy - real_of(from[1]));
     let len = (dx * dx + dy * dy).sqrt();

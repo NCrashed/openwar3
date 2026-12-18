@@ -2250,12 +2250,32 @@ pub struct CaptainAgent {
     reblocked: bool,
     /// It has waited and not walked since.
     waited: bool,
+    /// The reach of its walk to W, squared cells: 6.25 for a re-order on a
+    /// new target, 7.25 for the walk of a group order (0: 6.25).
+    reach: f32,
+    /// Its updates to the next renewal of its goal from its captain's
+    /// target (0: none), and whether its walk is one of a renewal, whose
+    /// arrival posts no event.
+    renew_in: u32,
+    renewed: bool,
+}
+
+impl CaptainAgent {
+    /// The reach of its walk, squared cells.
+    fn reach_squared(&self) -> f32 {
+        if self.reach > 0.0 { self.reach } else { AGENT_REACH }
+    }
 }
 
 /// The reach of a captain's agent to its waypoint W, squared cells (6.25
 /// cells, 200 world units; c-SEA-4: the Undead agent arrived 6.20 cells
 /// from (9776, 4912) at 164.751434, 6.18 from (10544, 5680) at 169.072449).
 const AGENT_REACH: f32 = 6.25 * 6.25;
+/// That of the walk of a group order (c-SEA-4: the Undead agent's walk of
+/// 179.510742).
+const AGENT_GROUP_REACH: f32 = 7.25 * 7.25;
+/// The agent updates between renewals of its goal (c-SEA-4: 102 ticks).
+const AGENT_RENEW: u32 = 17;
 
 /// The turn of a captain's agent per update.
 const AGENT_TURN: f32 = 0.4;
@@ -2312,6 +2332,9 @@ pub(super) fn agent_order(
     agent.w = 0;
     agent.advance = false;
     agent.done = false;
+    agent.reach = AGENT_REACH;
+    agent.renew_in = AGENT_RENEW + 1;
+    agent.renewed = false;
 }
 
 /// Captain `key`'s group order of queue time `at` on its way to an attack
@@ -2322,7 +2345,10 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
     let Some(agent) = state.captain_agents.get_mut(&key) else {
         return;
     };
-    if agent.goal.is_none() || agent.done {
+    if agent.goal.is_none() {
+        return;
+    }
+    if agent.done {
         return;
     }
     // It stops where it is (c-SEA-4: at 170.0 at (10596.498, 5698.975),
@@ -2337,6 +2363,18 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
     agent.searched = false;
     agent.local.clear();
     agent.ready = false;
+}
+
+/// Captain `key`'s agent at its target gives its group order again: its
+/// new walk reaches 7.25 cells and renews its goal from the target every
+/// 17 updates from its first (c-SEA-4: the Undead agent from 179.510742,
+/// renewals at 181.042557 (6.996, kept) and 181.551498 (8.171, a search)).
+/// PROVISIONAL: where 7.25 comes from is not read.
+pub(super) fn agent_group_walk(state: &mut State, key: i32) {
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.reach = AGENT_GROUP_REACH;
+        agent.renew_in = AGENT_RENEW + 1;
+    }
 }
 
 /// Captain `key`'s agent, re-ordered, walks to `goal` (absolute world): a
@@ -2357,6 +2395,9 @@ pub(super) fn agent_goal(state: &mut State, key: i32, goal: [u32; 2]) {
     agent.searched = false;
     agent.reblocked = false;
     agent.arrived = false;
+    agent.reach = AGENT_REACH;
+    agent.renew_in = AGENT_RENEW + 1;
+    agent.renewed = false;
     agent.local.clear();
     agent.walk.clear();
     agent.w = 0;
@@ -2420,7 +2461,7 @@ pub(super) fn agent_arrivals_due(state: &mut State) -> Vec<(i32, u32)> {
         ];
         let at = to_cells(place);
         let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
-        if real(add(mul(dx, dx), mul(dy, dy))) > AGENT_REACH {
+        if real(add(mul(dx, dx), mul(dy, dy))) > agent.reach_squared() {
             continue;
         }
         let w_world = to_world(w);
@@ -2430,7 +2471,11 @@ pub(super) fn agent_arrivals_due(state: &mut State) -> Vec<(i32, u32)> {
             continue;
         }
         agent.arrived = true;
-        due.push((key, creation));
+        // A renewal's walk arrives quietly (c-SEA-4: the Undead agent at
+        // 181.731125, no group order).
+        if !std::mem::take(&mut agent.renewed) {
+            due.push((key, creation));
+        }
     }
     due
 }
@@ -2464,12 +2509,56 @@ pub(super) fn agents_update(state: &mut State) {
             add(agent.origin[1], mul(agent.velocity[1], dt)),
         ];
         agent.since = clock;
+        agent_renewal(state, key, &mut agent);
         if let Some(goal) = agent.goal {
             agent_step(state, key, &mut agent, goal, true);
         }
         state.captain_headings.insert(key, agent.heading);
         state.captain_agents.insert(key, agent);
     }
+}
+
+/// The renewal of `agent`'s goal from its captain's target, every 17 of
+/// its updates; standing, it searches again when the target's place is out
+/// of its walk's reach (c-SEA-4: the Undead agent at 181.551498).
+/// PROVISIONAL: a renewal while it walks is not read (none is made).
+fn agent_renewal(state: &State, key: i32, agent: &mut CaptainAgent) {
+    if agent.renew_in == 0 {
+        return;
+    }
+    agent.renew_in -= 1;
+    if agent.renew_in > 0 {
+        return;
+    }
+    agent.renew_in = AGENT_RENEW;
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(place) = state
+        .table
+        .attack_targets
+        .get(&key)
+        .and_then(|&t| state.unit(Some(t)).filter(|u| u.alive))
+        .map(|u| super::movement::relative([u.x, u.y], min))
+    else {
+        return;
+    };
+    if agent.velocity != [0, 0] || !(agent.done || agent.arrived) {
+        return;
+    }
+    let (at, to) = (to_cells(agent.origin), to_cells(place));
+    let (dx, dy) = (sub(to[0], at[0]), sub(to[1], at[1]));
+    if real(add(mul(dx, dx), mul(dy, dy))) <= agent.reach_squared() {
+        return;
+    }
+    agent.goal = Some(place);
+    agent.renewed = true;
+    agent.searched = false;
+    agent.reblocked = false;
+    agent.arrived = false;
+    agent.local.clear();
+    agent.walk.clear();
+    agent.w = 0;
+    agent.advance = false;
+    agent.done = false;
 }
 
 fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32; 2], again: bool) {
@@ -2552,7 +2641,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
 
     if let Some(&w) = agent.walk.get(agent.w) {
         let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
-        if real(add(mul(dx, dx), mul(dy, dy))) <= AGENT_REACH {
+        if real(add(mul(dx, dx), mul(dy, dy))) <= agent.reach_squared() {
             let w_world = to_world(w);
             let dir = super::movement::angle(
                 sub(w_world[0], agent.origin[0]),

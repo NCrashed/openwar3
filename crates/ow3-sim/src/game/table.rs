@@ -11245,6 +11245,7 @@ pub(super) fn captain_agent_arrivals(state: &mut super::State) {
 /// (`captain_agent_arrivals`; `follow::agent_arrivals_due`).
 pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
     let tick = state.table.now;
+    super::follow::agent_group_walk(state, key);
     {
         let members = state
             .table

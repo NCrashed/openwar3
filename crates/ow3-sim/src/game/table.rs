@@ -12011,6 +12011,12 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         for &h in &takers {
             let target = next.or_else(|| super::movement::acquirable(state, h));
             super::movement::captain_target_retaken(state, h, at, target);
+            // One standing with no movement walks at this tick's update when it
+            // is still to come (c-SEA-4: ghoul 42894 at 183.108261, walking
+            // before 43414's search).
+            if state.update_now && state.updates_started != state.ticks {
+                super::movement::ordered_before_update(state, h);
+            }
             // Given it by the captain, its checks start again 0.01 s on
             // (c-SEA-4: 42830's at 177.579758, then 1.0 s on).
             if next.is_some()

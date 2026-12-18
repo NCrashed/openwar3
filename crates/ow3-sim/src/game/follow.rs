@@ -2253,11 +2253,16 @@ pub struct CaptainAgent {
     /// The reach of its walk to W, squared cells: 6.25 for a re-order on a
     /// new target, 7.25 for the walk of a group order (0: 6.25).
     reach: f32,
-    /// Its updates to the next renewal of its goal from its captain's
-    /// target (0: none), and whether its walk is one of a renewal, whose
-    /// arrival posts no event.
-    renew_in: u32,
+    /// The tick of the next renewal of its goal from its captain's target,
+    /// taken at its first update at or after it (0: none; `RENEW_NEXT`:
+    /// counted from its next update), and whether its walk is one of a
+    /// renewal, whose arrival posts no event.
+    renew_at: u64,
     renewed: bool,
+    /// The tick `renew_at` was set to `RENEW_NEXT`: its next update is a
+    /// later one (c-SEA-4: the Undead agent's update in the tick of its
+    /// arrival event of 179.480804 does not count).
+    renew_set: u64,
 }
 
 impl CaptainAgent {
@@ -2274,8 +2279,13 @@ const AGENT_REACH: f32 = 6.25 * 6.25;
 /// That of the walk of a group order (c-SEA-4: the Undead agent's walk of
 /// 179.510742).
 const AGENT_GROUP_REACH: f32 = 7.25 * 7.25;
-/// The agent updates between renewals of its goal (c-SEA-4: 102 ticks).
-const AGENT_RENEW: u32 = 17;
+/// The ticks between renewals of its goal, counted from its walk's first
+/// update (c-SEA-4: the Undead agent's walk of 179.510742, renewals at
+/// 181.042557 (307 ticks on, at its first update past 306) and 181.551498
+/// (409)).
+const AGENT_RENEW: u64 = 102;
+/// `CaptainAgent::renew_at` counted from the agent's next update.
+const RENEW_NEXT: u64 = u64::MAX;
 
 /// The turn of a captain's agent per update.
 const AGENT_TURN: f32 = 0.4;
@@ -2333,7 +2343,7 @@ pub(super) fn agent_order(
     agent.advance = false;
     agent.done = false;
     agent.reach = AGENT_REACH;
-    agent.renew_in = AGENT_RENEW + 1;
+    agent.renew_at = RENEW_NEXT;
     agent.renewed = false;
 }
 
@@ -2371,9 +2381,11 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
 /// renewals at 181.042557 (6.996, kept) and 181.551498 (8.171, a search)).
 /// PROVISIONAL: where 7.25 comes from is not read.
 pub(super) fn agent_group_walk(state: &mut State, key: i32) {
+    let tick = state.ticks;
     if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.renew_set = tick;
         agent.reach = AGENT_GROUP_REACH;
-        agent.renew_in = AGENT_RENEW + 1;
+        agent.renew_at = RENEW_NEXT;
     }
 }
 
@@ -2396,7 +2408,7 @@ pub(super) fn agent_goal(state: &mut State, key: i32, goal: [u32; 2]) {
     agent.reblocked = false;
     agent.arrived = false;
     agent.reach = AGENT_REACH;
-    agent.renew_in = AGENT_RENEW + 1;
+    agent.renew_at = RENEW_NEXT;
     agent.renewed = false;
     agent.local.clear();
     agent.walk.clear();
@@ -2518,19 +2530,26 @@ pub(super) fn agents_update(state: &mut State) {
     }
 }
 
-/// The renewal of `agent`'s goal from its captain's target, every 17 of
-/// its updates; standing, it searches again when the target's place is out
-/// of its walk's reach (c-SEA-4: the Undead agent at 181.551498).
+/// The renewal of `agent`'s goal from its captain's target, every 102
+/// ticks; standing, it searches again when the target's place is out of
+/// its walk's reach (c-SEA-4: the Undead agent at 181.551498).
 /// PROVISIONAL: a renewal while it walks is not read (none is made).
 fn agent_renewal(state: &State, key: i32, agent: &mut CaptainAgent) {
-    if agent.renew_in == 0 {
+    let tick = state.ticks;
+    if agent.renew_at == 0 {
         return;
     }
-    agent.renew_in -= 1;
-    if agent.renew_in > 0 {
+    if agent.renew_at == RENEW_NEXT {
+        if tick <= agent.renew_set {
+            return;
+        }
+        agent.renew_at = tick + AGENT_RENEW;
         return;
     }
-    agent.renew_in = AGENT_RENEW;
+    if tick < agent.renew_at {
+        return;
+    }
+    agent.renew_at += AGENT_RENEW;
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let Some(place) = state
         .table
@@ -2551,6 +2570,7 @@ fn agent_renewal(state: &State, key: i32, agent: &mut CaptainAgent) {
     }
     agent.goal = Some(place);
     agent.renewed = true;
+    agent.ready = false;
     agent.searched = false;
     agent.reblocked = false;
     agent.arrived = false;

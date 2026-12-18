@@ -10313,6 +10313,14 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
         let Some(point) = state.ai_captains.get(&owner).copied() else {
             continue;
         };
+        // An attack captain's checks are centred on its agent (c-SEA-4: the
+        // Undead attack captain's at (722.718, 574.389) cells at 182.0,
+        // counting beetle 39552 there).
+        let min = [state.world_bounds[0], state.world_bounds[1]];
+        let point = match state.captain_agents.get(&owner) {
+            Some(agent) if owner >= ATTACK_CAPTAIN => super::movement::absolute(agent.origin, min),
+            _ => point,
+        };
         let mut members = state.table.captain_members[&owner].clone();
         members.retain(|&h| state.unit(Some(h)).is_some());
         state.table.captain_members.insert(owner, members.clone());
@@ -10347,7 +10355,15 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
         // group again only when it counts a member newly (c-SEA-4: the
         // Undead group at 155.0 for the Crypt Lord, the ghoul counted since
         // 154.0; none at 156.0).
-        if all && newly {
+        // Not by a captain with a target unit (SPEC-0027; c-SEA-4: the Undead
+        // attack captain on troll 40672 counting beetle 39552 at 182.0, no
+        // order).
+        let targeted = state
+            .table
+            .attack_targets
+            .get(&owner)
+            .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        if all && newly && !targeted {
             let at = second.to_bits();
             for &h in &members {
                 state.table.ai_captain_moves.retain(|&(_, m)| m != h);

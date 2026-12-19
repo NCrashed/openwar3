@@ -1093,7 +1093,7 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                     // target was last (c-RZJ-1: the Archmage's of 36.787998,
                     // the Ogre Lord dead at 37.137806, freed at 42.295071).
                     // Only a target walking at the step is aimed at anew, the
-                    // timer counted from the step's queue time (c-SBY-1: the
+                    // timer counted from the step's clock (c-SBY-1: the
                     // Keeper's missile at the ogre, walking at 6.154814,
                     // 99.71 left, hit at 6.270580; standing at 6.254814,
                     // nothing new, hub #11).
@@ -1118,8 +1118,10 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                             continue;
                         }
                         let speed = div(step, HOMING_STEP);
-                        let q = s.timers.time();
-                        m.expiry = add(q, div(left, speed));
+                        // From the step's clock (c-SEA-4: the Blood Mage's missile,
+                        // step at clock 181.062714, queue 181.067505, hit at
+                        // 181.356899).
+                        m.expiry = add(s.move_clock, div(left, speed));
                     }
                     if f32::from_bits(m.expiry) <= f32::from_bits(next_clock) {
                         arrived.push(m);

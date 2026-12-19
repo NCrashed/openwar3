@@ -50,10 +50,22 @@ Three orders in `c-SEA-4` 160 .. 210 (vector
 So the ghoul checks the autocast when it is hit by a missile, and on a
 timer while it is idle. All three ghouls were below their maximum life.
 The trolls hit the ghouls many times from 171.0 on, and none of those
-hits gave an order up to 186.2. The first corpse near them was ice
-troll 40672's, which died at about 183.05 (its life was 25.0 at
-183.048386). So most likely the check needs a corpse in its search
-area.
+hits gave an order up to 186.2: at every one of them the check did not
+even read the ghoul's life (the computer-unit move-away test of
+SPEC-0027 ran instead). Its life test runs only when its search finds a
+usable corpse:
+
+- a body is a corpse only when the dead unit's death time has passed
+  (`UnitData` `death`, 3 s for the ice trolls). 40672 died at about
+  183.05 (life 25.0 at 183.048386), so its corpse counts from about
+  186.05; the hits at 181.82, 182.94 and 184.53 came before;
+- a corpse already targeted by another unit's cast does not count:
+  35748's corpse (dead 177.569778) lay near 42830 at its hit of
+  181.406799 (life 234 / 330), but the Crypt Lord had ordered Carrion
+  Beetles on it at 181.06 (SPEC-0041; removed at 181.531540).
+
+When the check orders Cannibalize at a hit, the move-away test does not
+follow (187.134888: life 147 < 150 would have qualified).
 
 How the corpse is chosen: here the only corpse near was 40672's. At
 186.246735 it was about 320 from 43329, so the search area is at least

@@ -2047,6 +2047,12 @@ fn entry_started(state: &mut State, h: u32, stored: bool) {
 /// 15 at 9.499967 before the script order at 9.5 in 1901).
 pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
     let tick = state.ticks;
+    // Not past the tick's first area step before the casts run.
+    let before = match (before, state.swing_cap) {
+        (Some(b), Some(c)) if f32::from_bits(c) < f32::from_bits(b) => Some(c),
+        (None, Some(c)) => Some(c),
+        (b, _) => b,
+    };
     let ending = swing_walks_due(state, before);
     // In the order of the ends, as the queue runs them.
     // Equal ends by the order their swings started (c-SAK-1: footmen 4

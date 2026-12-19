@@ -1299,6 +1299,11 @@ pub struct State {
     /// unit: a Flame Strike's point (SPEC-0027, "Computer units moving away
     /// when hit").
     pub(super) damage_from: Option<[u32; 2]>,
+    /// The queue time of the tick's first area step before the casts run:
+    /// the backswing ends after it wait for the casts (c-SEA-4: ghoul
+    /// 43414's walk at q 184.773117 after the Flame Strike step of q
+    /// 184.773056, before a check at 184.774).
+    pub(super) swing_cap: Option<u32>,
     pub(super) reacquire: Vec<u32>,
     /// Missiles of attacks that arrived at the end of the last tick, with
     /// the queue time of their impact.
@@ -1769,6 +1774,7 @@ impl State {
             call_only: false,
             victim_only: false,
             damage_from: None,
+            swing_cap: None,
             reacquire: Vec::new(),
             held_impacts: Vec::new(),
             held_done: false,
@@ -2792,6 +2798,7 @@ impl<'a> Game<'a> {
             state.table.boundary = None;
             let tick = state.ticks;
             state.table.now = tick;
+            state.swing_cap = cast::first_step_q(&state);
             // The world clock of this tick, for the lists of the game.
             let clock = state.timers.time();
             if let Some(c) = state.table.clocks.as_mut() {
@@ -3294,8 +3301,13 @@ impl<'a> Game<'a> {
         widgets::acquired_at_call(&mut self.vm, &self.state, &called);
         // Casts of abilities (SPEC-0035).
         cast::tick(&mut self.vm, &self.state);
+        // The backswing ends held back by the tick's first area step.
+        let capped = self.state.borrow_mut().swing_cap.take();
         if step.is_some() {
             movement::after_checks(&mut self.state.borrow_mut(), None);
+        }
+        if capped.is_some() {
+            attack::after_swing_walks(&mut self.state.borrow_mut(), None);
         }
         // The units the casts made enter their regions (SPEC-0049).
         regions::dispatch(&mut self.vm, &self.state);
@@ -5161,6 +5173,41 @@ fn register_ai_natives(
             }
             let readiness = if max > 0.0 {
                 (100.0 * life / max) as i32
+            } else {
+                100
+            };
+            Ok(Some(Value::Integer(readiness)))
+        }),
+    );
+    // The mean life percent of the attack group's non-hero members,
+    // truncated (c-SEA-4: 87 at 184.764816 with three hurt footmen and a
+    // hurt Blood Mage). 100 for a group without such members is a guess.
+    let assault = state.clone();
+    add(
+        "native CaptainReadinessHP takes nothing returns integer",
+        Rc::new(move |_, _| {
+            let s = assault.borrow();
+            let members = s
+                .table
+                .captain_members
+                .get(&(player + table::ATTACK_CAPTAIN))
+                .cloned()
+                .unwrap_or_default();
+            let (mut sum, mut count) = (0.0f64, 0u32);
+            for h in members {
+                if let Some(u) = s
+                    .unit(Some(h))
+                    .filter(|u| u.alive && !crate::data::is_hero(u.type_id))
+                {
+                    let max = f64::from(f32::from_bits(u.life.max));
+                    if max > 0.0 {
+                        sum += 100.0 * f64::from(f32::from_bits(u.life.value())) / max;
+                        count += 1;
+                    }
+                }
+            }
+            let readiness = if count > 0 {
+                (sum / f64::from(count)) as i32
             } else {
                 100
             };

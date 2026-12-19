@@ -482,23 +482,18 @@ pub(super) fn exit_place(state: &State, h: u32, push: bool) -> Option<[u32; 2]> 
         let cycling = w.harvest.is_some_and(|g| g.cycling) && !waits && !off_work;
         let left_out = if push { moving } else { cycling };
         let hidden_now = state.chain_push && state.going_in == Some(o);
-        if o == h || !w.alive || left_out || w.hidden || hidden_now {
+        // Only workers count (c-SEA-4: the Orc Blademaster's cell (669, 664)
+        // passed at peon 42486's coming out of 183.138199).
+        // PROVISIONAL: the analyst's guess, read on this one.
+        let worker = w.harvest.is_some();
+        if o == h || !w.alive || left_out || w.hidden || hidden_now || !worker {
             continue;
         }
-        // Its 2 x 2 cells round its place at its last commit, whatever its
-        // size (SPEC-0029; c-SEA-4: the Orc Blademaster's grid entries on
-        // (669, 664) passed at peon 42486's coming out of 183.138199).
+        // Its cells at its last commit.
         let at = w.movement.map_or([w.x, w.y], |m| {
             [add(m.origin[0], min[0]), add(m.origin[1], min[1])]
         });
-        let [x, y] = cells(at).map(f32::from_bits);
-        let (x0, y0) = ((x - 1.0).floor() as i32, (y - 1.0).floor() as i32);
-        let (x1, y1) = ((x + 1.0).floor() as i32 - 1, (y + 1.0).floor() as i32 - 1);
-        for cx in x0..=x1 {
-            for cy in y0..=y1 {
-                taken.insert((cx, cy));
-            }
-        }
+        taken.extend(crate::path::occupied_cells(cells(at), class_of(w.type_id)));
     }
     let class = class_of(u.type_id);
     let free = |(x, y): (i32, i32)| {

@@ -1231,6 +1231,9 @@ pub struct State {
     /// The units poisoned by an Envenomed Weapons hit, to the clock its
     /// poison ends (SPEC-0027; c-SEA-4: footman 41519 at 181.731125).
     poisoned: BTreeMap<u32, u32>,
+    /// The poison damage over time on a unit (SPEC-0052): the queue time
+    /// of its next tick, the damage per tick and the poisoner.
+    pub(super) poison_ticks: BTreeMap<u32, (u32, u32, u32)>,
     /// Creeps ordered to cast in a tick before their update there: the cast
     /// is tested from this tick on (SPEC-0050; c-SEA-4: troll 40672 ordered at
     /// 182.000565, its cast starting at 182.030502).
@@ -1747,6 +1750,7 @@ impl State {
             picked_events: Vec::new(),
             beetle_checks: BTreeMap::new(),
             poisoned: BTreeMap::new(),
+            poison_ticks: BTreeMap::new(),
             cast_tests_from: BTreeMap::new(),
             order_rests: BTreeMap::new(),
             beetles_quiet: false,
@@ -3293,6 +3297,9 @@ impl<'a> Game<'a> {
                 s.event_time = previous;
             }
         }
+        // The poisons' ticks (SPEC-0052).
+        // PROVISIONAL: their place among the tick's timers is not read.
+        widgets::poison_ticks(&mut self.vm, &self.state);
         // The zero hits after stuns, after the checks (SPEC-0037).
         attack::zero_hits(&mut self.vm, &self.state);
         attack::hits(&mut self.vm, &self.state);

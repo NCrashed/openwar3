@@ -3378,3 +3378,40 @@ fn random_item(state: &mut State, kind: Option<i32>, level: i32) -> i32 {
     let index = (u64::from(r) * list.len() as u64) >> 32;
     list[index as usize]
 }
+
+/// The poison ticks due in this tick (SPEC-0052, "The ticks"): each takes
+/// its damage from the unit's life, by the poisoner if it kills, and the
+/// next comes 1.0 s later while the poison lasts.
+/// PROVISIONAL: the last tick at the poison's end, and what a tick's
+/// damage makes the unit do, are not read.
+pub(super) fn poison_ticks(vm: &mut Vm, state: &Rc<RefCell<State>>) {
+    let due: Vec<(u32, (u32, u32, u32))> = {
+        let s = state.borrow();
+        let end = s.step_end;
+        s.poison_ticks
+            .iter()
+            .filter(|(_, t)| f32::from_bits(t.0) <= f32::from_bits(end))
+            .map(|(&h, &t)| (h, t))
+            .collect()
+    };
+    for (h, (q, per, source)) in due {
+        let (life, lasts) = {
+            let s = state.borrow();
+            let life = s.unit(Some(h)).filter(|u| u.alive).map(|u| u.life.value());
+            let lasts = s
+                .poisoned
+                .get(&h)
+                .is_some_and(|&until| f32::from_bits(q) <= f32::from_bits(until));
+            (life, lasts)
+        };
+        let (Some(life), true) = (life, lasts) else {
+            state.borrow_mut().poison_ticks.remove(&h);
+            continue;
+        };
+        set_unit_life(vm, state, Some(h), sub(life, per), Some(source));
+        state
+            .borrow_mut()
+            .poison_ticks
+            .insert(h, (add(q, 1.0f32.to_bits()), per, source));
+    }
+}

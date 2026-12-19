@@ -12763,8 +12763,20 @@ pub(super) fn poison_hit(state: &mut super::State, target: u32, attacker: u32) {
     {
         return;
     }
-    let until = ow3_math::add(clock, level.duration);
+    let hero = state.unit(Some(target)).is_some_and(|t| crate::data::is_hero(t.type_id));
+    let duration = if hero { level.hero_duration } else { level.duration };
+    let until = ow3_math::add(clock, duration);
     state.poisoned.insert(target, until);
+    // Its ticks: 0.01 s after the hit, then every 1.0 s of the queue, DataA
+    // each, three quarters of it on a hero (SPEC-0052; c-SEA-4: footman
+    // 41519 2.0 from 181.743149, the Blood Mage 1.5 from 184.443039).
+    // PROVISIONAL: the hero's factor is not read.
+    let q = state.event_time.unwrap_or_else(|| state.timers.time());
+    let per = level.data[0];
+    let per = if hero { ow3_math::mul(per, 0.75f32.to_bits()) } else { per };
+    state
+        .poison_ticks
+        .insert(target, (ow3_math::add(q, 0.01f32.to_bits()), per, attacker));
     let tick = state.table.now;
     state.table.take_n(tick, 2, "poison: effect");
 }

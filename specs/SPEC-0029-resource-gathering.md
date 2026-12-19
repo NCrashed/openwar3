@@ -205,6 +205,20 @@ from the left; the first closed cell ends the test. A unit's cells are
 the 2 x 2 cells from `floor(x - 1)` to `floor(x + 1) - 1` (and the same
 in y) for its position `(x, y)` at its last commit.
 
+`c-SEA-4` (mine 31997, entry cell (671, 667) for both):
+
+- 183.138199, peon 42486: ring 1 closed; ring 2's first cell (670, 665)
+  is free and taken. The Orc Blademaster's grid entries cover (669, 664)
+  (its 3 x 3), but by its place (668.745, 663.473) cells its 2 x 2 is
+  667..668 x 662..663, so it does not close the footprint.
+- 185.129059, peon 42416: (670, 665) is refused and (671, 665) is taken.
+  The difference is peon 42348, a gathering-cycle worker walking at
+  (9124.85, 9050.73) = cells (669.15, 666.84). Its 2 x 2 is 668..669 x
+  665..666 and closes (669, 665). So in this case a walking cycle worker
+  does close the footprint. The `c-RXI-1` tick 3497 case above, where it
+  did not, most likely had the walker's place (not its grid cells)
+  outside the footprint. Not checked there.
+
 **An empty mine.** When the last gold is taken (the mine had 30 in
 test RUJ: three trips), the mine's gold is 0 as the peasant leaves it
 and the mine is gone; the peasant delivers its 10 gold and then stands

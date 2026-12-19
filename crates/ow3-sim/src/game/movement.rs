@@ -10317,6 +10317,11 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     if !allowed || (!ally_hit && u.movement.is_some_and(|m| m.order_id == ORDER_MOVE)) {
         return;
     }
+    // Not one on Cannibalize (c-SEA-4: ghoul 42830 at life 147, hit at
+    // 187.134888 just after its order).
+    if u.casting.is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER) {
+        return;
+    }
     let Some(data) = state.data.units.get(&u.type_id) else {
         return;
     };

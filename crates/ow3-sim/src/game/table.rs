@@ -11933,6 +11933,21 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     }
 }
 
+/// The old order of a captain's member that a self-order replaces: its
+/// captain's first record, then the rest (its tasks, order records and the
+/// captain's kept records) from the last made (c-SEA-4: ghoul 42830's
+/// 81521, then 81303 .. 81301, 81176 .. 81171 at 187.134888; ghoul 43329's
+/// 81523, then 81317 .. 81315, 81272 .. 81266 at 186.246735).
+fn old_order_frees(
+    state: &super::State,
+    (cleanup, tasks, order): (Vec<u32>, Vec<u32>, Vec<u32>),
+) -> (Option<u32>, Vec<u32>) {
+    let first = cleanup.first().copied();
+    let mut rest: Vec<u32> = cleanup.into_iter().skip(1).chain(tasks).chain(order).collect();
+    rest.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
+    (first, rest)
+}
+
 /// `ensnared` for a unit that orders itself to Cannibalize at the missile's
 /// arrival (SPEC-0051, "Records at the order"; c-SEA-4: ghoul 43329 at
 /// 186.246735, 82478 .. 82534): the Cannibalize order (an order and a task
@@ -11973,15 +11988,11 @@ fn ensnared_cannibalizing(state: &mut super::State, target: u32, at: u32) {
             )
         })
         .unwrap_or_default();
-    // Each from the last made (c-SEA-4: 81317 .. 81315, 81272 .. 81266).
-    let (cleanup, mut tasks, mut old_order) = old;
-    tasks.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
-    old_order.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
+    let (first, rest) = old_order_frees(state, old);
     let mut frees: Vec<u32> = Vec::new();
-    frees.extend(cleanup);
+    frees.extend(first);
     frees.push(action);
-    frees.extend(tasks);
-    frees.extend(old_order);
+    frees.extend(rest);
     frees.extend(parts[6..].iter().rev());
     frees.extend([images[2], images[3], images[1], images[0]]);
     frees.push(parts[5]);
@@ -12013,6 +12024,48 @@ fn ensnared_cannibalizing(state: &mut super::State, target: u32, at: u32) {
             .chain(seen)
             .chain(kept)
             .chain(walk)
+            .collect();
+    }
+}
+
+/// Unit `h` orders itself to Cannibalize at a missile's arrival (SPEC-0051,
+/// "Records at the order"; c-SEA-4: ghoul 42830 at 187.134888, 82942 ..
+/// 82960): an order and a task action, 13 parts, a walk and an order
+/// record. At the end of the tick the old order's records, the task action
+/// and the last seven parts go; the order, the first six parts and the
+/// record stay with the new order.
+pub(super) fn cannibalize_ordered(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "cannibalize: order");
+    let action = state.table.take(tick, "cannibalize: task action");
+    let parts = state.table.take_n(tick, 13, "cannibalize: order parts");
+    walk_made_at_order(state, h);
+    let record = state.table.take(tick, "cannibalize: order record");
+    let old = entries(state, h)
+        .map(|e| {
+            e.captain_walk_gone = !e.captain_walk.is_empty();
+            e.captain_attack = false;
+            (
+                std::mem::take(&mut e.captain_cleanup),
+                std::mem::take(&mut e.captain_tasks),
+                std::mem::take(&mut e.order),
+            )
+        })
+        .unwrap_or_default();
+    let (first, rest) = old_order_frees(state, old);
+    let frees: Vec<u32> = first
+        .into_iter()
+        .chain([action])
+        .chain(rest)
+        .chain(parts[6..].iter().rev().copied())
+        .collect();
+    for e in frees {
+        state.table.defer(e, "cannibalize: old order");
+    }
+    if let Some(e) = entries(state, h) {
+        e.order = std::iter::once(order)
+            .chain(parts[..6].iter().copied())
+            .chain([record])
             .collect();
     }
 }

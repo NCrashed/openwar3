@@ -131,6 +131,8 @@ pub(super) fn begin(state: &mut State, h: u32, target: u32, tick: u64, order_id:
 pub(super) fn hits(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     fly(vm, state);
     hits_before(vm, state, None);
+    // The missiles launched within a step strike at the end of the tick.
+    fly(vm, state);
 }
 
 /// The hits due in this tick that expire before `limit` (all with `None`):
@@ -900,8 +902,26 @@ fn launch(
         None => distance(at, to),
     };
     let step = mul(speed, HOMING_STEP);
+    // Within a step: no flight, but still a missile with its objects,
+    // striking at the end of the launch tick (SPEC-0016; c-SEA-4: troll
+    // 40642's at ghoul 42830 from 59.5, launched at 187.129898, its
+    // arrival at 187.134888).
     if f32::from_bits(flight) < f32::from_bits(step) {
-        return None;
+        return Some(Missile {
+            attacker: h,
+            target,
+            at,
+            point: to,
+            launched,
+            expiry: add(launched, MIN_DELAY),
+            homing: None,
+            artillery,
+            amount,
+            attack_type,
+            area,
+            spell: None,
+            objects: Vec::new(),
+        });
     }
     let homing = (data.missile_homing && !artillery).then(|| {
         // The first step is the move of the launch.
@@ -1249,6 +1269,12 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         // test RZG); a plain one makes the victim's own call, held by its
         // timer (c-RXR-1: the headhunters' spears, 63 calls of 600 in
         // 0 .. 30 s, none of 750).
+        // A hurt computer ghoul with a corpse near orders itself to
+        // Cannibalize first (SPEC-0051; c-SEA-4: ghoul 42830 at 187.134888).
+        let eat = super::cast::cannibalize_corpse(&state.borrow(), m.target);
+        if let Some((ability, corpse)) = eat {
+            super::cast::cannibalize(&mut state.borrow_mut(), m.target, ability, corpse);
+        }
         let impact = m
             .area
             .is_some()

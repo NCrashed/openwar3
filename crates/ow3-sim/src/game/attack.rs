@@ -909,7 +909,9 @@ fn launch(
     });
     let at = match homing {
         Some(_) => {
-            let k = div(step, flight);
+            // A step towards the target where it is (c-SEA-4: the Blood
+            // Mage's missile 90 on at 181.067505).
+            let k = div(step, distance(at, to));
             [
                 add(at[0], mul(sub(to[0], at[0]), k)),
                 add(at[1], mul(sub(to[1], at[1]), k)),

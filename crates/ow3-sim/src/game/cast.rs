@@ -4452,3 +4452,32 @@ pub(super) fn first_step_q(s: &State) -> Option<u32> {
         .map(|b| b.q)
         .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
 }
+
+/// The corpse search area of Cannibalize's autocast (SPEC-0051, "When the
+/// ghoul orders itself"). PROVISIONAL: read as at least about 320.
+const CANNIBALIZE_AREA: f32 = 500.0;
+
+/// The corpse a computer player's unit with Cannibalize (`Acan`) orders
+/// itself to eat when a missile reaches it: below its maximum life, the
+/// nearest corpse in the search area (SPEC-0051; c-SEA-4: ghoul 43329 at
+/// 186.246735, troll 40672's corpse about 320 away).
+/// PROVISIONAL: the choice among corpses and the exact area are not read.
+pub(super) fn cannibalize_corpse(state: &State, h: u32) -> Option<u32> {
+    let u = state.unit(Some(h)).filter(|u| u.alive)?;
+    let computer = state
+        .setup
+        .slots
+        .get(u.owner as usize)
+        .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER);
+    let acan = i32::from_be_bytes(*b"Acan");
+    let has = state.data.units.get(&u.type_id).is_some_and(|t| {
+        t.abilities
+            .iter()
+            .any(|a| state.data.abilities.get(a).is_some_and(|d| d.code == acan))
+    });
+    let hurt = f32::from_bits(u.life.value()) < f32::from_bits(u.life.max);
+    if !(computer && has && hurt) {
+        return None;
+    }
+    corpse_for(state, h, CANNIBALIZE_AREA.to_bits())
+}

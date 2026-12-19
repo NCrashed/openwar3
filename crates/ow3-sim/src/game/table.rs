@@ -11859,6 +11859,10 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
             .table
             .free_at_q(ow3_math::add(at, 5.0f32.to_bits()), e, "missile");
     }
+    if super::cast::cannibalize_corpse(state, target).is_some() {
+        ensnared_cannibalizing(state, target, at);
+        return;
+    }
     let tick = state.table.now;
     let buff = state.table.take_n(tick, 3, "ensnare: buff");
     let helper = state.table.take(tick, "search: helper");
@@ -11924,6 +11928,90 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
             .chain(images[4..].iter().copied())
             .chain(seen)
             .chain(order)
+            .chain(walk)
+            .collect();
+    }
+}
+
+/// `ensnared` for a unit that orders itself to Cannibalize at the missile's
+/// arrival (SPEC-0051, "Records at the order"; c-SEA-4: ghoul 43329 at
+/// 186.246735, 82478 .. 82534): the Cannibalize order (an order and a task
+/// action, 13 parts, a walk), then the buff (an order record, the buff and
+/// its two timing parts, a walk given up at once, eight effect images,
+/// detection and vision), the buff's stop (eight), and the captain's attack
+/// again (six kept, five transients, a walk). At the end of the tick the
+/// old order's records, the Cannibalize order's, the stop's and the
+/// transients go, in the game's order.
+fn ensnared_cannibalizing(state: &mut super::State, target: u32, at: u32) {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "cannibalize: order");
+    let action = state.table.take(tick, "cannibalize: task action");
+    let parts = state.table.take_n(tick, 13, "cannibalize: order parts");
+    let helper = state.table.take(tick, "search: helper");
+    let eat_walk = state.table.take_n(tick, 2, "walk: cluster and path");
+    state.table.free(tick, helper, "search: helper");
+    let record = state.table.take(tick, "ensnare: order record");
+    let buff = state.table.take_n(tick, 3, "ensnare: buff");
+    let helper = state.table.take(tick, "search: helper");
+    let given_up = state.table.take_n(tick, 2, "walk: cluster and path");
+    state.table.free(tick, helper, "search: helper");
+    let images = state.table.take_n(tick, 8, "ensnare: effect images");
+    let seen = state.table.take_n(tick, 2, "ensnare: detection and vision");
+    let stop = state.table.take_n(tick, 8, "ensnare: stop");
+    let kept = state.table.take_n(tick, 6, "ensnare: order");
+    let transient = state.table.take_n(tick, 5, "ensnare: order tasks");
+    let helper = state.table.take(tick, "search: helper");
+    let walk = state.table.take_n(tick, 2, "walk: cluster and path");
+    state.table.free(tick, helper, "search: helper");
+    let old = entries(state, target)
+        .map(|e| {
+            e.captain_walk_gone = !e.captain_walk.is_empty();
+            (
+                std::mem::take(&mut e.captain_cleanup),
+                std::mem::take(&mut e.captain_tasks),
+                std::mem::take(&mut e.order),
+            )
+        })
+        .unwrap_or_default();
+    // Each from the last made (c-SEA-4: 81317 .. 81315, 81272 .. 81266).
+    let (cleanup, mut tasks, mut old_order) = old;
+    tasks.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
+    old_order.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
+    let mut frees: Vec<u32> = Vec::new();
+    frees.extend(cleanup);
+    frees.push(action);
+    frees.extend(tasks);
+    frees.extend(old_order);
+    frees.extend(parts[6..].iter().rev());
+    frees.extend([images[2], images[3], images[1], images[0]]);
+    frees.push(parts[5]);
+    frees.push(stop[1]);
+    frees.extend(parts[..5].iter().rev());
+    frees.extend(stop[2..7].iter().rev());
+    frees.push(stop[0]);
+    frees.push(order);
+    frees.push(stop[7]);
+    frees.push(record);
+    frees.extend(transient.iter().rev());
+    for e in frees {
+        state.table.defer(e, "ensnare: cannibalize stopped");
+    }
+    // Both walks go at the target's next cluster update.
+    // PROVISIONAL: the Cannibalize walk's free is not read.
+    let next = state
+        .unit(Some(target))
+        .and_then(|u| u.movement)
+        .map_or(state.ticks + 6, |m| m.next_update.max(state.ticks + 1));
+    for e in [given_up[1], given_up[0], eat_walk[1], eat_walk[0]] {
+        state.table.late_frees.push((next, e));
+    }
+    if let Some(e) = entries(state, target) {
+        e.ensnare_until = ow3_math::add(at, 10.0f32.to_bits());
+        e.ensnare = buff
+            .into_iter()
+            .chain(images[4..].iter().copied())
+            .chain(seen)
+            .chain(kept)
             .chain(walk)
             .collect();
     }

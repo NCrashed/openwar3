@@ -10341,7 +10341,7 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // Flame Strike at 183.781860, both 200 from murloc 36720, their target;
     // 43219 at 182.788925 from 36818, on the strike's point); else from the
     // last enemy that damaged it (41519 at 183.118240 from 36720), else from
-    // the spell's point.
+    // the caster.
     // PROVISIONAL: the test of this case is not read: it always moves away.
     let ally = !enemies(state, u.owner, a.owner);
     let own_target = u.attack.map(|t| t.target).or(match u.movement.map(|m| m.order) {
@@ -10357,8 +10357,9 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     let (from, source) = match (ally, last, state.damage_from) {
         (false, _, _) => ([a.x, a.y], Some(attacker)),
         (true, Some(l), _) => ([l.x, l.y], last_id),
-        (true, None, Some(p)) => (p, None),
-        (true, None, None) => return,
+        // Else from the caster as from its hit (c-SEA-4: footman 43219 at
+        // 183.118240, 700 from the Blood Mage, range 600).
+        (true, None, _) => ([a.x, a.y], Some(attacker)),
     };
     // The life before this hit's damage (c-SEA-4: 145 at 178.023834).
     let life = real_of(life_before);
@@ -10410,18 +10411,30 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // From the place the order commits: a walking unit stopped at the hit
     // (SPEC-0027; c-SEA-4: ghoul 43329 at 180.024673, its point (9988.805,
     // 5659.361)).
-    let hit_at = state.timers.time();
+    // An area spell's step commits it at the tick's clock (c-SEA-4: footman
+    // 41519 at 183.781860, + v * 0.009978 since its update).
+    let hit_at = if state.damage_from.is_some() {
+        state.move_clock
+    } else {
+        state.timers.time()
+    };
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let up = u
         .movement
         .map_or([u.x, u.y], |m| absolute(m.position(hit_at), min));
-    let (ux, uy) = (real_of(up[0]), real_of(up[1]));
-    let (dx, dy) = (ux - real_of(from[0]), uy - real_of(from[1]));
-    let len = (dx * dx + dy * dy).sqrt();
-    if len <= 0.0 {
+    // In world units with the SPEC-0004 operations (SPEC-0027; c-SEA-4:
+    // footman 43219's (452f2777, c5f96630) at 182.788925, IEEE 2 ulp off
+    // flipping its first turn).
+    let (dx, dy) = (sub(up[0], from[0]), sub(up[1], from[1]));
+    let len = ow3_math::natives::sqrt(add(mul(dx, dx), mul(dy, dy)));
+    if real_of(len) <= 0.0 {
         return;
     }
-    let point = [(ux + dx / len * d).to_bits(), (uy + dy / len * d).to_bits()];
+    let d = d.to_bits();
+    let point = [
+        add(up[0], mul(ow3_math::div(dx, len), d)),
+        add(up[1], mul(ow3_math::div(dy, len), d)),
+    ];
     // The order commits a walking unit at the hit (SPEC-0027).
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()

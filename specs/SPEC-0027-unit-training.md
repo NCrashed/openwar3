@@ -688,6 +688,21 @@ the time since, as SPEC-0019 "After the swing"). `c-SEA-4` 43329 at
   its maximum, in which case a fixed distance is used (not read);
 - the distance when the attacker has no attack was not read either.
 
+The point is computed in world units with the SPEC-0004 operations
+(soft multiply, add, reciprocal; SPEC-0011 square root):
+`dx = px - sx`, `dy = py - sy`, `len = sqrt(dx*dx + dy*dy)`, point
+`= (px + dx/len*d, py + dy/len*d)`. IEEE single-precision arithmetic
+gives a point up to 2 ulp off, and that can flip the side of the first
+turn when the walk's goal lies almost straight behind the unit
+(SPEC-0018 angle). The goal in cells is then `world * (1/32) + 384`,
+with the same operations. `c-SEA-4` footman 43219 at 182.788925 (from
+36818, d 200): place (45293fb0, c5fee85e), source (4524d400,
+c6018400), dx 428d7600, dy 4303f440, len 4315b747, point (452f2777,
+c5f96630) (IEEE gives (452f2779, c5f9662e)). Goal cells (43ebc9dd,
+430699d0). Heading 40870d0a, signed angle to the goal -3.1415882, so
+the first turn goes the negative way. The IEEE point gives -3.1415937,
+which wraps to the positive side.
+
 Units of a non-computer player in the same step get an attack order
 (851983) to that point instead (not seen).
 

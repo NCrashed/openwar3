@@ -3432,6 +3432,10 @@ fn pay_mines_to(state: &mut State, end: u32, before: Option<u32>) {
                     // 43219 at 181.593185, the payment at 181.595795).
                     super::attack::after_swing_walks(state, Some(e));
                     super::widgets::critters_before(state, Some(e));
+                    // So do the missiles' frees due before it (c-SEA-4: the
+                    // Blood Mage's 80388 .. 80384 at 186.356899 before the
+                    // payment at 186.360779).
+                    state.table.missiles_first(e);
                     let tick = state.table.now;
                     state.table.flush_due(tick);
                     let crossing = state.paying.get(&mine).is_some_and(|p| p.crossing);

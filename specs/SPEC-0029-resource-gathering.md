@@ -205,19 +205,22 @@ from the left; the first closed cell ends the test. A unit's cells are
 the 2 x 2 cells from `floor(x - 1)` to `floor(x + 1) - 1` (and the same
 in y) for its position `(x, y)` at its last commit.
 
-`c-SEA-4` (mine 31997, entry cell (671, 667) for both):
+`c-SEA-4` (mine 31997, entry cell (671, 667) for both), not yet
+explained by the rule above:
 
 - 183.138199, peon 42486: ring 1 closed; ring 2's first cell (670, 665)
-  is free and taken. The Orc Blademaster's grid entries cover (669, 664)
-  (its 3 x 3), but by its place (668.745, 663.473) cells its 2 x 2 is
-  667..668 x 662..663, so it does not close the footprint.
-- 185.129059, peon 42416: (670, 665) is refused and (671, 665) is taken.
-  The difference is peon 42348, a gathering-cycle worker walking at
-  (9124.85, 9050.73) = cells (669.15, 666.84). Its 2 x 2 is 668..669 x
-  665..666 and closes (669, 665). So in this case a walking cycle worker
-  does close the footprint. The `c-RXI-1` tick 3497 case above, where it
-  did not, most likely had the walker's place (not its grid cells)
-  outside the footprint. Not checked there.
+  is taken. Its footprint holds the Orc Blademaster's grid entry on
+  (669, 664) (part of its 3 x 3, kind byte ca) and the mine's
+  building-only entries.
+- 185.129059, peon 42416: (670, 665) is refused and (671, 665), the next
+  cell, is taken. The footprint's entries are as at 183.138, plus a
+  gathering-cycle peon (42348) walking past with building-only entries
+  on (669, 665) (its place (669.15, 666.84)).
+- `c-RXI-1` tick 3497 (above): peasant 2, also walking in the cycle with
+  building-only entries and the moving mark, has entries and its 2 x 2
+  by place on all four cells of peasant 3's entry footprint, and the
+  footprint passes. So a walking cycle worker does not close a
+  footprint there. What refuses (670, 665) at 185.129059 was not read.
 
 **An empty mine.** When the last gold is taken (the mine had 30 in
 test RUJ: three trips), the mine's gold is 0 as the peasant leaves it

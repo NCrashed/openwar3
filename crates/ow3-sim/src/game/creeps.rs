@@ -836,8 +836,10 @@ pub(super) fn guard_start(state: &mut State, h: u32, at: u32) {
 }
 
 /// The reach of the Ensnare range event (SPEC-0050, "When the creep
-/// considers the spell"). PROVISIONAL: read between 659.10 and about 790;
-/// taken as the cast range 500 plus `DataB` 200.
+/// considers the spell"), from the unit's edge. PROVISIONAL: read between
+/// 659.10 and about 790 from the centre (c-SEA-4: ghoul 43329 handed at
+/// 710.1 at 185.0); taken as the cast range 500 plus `DataB` 200 and the
+/// unit's collision size.
 const ENSNARE_REACH: f32 = 700.0;
 
 /// The range events of the creeps' Ensnare, every half second: each creep
@@ -881,7 +883,13 @@ pub(super) fn ensnare_checks(state: &mut State) {
                 o != h
                     && state.unit(Some(o)).is_some_and(|e| {
                         let (dx, dy) = (f32::from_bits(e.x) - x, f32::from_bits(e.y) - y);
-                        e.alive && !e.hidden && dx * dx + dy * dy <= ENSNARE_REACH * ENSNARE_REACH
+                        let reach = ENSNARE_REACH
+                            + state
+                                .data
+                                .units
+                                .get(&e.type_id)
+                                .map_or(0.0, |t| f32::from_bits(t.collision));
+                        e.alive && !e.hidden && dx * dx + dy * dy <= reach * reach
                     })
             })
             .collect();

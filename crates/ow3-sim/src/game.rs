@@ -3283,14 +3283,20 @@ impl<'a> Game<'a> {
         attack::zero_hits(&mut self.vm, &self.state);
         attack::hits(&mut self.vm, &self.state);
         attack::after_swing_walks(&mut self.state.borrow_mut(), None);
-        // The reaction delays that end after the hits.
-        movement::after_checks(&mut self.state.borrow_mut(), None);
+        // The reaction delays that end after the hits, those after the
+        // first area step of the tick after the casts (c-SEA-4: ghoul 42460's
+        // walk at q 183.784729 after the Flame Strike step of q 183.783096).
+        let step = cast::first_step_q(&self.state.borrow());
+        movement::after_checks(&mut self.state.borrow_mut(), step);
         // The units that took a target at a call fire their events too
         // (c-SAK-1: creeps 15, 17, 18 and 19 at 1127, switching).
         let called = std::mem::take(&mut self.state.borrow_mut().call_acquired);
         widgets::acquired_at_call(&mut self.vm, &self.state, &called);
         // Casts of abilities (SPEC-0035).
         cast::tick(&mut self.vm, &self.state);
+        if step.is_some() {
+            movement::after_checks(&mut self.state.borrow_mut(), None);
+        }
         // The units the casts made enter their regions (SPEC-0049).
         regions::dispatch(&mut self.vm, &self.state);
         widgets::summons(&mut self.vm, &self.state);

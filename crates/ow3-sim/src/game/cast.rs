@@ -4442,3 +4442,13 @@ fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLe
     s.beetle_checks
         .insert(h, add(add(c.effect_q, n.cooldown), 0.02f32.to_bits()));
 }
+
+/// The queue time of the first area step due in this tick (a Flame
+/// Strike's damage step), if any.
+pub(super) fn first_step_q(s: &State) -> Option<u32> {
+    s.bounces
+        .iter()
+        .filter(|b| b.at == s.ticks && b.kind == BounceKind::Flame)
+        .map(|b| b.q)
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+}

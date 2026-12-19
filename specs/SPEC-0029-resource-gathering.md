@@ -205,22 +205,32 @@ from the left; the first closed cell ends the test. A unit's cells are
 the 2 x 2 cells from `floor(x - 1)` to `floor(x + 1) - 1` (and the same
 in y) for its position `(x, y)` at its last commit.
 
-`c-SEA-4` (mine 31997, entry cell (671, 667) for both), not yet
-explained by the rule above:
+Which units close a footprint depends on the coming-out worker's
+closing kinds at that moment, as for its searches (SPEC-0021, "Which
+cells a gathering worker's checks meet" above): a cell is closed when
+one of its entries carries a kind of that set. A worker in the
+gathering cycle tests the gathering kind only; a worker not (yet) in
+the cycle tests the ordinary unit kind. Read in the game, every cell
+test of the search with its result, `c-SEA-4` mine 31997, entry cell
+(671, 667) for both:
 
-- 183.138199, peon 42486: ring 1 closed; ring 2's first cell (670, 665)
-  is taken. Its footprint holds the Orc Blademaster's grid entry on
-  (669, 664) (part of its 3 x 3, kind byte ca) and the mine's
-  building-only entries.
-- 185.129059, peon 42416: (670, 665) is refused and (671, 665), the next
-  cell, is taken. The footprint's entries are as at 183.138, plus a
-  gathering-cycle peon (42348) walking past with building-only entries
-  on (669, 665) (its place (669.15, 666.84)).
-- `c-RXI-1` tick 3497 (above): peasant 2, also walking in the cycle with
-  building-only entries and the moving mark, has entries and its 2 x 2
-  by place on all four cells of peasant 3's entry footprint, and the
-  footprint passes. So a walking cycle worker does not close a
-  footprint there. What refuses (670, 665) at 185.129059 was not read.
+- 183.138199, peon 42486, in the cycle (its own cells building-only
+  before the search): gathering kind. Ring 1 is closed by the cells of
+  42556 (inside the mine, ordinary kinds incl. the gathering kind).
+  Ring 2's first cell (670, 665) passes all four cells, although the
+  Orc Blademaster's entry is on (669, 664) (its kinds have no gathering
+  kind). Out at (670.5, 665.5) cells.
+- 185.129059, peon 42416: its own cells carry the ordinary kinds during
+  the search and are building-only from 185.134, so it is not in the
+  cycle at that moment: ordinary unit kind. (670, 665) fails on
+  (669, 664), the Blademaster's entry; (671, 665) passes all four cells.
+  Out at (671.5, 665.5) cells.
+- `c-RXI-1` tick 3497: peasant 2, walking in the cycle, has building-only
+  entries on all four cells of peasant 3's entry footprint; they close
+  for neither set, and peasant 3 comes out on its entry point.
+
+Why 42416 was not in the cycle at its exit (it had building-only cells
+while waiting at 183.12) was not read.
 
 **An empty mine.** When the last gold is taken (the mine had 30 in
 test RUJ: three trips), the mine's gold is 0 as the peasant leaves it

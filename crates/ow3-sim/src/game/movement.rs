@@ -10447,7 +10447,7 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // ghoul 43329 to (10736, 6032) at 178.023834).
     // PROVISIONAL: tested at this order only; its old cells' entries are
     // left out.
-    if let Some(at) = super::harvest::exit_place(state, h, false) {
+    if let Some(at) = super::harvest::exit_place(state, h, false, true) {
         let min = [state.world_bounds[0], state.world_bounds[1]];
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             [u.x, u.y] = at;

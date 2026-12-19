@@ -439,7 +439,7 @@ pub(super) fn starting_computer_harvest(state: &State, h: u32) -> bool {
 /// cell. Free cells are passable and not covered by the cells of the
 /// units that count (`push`: a unit pushed aside by a worker that starts
 /// to wait), at their last commits.
-pub(super) fn exit_place(state: &State, h: u32, push: bool) -> Option<[u32; 2]> {
+pub(super) fn exit_place(state: &State, h: u32, push: bool, ordinary: bool) -> Option<[u32; 2]> {
     let grid = state.grid.as_ref()?;
     let u = state.unit(Some(h))?;
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -482,10 +482,12 @@ pub(super) fn exit_place(state: &State, h: u32, push: bool) -> Option<[u32; 2]> 
         let cycling = w.harvest.is_some_and(|g| g.cycling) && !waits && !off_work;
         let left_out = if push { moving } else { cycling };
         let hidden_now = state.chain_push && state.going_in == Some(o);
-        // Only workers count (c-SEA-4: the Orc Blademaster's cell (669, 664)
-        // passed at peon 42486's coming out of 183.138199).
-        // PROVISIONAL: the analyst's guess, read on this one.
-        let worker = w.harvest.is_some();
+        // Placed later, at its first update, a worker back in the gathering
+        // cycle meets workers only; placed in its exit event, with its cells
+        // still of the ordinary kinds, any unit (SPEC-0029; c-SEA-4: the Orc
+        // Blademaster's cell (669, 664) passed at peon 42486's coming out of
+        // 183.138199, refused at peon 42416's of 185.129059).
+        let worker = w.harvest.is_some() || ordinary;
         if o == h || !w.alive || left_out || w.hidden || hidden_now || !worker {
             continue;
         }
@@ -1535,7 +1537,7 @@ fn push_these(state: &mut State, h: u32, on: Vec<u32>) {
     }
     let mut moved = on.clone();
     for o in on {
-        if let Some(at) = exit_place(state, o, true)
+        if let Some(at) = exit_place(state, o, true, false)
             && let Some(Object::Unit(u)) = state.objects.get_mut(&o)
         {
             [u.x, u.y] = at;
@@ -1569,7 +1571,7 @@ fn push_these(state: &mut State, h: u32, on: Vec<u32>) {
     state.chain_push = true;
     for o in next {
         moved.push(o);
-        if let Some(at) = exit_place(state, o, true)
+        if let Some(at) = exit_place(state, o, true, false)
             && let Some(Object::Unit(u)) = state.objects.get_mut(&o)
         {
             [u.x, u.y] = at;
@@ -1841,7 +1843,7 @@ pub(super) fn exits_at_updates(state: &mut State) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     for w in due {
         state.pending_exits.remove(&w);
-        if let Some(at) = exit_place(state, w, false) {
+        if let Some(at) = exit_place(state, w, false, false) {
             if let Some(Object::Unit(u)) = state.objects.get_mut(&w) {
                 [u.x, u.y] = at;
                 if let Some(m) = u.movement.as_mut() {
@@ -1878,7 +1880,7 @@ fn come_out(
             {
                 m.heading = u.facing;
             }
-            if let Some(at) = exit_place(s, worker, false).filter(|_| relocate) {
+            if let Some(at) = exit_place(s, worker, false, true).filter(|_| relocate) {
                 let min = [s.world_bounds[0], s.world_bounds[1]];
                 if from_entry
                     && let Some(u) = s.unit(Some(worker))

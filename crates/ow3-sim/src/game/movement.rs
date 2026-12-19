@@ -6513,6 +6513,10 @@ pub(super) fn chase(
     let Some(at) = at.or_else(|| position_of(state, target)) else {
         return;
     };
+    // A search of its old path still held stays held for the new one
+    // (c-SEA-4: ghoul 42894's walk at its backswing end of 183.252960,
+    // standing to its search at 183.412628).
+    follow::keep_hold(state, h);
     state.beetles_quiet = true;
     let taken = order(state, h, Order::Attack { target }, order_id, at);
     state.beetles_quiet = false;
@@ -10485,4 +10489,22 @@ pub(super) fn rest_this_update(state: &mut State, h: u32) {
 /// (`hold_attack_move`).
 pub(super) fn take_held_attack_point(state: &mut State, h: u32) -> Option<[u32; 2]> {
     state.held_attack_moves.remove(&h).map(|a| a.point)
+}
+
+/// Unit `h`, walking, stops at queue time `at`: its place committed then,
+/// velocity 0. Whether it was walking.
+pub(super) fn halt_at(state: &mut State, h: u32, at: u32) -> bool {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+        && m.velocity != [0, 0]
+    {
+        m.commit(at);
+        m.velocity = [0, 0];
+        m.walking = false;
+        [u.x, u.y] = absolute(m.origin, min);
+        u.rel = Some(m.origin);
+        return true;
+    }
+    false
 }

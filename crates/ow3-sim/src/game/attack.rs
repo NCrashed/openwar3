@@ -2060,6 +2060,16 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
     });
     for (h, end) in ending {
         state.table_at(end);
+        // A unit walking at the end (its backswing on a target that died did
+        // not hold it) stops there, committed at that time, and searches
+        // its new walk anew (SPEC-0019; c-SEA-4: ghoul 42894 at 183.252960,
+        // y 440e17e0 -> 440e22a6).
+        // At the tick's clock (c-SEA-4: + v * 0.019958 since its update).
+        let clock = state.move_clock;
+        let halted = super::movement::halt_at(state, h, clock);
+        if halted {
+            super::follow::search_again(state, h);
+        }
         super::table::walk_made_at_order(state, h);
         // The movement's entry starts here, with its walk (c-RXR-1: grunt
         // 1083's at 933 before footman 889's).
@@ -2087,7 +2097,7 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         }
         // Out of reach the new walk searches at its first update (c-SEA-4:
         // ghoul 33702, backswing end 178.008865, its new path at 178.038803).
-        if !in_reach {
+        if !in_reach && !halted {
             state.paths.remove(&h);
         }
     }

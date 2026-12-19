@@ -2856,3 +2856,25 @@ pub(super) fn agent_quiet(state: &mut State, key: i32) {
         agent.renewed = true;
     }
 }
+
+/// Unit `h`'s walk is made again where it stands: its local path is
+/// dropped and searched again, its old path's hold on searches kept
+/// (c-SEA-4: ghoul 42894's walk at its backswing end of 183.252960,
+/// standing and turning to 183.382690, searching at 183.412628).
+pub(super) fn search_again(state: &mut State, h: u32) {
+    if let Some(f) = state.paths.get_mut(&h) {
+        f.local.clear();
+        f.next = Next::Search;
+    }
+}
+
+/// A search of unit `h`'s path still held stays held for its next path
+/// (`renew_keeping_hold`), the path itself kept here.
+pub(super) fn keep_hold(state: &mut State, h: u32) {
+    let tick = state.ticks;
+    if let Some(f) = state.paths.get(&h)
+        && f.hold_until > tick
+    {
+        state.path_holds.insert(h, f.hold_until);
+    }
+}

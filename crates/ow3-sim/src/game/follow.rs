@@ -844,6 +844,9 @@ pub struct Walker {
     /// A wisp walking to its tree: it stops at the end of its path and
     /// is there at its next update.
     pub wisp: bool,
+    /// A walk to cast at a unit: blocked short of its range it stands to
+    /// its goal's renewal (SPEC-0050).
+    pub cast: bool,
     /// For an order with a range (gathering), the reach in cells and the
     /// direction of the unit's step (its facing if it stands), and whether
     /// the place is the order point: arrival
@@ -1568,6 +1571,12 @@ fn decide(
                         follow.stuck = false;
                         follow.local.clear();
                         return Steer::Hold;
+                    }
+                    // A walk to cast at a unit stands to its goal's renewal
+                    // (c-SEA-4: troll 40642's Ensnare walk, stopped at
+                    // 185.388519, kept to the cast start at 185.538208).
+                    if walker.cast {
+                        return Steer::Stand(segment_goal);
                     }
                     return Steer::Arrived;
                 }

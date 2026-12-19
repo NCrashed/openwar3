@@ -1396,6 +1396,7 @@ fn member_step_search(state: &mut State, h: u32, size: usize, tick: u64) {
         heading: m.heading,
         tree: None,
         wisp: false,
+        cast: false,
         arrive: None,
         place: state.member_now.get(&h).copied(),
     };
@@ -5411,6 +5412,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             heading: m.heading,
                             tree: None,
                             wisp: false,
+                            cast: false,
                             arrive: None,
                             place: None,
                         };
@@ -5671,6 +5673,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         .unit(Some(h))
                         .is_some_and(|u| u.attack_removed && u.attack_move.is_some());
                     let wisp_walk = tree.is_some() && super::harvest::is_wisp(state, h);
+                    let cast_walk = matches!(m.order, Order::Cast { .. });
                     let walker = |order| follow::Walker {
                         flee,
                         handle: h,
@@ -5685,6 +5688,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         heading: m.heading,
                         tree,
                         wisp: wisp_walk,
+                        cast: cast_walk,
                         arrive,
                         place,
                     };
@@ -6598,6 +6602,7 @@ pub(super) fn chase(
                 .map_or(0, |m| m.heading),
             tree: None,
             wisp: false,
+            cast: false,
             arrive: None,
             place: None,
         };

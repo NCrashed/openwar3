@@ -1097,6 +1097,8 @@ pub struct UnitEntries {
     pub ensnare: Vec<u32>,
     /// The end of that buff (movement clock).
     pub ensnare_until: u32,
+    /// The record its Ensnare's end keeps (`ensnare_ended`).
+    pub ensnare_kept: Option<u32>,
     /// The point of the captain's group attack order it was last given
     /// (`ai_attack_move_kill`; `table::captain_target_died`).
     pub group_point: Option<[u32; 2]>,
@@ -12771,4 +12773,29 @@ pub(super) fn walk_creation(state: &super::State, h: u32) -> u32 {
         .unit(Some(h))
         .and_then(|u| u.entries.walk.iter().map(|&e| state.table.creation_of(e)).max())
         .unwrap_or(0)
+}
+
+/// The Ensnare on unit `h` ends (SPEC-0050, "The buff"; c-SEA-4: ghoul
+/// 42460 at 183.497452): one record of the order kind is taken and kept,
+/// and the buff's two timing parts and the buff go at the end of the tick.
+/// The unit keeps its order.
+/// PROVISIONAL: the kept record's role and the later frees of the images,
+/// detection and vision are not read.
+pub(super) fn ensnare_ended(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let kept = state.table.take(tick, "ensnare: end order");
+    let buff = entries(state, h)
+        .map(|e| {
+            e.ensnare_until = 0;
+            e.ensnare_kept = Some(kept);
+            if e.ensnare.len() >= 3 {
+                e.ensnare.drain(..3).collect::<Vec<u32>>()
+            } else {
+                Vec::new()
+            }
+        })
+        .unwrap_or_default();
+    for &e in buff.iter().rev() {
+        state.table.defer(e, "ensnare: buff end");
+    }
 }

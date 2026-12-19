@@ -10335,22 +10335,28 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     if real_of(data.speed) < 100.0 || ad.weapon.is_none() {
         return;
     }
-    // Hit by an allied hero's area spell it moves away from the last enemy
-    // that damaged it, as from that enemy's hit, having no attack against
-    // the spell's source (c-SEA-4: footman 41519 in the Blood Mage's Flame
-    // Strike at 183.118240, 200 from murloc 36720, its attacker of
-    // 181.731125); with none, from the spell's point (footman 43219 at
-    // 182.788925, 200 from (2637.25, -8289.0)).
+    // Hit by an allied hero's area spell it moves away from the enemy it
+    // attacks, as from that enemy's hit, having no attack against the
+    // spell's source (c-SEA-4: footmen 41519 and 43219 in the Blood Mage's
+    // Flame Strike at 183.781860, both 200 from murloc 36720, their target;
+    // 43219 at 182.788925 from 36818, on the strike's point); else from the
+    // last enemy that damaged it (41519 at 183.118240 from 36720), else from
+    // the spell's point.
     // PROVISIONAL: the test of this case is not read: it always moves away.
     let ally = !enemies(state, u.owner, a.owner);
-    let last = u
-        .entries
-        .last_attacker
+    let own_target = u.attack.map(|t| t.target).or(match u.movement.map(|m| m.order) {
+        Some(Order::Attack { target }) => Some(target),
+        _ => None,
+    });
+    let last_id = own_target
+        .filter(|&t| state.unit(Some(t)).is_some_and(|t| t.alive))
+        .or(u.entries.last_attacker);
+    let last = last_id
         .and_then(|l| state.unit(Some(l)))
         .filter(|l| ally && l.alive);
     let (from, source) = match (ally, last, state.damage_from) {
         (false, _, _) => ([a.x, a.y], Some(attacker)),
-        (true, Some(l), _) => ([l.x, l.y], u.entries.last_attacker),
+        (true, Some(l), _) => ([l.x, l.y], last_id),
         (true, None, Some(p)) => (p, None),
         (true, None, None) => return,
     };

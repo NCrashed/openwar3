@@ -1111,6 +1111,9 @@ pub struct UnitEntries {
     /// Its walk goes at its next update (an acquisition that stopped it;
     /// c-SEA-4: ghoul 42460's 81297, 81296 at 183.622192).
     pub walk_stops: bool,
+    /// The unit target of the attack order it had before its move away,
+    /// resumed at the move's end (`flee_arrived`).
+    pub flee_resume: Option<u32>,
     /// The last enemy unit that damaged it (`widgets` damage), for a move
     /// away when an allied spell hits it (`movement::flee_test`).
     pub last_attacker: Option<u32>,
@@ -12403,6 +12406,13 @@ pub(super) fn captain_item_picked(state: &mut super::State, h: u32, point: [u32;
 /// more; its walk and an order record follow (`ai_flee_walk`).
 pub(super) fn ai_flee_ordered(state: &mut super::State, h: u32) {
     let tick = state.table.now;
+    let resume = state.unit(Some(h)).and_then(|u| u.movement).and_then(|m| match m.order {
+        super::movement::Order::Attack { target } => Some(target),
+        _ => None,
+    });
+    if let Some(e) = entries(state, h) {
+        e.flee_resume = resume;
+    }
     let target = state.table.take(tick, "flee: order target");
     let order = state.table.take(tick, "flee: order");
     let kept = state.table.take_n(tick, 6, "flee: order");
@@ -12744,6 +12754,77 @@ fn captain_attack_given(state: &mut super::State, h: u32) -> Option<Vec<u32>> {
 /// 43329 at 182.629257, 80914 .. 80920): the move ends (a task action and
 /// two tasks), a short order is made and ended (task, order, task action,
 /// task); all go at the end of the tick with the move's kept records.
+/// `flee_arrived` for a member that attacked unit `t` before its move away
+/// (c-SEA-4: footman 43219 at 184.729889): the move's end (three tasks and
+/// one more), the attack on `t` resumed (order target, eleven tasks, a
+/// walk, an order record), then the captain's attack given again (two
+/// tasks, the order target and five kept, six transients, a walk). At the
+/// end of the tick the move's records, the first order's and the
+/// transients go; both walks at the next update.
+fn flee_resumed(state: &mut super::State, h: u32, t: u32) {
+    let tick = state.table.now;
+    let Some(point) = super::movement::position_of(state, t) else {
+        return;
+    };
+    let end = state.table.take_n(tick, 3, "flee: order end");
+    let last = state.table.take(tick, "flee: order end");
+    let first_target = state.table.take(tick, "flee: resumed order target");
+    let first = state.table.take_n(tick, 11, "flee: resumed order");
+    let helper = state.table.take(tick, "walk: search helper");
+    let walk1 = state.table.take_n(tick, 2, "walk: cluster and path");
+    state.table.free(tick, helper, "walk: search helper");
+    let record = state.table.take(tick, "flee: resumed order record");
+    let two = state.table.take_n(tick, 2, "attack regiven");
+    let order_target = state.table.take(tick, "attack regiven: order target");
+    let kept = state.table.take_n(tick, 5, "attack regiven: kept");
+    let transient = state.table.take_n(tick, 6, "attack regiven");
+    super::movement::captain_attack_point(state, h, point);
+    let helper = state.table.take(tick, "walk: search helper");
+    let walk2 = state.table.take_n(tick, 2, "walk: cluster and path");
+    state.table.free(tick, helper, "walk: search helper");
+    // At its next update, the newer walk first (c-SEA-4: 82079, 82078, 82061,
+    // 82060 at 184.759827).
+    // (Its move ends at its update: the next is an update on.)
+    let next = state.ticks + 6;
+    for e in [walk2[1], walk2[0], walk1[1], walk1[0]] {
+        state.table.late_frees.push((next, e));
+    }
+    let old = entries(state, h)
+        .map(|e| {
+            e.flee_order = false;
+            let old = std::mem::take(&mut e.order);
+            e.order = std::iter::once(order_target).chain(kept.iter().copied()).collect();
+            old
+        })
+        .unwrap_or_default();
+    let mut frees = Vec::new();
+    match old.as_slice() {
+        [ot, k @ .., r] if k.len() == 6 => {
+            frees.push(k[5]);
+            frees.extend(end.iter().rev());
+            frees.extend(k[..5].iter().rev());
+            frees.push(*ot);
+            frees.push(last);
+            frees.push(*r);
+        }
+        _ => {
+            frees.extend(end.iter().rev());
+            frees.extend(old.iter().rev());
+            frees.push(last);
+        }
+    }
+    frees.extend(first[5..].iter().rev());
+    frees.push(two[0]);
+    frees.extend(first[..5].iter().rev());
+    frees.push(first_target);
+    frees.push(two[1]);
+    frees.push(record);
+    frees.extend(transient.iter().rev());
+    for e in frees {
+        state.table.defer(e, "flee: resumed");
+    }
+}
+
 pub(super) fn flee_arrived(state: &mut super::State, h: u32) {
     let tick = state.table.now;
     // A member its captain holds with a target gets the captain's attack
@@ -12763,6 +12844,17 @@ pub(super) fn flee_arrived(state: &mut super::State, h: u32) {
                 .get(&k)
                 .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive))
     });
+    // One on an attack on a unit before its move away resumes it, then its
+    // captain gives its attack again; the first order goes at the end of
+    // the tick (c-SEA-4: footman 43219 at 184.729889, 82043 .. 82079).
+    // PROVISIONAL: which call makes each order is not read.
+    let resume = entries(state, h)
+        .and_then(|e| e.flee_resume.take())
+        .filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+    if held && let Some(t) = resume {
+        flee_resumed(state, h, t);
+        return;
+    }
     if held {
         let task = state.table.take(tick, "flee: order end");
         let old = entries(state, h)

@@ -5898,6 +5898,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             m.velocity = [0, 0];
             m.walking = false;
         }
+        // How far its heading is off the goal (for the quiet end below).
+        let goal_off = real_of(heading_and_turn(&m, relative(m.target, min)).1).abs();
         // The facing follows the heading (SPEC-0018).
         let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
             continue;
@@ -5929,7 +5931,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // 35.009117, end 35.009159; the walk goes two updates on).
         let later =
             u.entries.early_walk && real_of(u.entries.early_walk_q) > real_of(state.update_time);
-        if u.entries.quiet_walk && !later && (m.heading == start_heading || u.entries.early_walk) {
+        // Not one that had to turn more than 0.2 to face it: its test passes
+        // at the update after the turn (c-SEA-4: troll 40642, 0.3216 at
+        // 187.459213, reached at 187.489151).
+        let small_turn =
+            real_of(super::facing::angle_difference(m.heading, start_heading)).abs() <= 0.2;
+        if u.entries.quiet_walk
+            && !later
+            && goal_off <= 0.2
+            && (m.heading == start_heading || (u.entries.early_walk && small_turn))
+        {
             u.entries.quiet_walk = false;
             u.entries.early_walk = false;
             super::table::walk_dropped(state, h);

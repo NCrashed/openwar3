@@ -3152,7 +3152,11 @@ impl<'a> Game<'a> {
         if let Some(back) = back {
             harvest::mines_left_before(&mut self.vm, &self.state, Some(back));
         }
-        harvest::trees_hit_before(&mut self.vm, &self.state, None, true);
+        // The hits on trees after the tick's first acquisition check come
+        // after the checks (c-SEA-4: footman 42667's check at q 185.822968
+        // before peasant 43733's felling hit at q 185.826172).
+        let check = movement::first_check(&self.state.borrow());
+        harvest::trees_hit_before(&mut self.vm, &self.state, check, true);
         harvest::mines_left_before(&mut self.vm, &self.state, None);
         // The critters' wanders due before a building's step come first
         // (c-SEA-2: nsea 9549 at q 6.516141 before the Ziggurat's first alarm
@@ -3274,6 +3278,9 @@ impl<'a> Game<'a> {
                 widgets::acquired(&mut self.vm, &self.state, &rest);
                 break;
             }
+        }
+        if check.is_some() {
+            harvest::trees_hit_before(&mut self.vm, &self.state, None, true);
         }
         // The creep spells decided at the checks' calls are ordered by
         // their timer after them (SPEC-0047; c-RZJ-1: the Ogre Lord's

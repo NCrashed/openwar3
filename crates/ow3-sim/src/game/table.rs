@@ -12403,10 +12403,20 @@ pub(super) fn captain_item_picked(state: &mut super::State, h: u32, point: [u32;
 /// more; its walk and an order record follow (`ai_flee_walk`).
 pub(super) fn ai_flee_ordered(state: &mut super::State, h: u32) {
     let tick = state.table.now;
-    let resume = state.unit(Some(h)).and_then(|u| u.movement).and_then(|m| match m.order {
-        super::movement::Order::Attack { target } => Some(target),
-        _ => None,
-    });
+    // Only moving away from an allied spell (c-SEA-4: footman 42667, away
+    // from murloc 36720's hit at 185.0, one order at its move's end at
+    // 185.812637).
+    // PROVISIONAL: it might be the attack under way instead (42667 was
+    // swinging, 43219 walking to its target).
+    let spell = state.damage_from.is_some();
+    let resume = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .and_then(|m| match m.order {
+            super::movement::Order::Attack { target } => Some(target),
+            _ => None,
+        })
+        .filter(|_| spell);
     if let Some(e) = entries(state, h) {
         e.flee_resume = resume;
     }

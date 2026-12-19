@@ -2849,3 +2849,10 @@ impl CaptainAgent {
         self.goal.is_some() && !self.done && !self.arrived
     }
 }
+
+/// Captain `key`'s agent's walk arrives with no event (`agent_arrivals_due`).
+pub(super) fn agent_quiet(state: &mut State, key: i32) {
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.renewed = true;
+    }
+}

@@ -11134,6 +11134,11 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
         let (owner, speed) = (agent.owner, agent.speed);
         let from = super::movement::absolute(agent.origin, min);
         super::follow::agent_order(state, key, owner, from, point, speed);
+        // Its arrival posts no event: every member holds the attack already
+        // (c-SEA-4: the Human agent passing its test at 183.412628 with no
+        // record).
+        // PROVISIONAL: the reason is a guess.
+        super::follow::agent_quiet(state, key);
     }
     let helper = state.table.take(tick, "walk: search helper");
     let walk = state.table.take_n(tick, 2, "captain: agent walk");

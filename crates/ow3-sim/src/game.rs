@@ -8084,6 +8084,13 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
         return;
     }
     state.ai_attack_targets.insert(key, target);
+    // Nor a target its captain has taken already (c-SEA-4: the Undead AI on
+    // troll 40642 at 183.432590, its captain on it since 183.108261: no group
+    // order).
+    // PROVISIONAL: read on this one.
+    if target.is_some() && state.table.attack_targets.get(&key).copied() == target {
+        return;
+    }
     let Some(point) = target.and_then(|t| state.unit(Some(t))).map(|u| [u.x, u.y]) else {
         return;
     };

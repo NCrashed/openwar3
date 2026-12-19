@@ -10269,20 +10269,6 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     true
 }
 
-/// Unit `h` took damage from `attacker`: an enemy is kept as its last
-/// attacker (`flee_test`).
-pub(super) fn attacker_noted(state: &mut State, h: u32, attacker: u32) {
-    let owners = state
-        .unit(Some(h))
-        .map(|u| u.owner)
-        .zip(state.unit(Some(attacker)).map(|a| a.owner));
-    if owners.is_some_and(|(o, a)| enemies(state, o, a))
-        && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
-    {
-        u.entries.last_attacker = Some(attacker);
-    }
-}
-
 /// Unit `h` took damage from `attacker`: a computer player's unit may be
 /// ordered to move away from it (SPEC-0027, "Computer units moving away
 /// when hit"; c-SEA-4: ghoul 43329 at life 145 from troll 40672's hit at
@@ -10340,17 +10326,15 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // spell's source (c-SEA-4: footmen 41519 and 43219 in the Blood Mage's
     // Flame Strike at 183.781860, both 200 from murloc 36720, their target;
     // 43219 at 182.788925 from 36818, on the strike's point); else from the
-    // last enemy that damaged it (41519 at 183.118240 from 36720), else from
-    // the caster.
+    // caster, also when an enemy damaged it before (41519, moving away, at
+    // 184.111176: 700 from the Blood Mage).
     // PROVISIONAL: the test of this case is not read: it always moves away.
     let ally = !enemies(state, u.owner, a.owner);
     let own_target = u.attack.map(|t| t.target).or(match u.movement.map(|m| m.order) {
         Some(Order::Attack { target }) => Some(target),
         _ => None,
     });
-    let last_id = own_target
-        .filter(|&t| state.unit(Some(t)).is_some_and(|t| t.alive))
-        .or(u.entries.last_attacker);
+    let last_id = own_target.filter(|&t| state.unit(Some(t)).is_some_and(|t| t.alive));
     let last = last_id
         .and_then(|l| state.unit(Some(l)))
         .filter(|l| ally && l.alive);

@@ -1114,9 +1114,6 @@ pub struct UnitEntries {
     /// The unit target of the attack order it had before its move away,
     /// resumed at the move's end (`flee_arrived`).
     pub flee_resume: Option<u32>,
-    /// The last enemy unit that damaged it (`widgets` damage), for a move
-    /// away when an allied spell hits it (`movement::flee_test`).
-    pub last_attacker: Option<u32>,
     pub captain_late: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
@@ -12459,7 +12456,18 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
         .unwrap_or_default();
     let mut given: Vec<u32> = given.into_iter().rev().collect();
     let lead = (was_flee && given.len() == 8).then(|| given.remove(0));
-    for e in first.into_iter().chain(lead).chain([order]).chain(tasks).chain(parts).chain(given) {
+    // The object of a target it switched to goes after the new order (c-SEA-4:
+    // footman 42667's 81579 of 183.352753, at 184.999420).
+    let current = entries(state, h).and_then(|e| e.current.take());
+    for e in first
+        .into_iter()
+        .chain(lead)
+        .chain([order])
+        .chain(current)
+        .chain(tasks)
+        .chain(parts)
+        .chain(given)
+    {
         state.table.defer(e, "flee: old order");
     }
     for &e in transient.iter().rev() {

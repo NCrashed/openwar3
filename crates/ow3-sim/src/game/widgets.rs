@@ -1665,7 +1665,6 @@ fn damage_unit(
         {
             super::table::poison_hit(&mut state.borrow_mut(), target, attacker);
             super::movement::flee_test(&mut state.borrow_mut(), target, attacker, life);
-            super::movement::attacker_noted(&mut state.borrow_mut(), target, attacker);
         }
     }
     true

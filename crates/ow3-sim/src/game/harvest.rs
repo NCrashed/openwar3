@@ -482,7 +482,11 @@ pub(super) fn exit_place(state: &State, h: u32, push: bool) -> Option<[u32; 2]> 
         let cycling = w.harvest.is_some_and(|g| g.cycling) && !waits && !off_work;
         let left_out = if push { moving } else { cycling };
         let hidden_now = state.chain_push && state.going_in == Some(o);
-        if o == h || !w.alive || left_out || w.hidden || hidden_now {
+        // Only workers count (c-SEA-4: the Orc Blademaster's cell (669, 664)
+        // passed at peon 42486's coming out of 183.138199).
+        // PROVISIONAL: the analyst's guess, read on this one.
+        let worker = w.harvest.is_some();
+        if o == h || !w.alive || left_out || w.hidden || hidden_now || !worker {
             continue;
         }
         // Its cells at its last commit.

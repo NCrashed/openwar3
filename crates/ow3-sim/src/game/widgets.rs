@@ -490,6 +490,7 @@ pub(super) fn create_unit(
         paused: false,
         unpaused_at: None,
         script_invulnerable: false,
+        upgrading: None,
         strength: data.strength,
         agility: f32::from_bits(data.agility) as i32,
         intelligence: data.intelligence,

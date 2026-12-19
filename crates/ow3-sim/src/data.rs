@@ -141,6 +141,8 @@ pub struct UnitType {
     pub trains: Vec<i32>,
     pub sells_items: bool,
     pub upgrades: bool,
+    /// The types it upgrades to (`Upgrade`, SPEC-0053).
+    pub upgrade_to: Vec<i32>,
     /// It researches (`Researches`).
     pub researches: bool,
     /// The researches it makes (`Researches`).
@@ -1294,6 +1296,18 @@ impl ObjectData {
                 .unwrap_or_default();
             unit.sells_items = listed("Makeitems");
             unit.upgrades = listed("Upgrade");
+            unit.upgrade_to = functions
+                .get(&section, "Upgrade")
+                .map(|v| {
+                    v.split(',')
+                        .filter_map(|code| {
+                            let code = code.trim().as_bytes();
+                            (code.len() == 4)
+                                .then(|| i32::from_be_bytes([code[0], code[1], code[2], code[3]]))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             unit.researches = listed("Researches");
             unit.research_list = functions
                 .get(&section, "Researches")

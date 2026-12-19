@@ -247,6 +247,8 @@ pub struct Unit {
     unpaused_at: Option<u64>,
     /// Made invulnerable by `SetUnitInvulnerable`.
     script_invulnerable: bool,
+    /// A town hall upgrading to its type, from that tick (SPEC-0053).
+    upgrading: Option<u64>,
     /// A hero's attributes in points (`SetHeroStr` and the others); 0
     /// for others.
     strength: i32,
@@ -4457,6 +4459,8 @@ fn ai_unit_count(state: &State, player: i32, type_id: i32, done: bool) -> i32 {
         .filter(|u| {
             u.owner == player && u.type_id == type_id && u.alive && u.construction.is_none()
         })
+        // A hall upgrading to the type counts, not done (SPEC-0053).
+        .filter(|u| !(done && u.upgrading.is_some()))
         .count();
     let queued = if done {
         0
@@ -5562,6 +5566,37 @@ fn register_ai_natives(
                             Vec::new(),
                             Vec::new(),
                         );
+                    }
+                } else if accepted
+                    && building
+                    && let Some(hall) = state.units.iter().copied().find(|&h| {
+                        state.unit(Some(h)).is_some_and(|u| {
+                            u.owner == player
+                                && u.alive
+                                && u.construction.is_none()
+                                && u.upgrading.is_none()
+                                && state
+                                    .data
+                                    .units
+                                    .get(&u.type_id)
+                                    .is_some_and(|t| t.upgrade_to.contains(&type_id))
+                        })
+                    })
+                {
+                    // The hall itself upgrades: its order and task action, the
+                    // upgrade's two parts, then six on the hall as the new type
+                    // (SPEC-0053; c-SEA-4: the Necropolis at 187.429276,
+                    // 83042 .. 83051). The order, its task action and the
+                    // last two go at the end of the tick.
+                    // PROVISIONAL: its duration, its work meanwhile and its
+                    // end are not read.
+                    let made = state.table.take_n(tick, 10, "SetProduce: upgrade");
+                    for i in [1, 0, 9, 8] {
+                        state.table.defer_at(tick, made[i], "SetProduce: upgrade");
+                    }
+                    if let Some(Object::Unit(u)) = state.objects.get_mut(&hall) {
+                        u.type_id = type_id;
+                        u.upgrading = Some(tick);
                     }
                 } else if accepted && building {
                     let made = state.table.take_n(tick, 17, "SetProduce");

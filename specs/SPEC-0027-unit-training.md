@@ -390,6 +390,21 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   - Read in the game: the captain's target and next-target slots at
     every write, 150 .. 177.58 (vector
     `c-SEA-4.death-35748-177.57-records.tsv` for the records).
+  - When the target changes to another enemy while the captain has one
+    (step 1a, and the hero part of step 5), the old target becomes the
+    next target, replacing what was kept. Read in `c-SEA-4` (Human attack
+    captain, every write of both slots 180.0 .. 183.36):
+    - 180.5: no target; 36818 becomes the target (step 3), then 36788
+      the next target (step 4).
+    - 181.0: hero part of step 5 (Blood Mage on 36720): target 36720,
+      next 36818.
+    - 181.102432: step 1a (36818 attacks 41519): target 36818, next
+      36720.
+    - 183.352753: 36788 (attacking footman 42667) is handed. It is
+      neither target nor next target. 36818 is attacking (the Blood
+      Mage), so step 1a keeps it. Step 5: the Blood Mage's attack target
+      is 36720, so the target becomes 36720 and the next target 36818,
+      and the group gets the step on 36720. 36788 is not kept.
 
 Records of the attack re-order at 170.0, in this order:
 

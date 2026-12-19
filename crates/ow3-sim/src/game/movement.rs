@@ -4640,6 +4640,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if let Some(w) = m.walk_steps.as_mut() {
             w.2 += 1;
         }
+        // Held by an Ensnare it does not move until its end, its walk kept
+        // (c-SEA-4: ghoul 42460 given a walk at 183.108261, walking on from
+        // 183.507431 after the Ensnare's end of 183.497452).
+        let ensnared = state
+            .unit(Some(h))
+            .is_some_and(|u| real_of(u.entries.ensnare_until) > real_of(state.move_clock));
         // Still in the reaction delay: the unit stands.
         let waiting = m.ai_held
             || m.reaction_end.is_some()
@@ -4647,6 +4653,17 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 let waited = mul(i2r(tick as i32 - from as i32), crate::timers::TICK);
                 tick < earliest || real_of(waited) < real_of(delay)
             });
+        // An acquisition that stopped its walk frees it at this update, path
+        // first (c-SEA-4: ghoul 42460's 81297, 81296 at 183.622192).
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+            && std::mem::take(&mut u.entries.walk_stops)
+        {
+            let walk = std::mem::take(&mut u.entries.walk);
+            let now = state.table.now;
+            for &e in walk.iter().rev() {
+                state.table.free(now, e, "walk");
+            }
+        }
         if !waiting {
             m.reaction = None;
             // An attack ordered by a script swings from the next update on.
@@ -5869,6 +5886,13 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     add(heading, turn_rate ^ SIGN)
                 });
             }
+        }
+        // Held by an Ensnare it takes no step (c-SEA-4: ghoul 42460 given a
+        // walk at 183.108261, walking from 183.507431 after the Ensnare's end
+        // of 183.497452).
+        if ensnared {
+            m.velocity = [0, 0];
+            m.walking = false;
         }
         // The facing follows the heading (SPEC-0018).
         let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
@@ -7178,6 +7202,7 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         if let Some(a) = u.attack_move.as_mut() {
             if real_of(a.next_check) <= real_of(next_clock) {
                 let expiry = a.next_check;
+                u.entries.order_check_now = std::mem::take(&mut u.entries.order_check);
                 // The period follows the state at the expiry: 0.5 s without
                 // a target, 1.0 s with one (c-RZH-1: footman 4, 803 then 903
                 // then 1.0 s).
@@ -7404,9 +7429,11 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             // (c-SEA-4: the Crypt Lord at 178.048782, the Blood Mage at
             // 182.798904, no draw and no delay timer; the members on 40672 at
             // 177.569778).
-            let engaged = state
-                .unit(Some(h))
-                .is_some_and(|u| u.entries.engaged || u.entries.captain_attack);
+            // Only at the check its order started (c-SEA-4: ghoul 42460 at its
+            // check of 183.622192 waits 0.159668 s before it walks).
+            let engaged = state.unit(Some(h)).is_some_and(|u| {
+                u.entries.engaged || (u.entries.captain_attack && u.entries.order_check_now)
+            });
             let delay = if engaged {
                 0
             } else {
@@ -10237,6 +10264,7 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
         u.entries.captain_point = true;
+        u.entries.order_check = true;
     }
     true
 }
@@ -10507,4 +10535,12 @@ pub(super) fn halt_at(state: &mut State, h: u32, at: u32) -> bool {
         return true;
     }
     false
+}
+
+/// Whether unit `h` waits its reaction delay.
+pub(super) fn reacting(state: &State, h: u32) -> bool {
+    state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| m.reaction_end.is_some() || m.reaction.is_some())
 }

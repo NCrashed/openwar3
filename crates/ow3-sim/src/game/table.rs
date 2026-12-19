@@ -1102,6 +1102,15 @@ pub struct UnitEntries {
     /// The point of the captain's group attack order it was last given
     /// (`ai_attack_move_kill`; `table::captain_target_died`).
     pub group_point: Option<[u32; 2]>,
+    /// Its attack-move's next check is the one its order started (0.01 s
+    /// on), and whether the check running now is that one: an acquisition
+    /// there draws no reaction delay (c-SEA-4: the Crypt Lord at
+    /// 178.048782; ghoul 42460's later check of 183.622192 does).
+    pub order_check: bool,
+    pub order_check_now: bool,
+    /// Its walk goes at its next update (an acquisition that stopped it;
+    /// c-SEA-4: ghoul 42460's 81297, 81296 at 183.622192).
+    pub walk_stops: bool,
     /// The last enemy unit that damaged it (`widgets` damage), for a move
     /// away when an allied spell hits it (`movement::flee_test`).
     pub last_attacker: Option<u32>,
@@ -6243,6 +6252,37 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
     // with four records, three kept with that order, the fourth freed at
     // the end of the tick, and a walk (SPEC-0027; c-SEA-4: the Crypt Lord on
     // troll 40672 at 178.048782, 79557 .. 79563).
+    // Waiting a reaction delay it takes seven: the four, one freed at the
+    // delay's end, two at the end of the tick (the last first); its walk
+    // comes at the delay's end (c-SEA-4: ghoul 42460 at 183.622192, 81645 ..
+    // 81651, 81649 freed at 183.781952).
+    if entries(state, h).is_some_and(|e| e.captain_point) && super::movement::reacting(state, h) {
+        let parts = state.table.take_n(tick, 7, "captain: acquisition");
+        state.table.defer(parts[6], "captain: acquisition");
+        state.table.defer(parts[5], "captain: acquisition");
+        if let Some(e) = entries(state, h) {
+            e.captain_point = false;
+            e.captain_tasks = parts[..3].to_vec();
+            e.reaction.push(parts[4]);
+            e.current = Some(parts[3]);
+            e.walk_stops = true;
+        }
+        // Its update of this tick already come, at once (ours runs the checks
+        // after the updates; the game's check comes before that update).
+        if state.updated.contains(&h) {
+            // Given up already, it waits for a visit: freed now, as stored.
+            let walk = entries(state, h).map(|e| {
+                e.walk_stops = false;
+                let mut walk: Vec<u32> = std::mem::take(&mut e.stale).into_iter().map(|(_, w)| w).collect();
+                walk.extend(std::mem::take(&mut e.walk).into_iter().rev());
+                walk
+            });
+            for e in walk.unwrap_or_default() {
+                state.table.free(tick, e, "walk");
+            }
+        }
+        return;
+    }
     if entries(state, h).is_some_and(|e| e.captain_point) {
         let parts = state.table.take_n(tick, 4, "captain: acquisition");
         walk_made_at_order(state, h);

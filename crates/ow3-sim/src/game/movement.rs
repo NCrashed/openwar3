@@ -8947,6 +8947,12 @@ fn cooldown_expiries(state: &mut State, until: Option<u32>) {
                     m.renew_at = None;
                     m.renew_stands = false;
                 }
+                // Its renewals count from that search, as a timer's goal
+                // (c-SEA-4: ghoul 33702's walk of 183.881653, renewed at
+                // 185.418457 to troll 40642's stop place).
+                if !in_reach && let Some(goal) = goal {
+                    m.chase = Some(countdown(here, relative(goal, min)) + 1);
+                }
                 // A chase out of range is a new group, the newest (SPEC-0021;
                 // c-RZJ-1: footman 7's of 7232 before the Paladin's of 7218
                 // at 7250).

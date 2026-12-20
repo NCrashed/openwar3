@@ -5993,8 +5993,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 // A move of its own, as a creep's return home, too (2616).
                 let attack_move = u.attack_move.take().is_some();
                 if u.entries.flee_order {
-                    super::table::flee_arrived(state, h);
+                    // Its walk goes before the orders its end gives (c-SEA-4:
+                    // footman 41519's re-given attack walk of 187.519089 kept
+                    // to 187.758591).
                     super::table::walk_dropped(state, h);
+                    super::table::flee_arrived(state, h);
                 } else if !attack_move && u.entries.game_order {
                     // A creep's walk home, its end after the walks freed at
                     // the updates (c-SAK-1: 9786).

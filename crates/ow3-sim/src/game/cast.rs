@@ -4270,7 +4270,13 @@ fn beetles_of(state: &State, h: u32) -> Option<(i32, i32)> {
 /// 178.058762).
 /// PROVISIONAL: the automatic cast is on for a computer player's hero only.
 pub(super) fn beetles_arm(state: &mut State, h: u32) {
-    if beetles_of(state, h).is_none() {
+    // Not while the spell cools down: the check set at the cast stays
+    // (c-SEA-4: the Crypt Lord's orders of 182.629 .. 183.108 after its
+    // cast of 181.06, its check at 187.549026).
+    let Some((ability, level)) = beetles_of(state, h) else {
+        return;
+    };
+    if !ready(state, h, ability, level) && state.beetle_checks.contains_key(&h) {
         return;
     }
     let computer = state.unit(Some(h)).is_some_and(|u| {
@@ -4316,7 +4322,7 @@ pub(super) fn beetle_checks_due(state: &mut State, before: Option<u32>) {
             continue;
         }
         let corpse = ready(state, h, ability, level)
-            .then(|| corpse_for(state, h, numbers(state, ability, level).range))
+            .then(|| corpse_for(state, h, numbers(state, ability, level).range, false))
             .flatten();
         let Some(corpse) = corpse else {
             state.beetle_checks.insert(h, add(q, 3.0f32.to_bits()));
@@ -4356,11 +4362,13 @@ const BEETLES_ORDER: i32 = 852_551;
 /// The corpse nearest to hero `h` within `range` that its check can take:
 /// a dead unit, not a hero nor a building, its body still there and its
 /// death time over.
-fn corpse_for(state: &State, h: u32, range: u32) -> Option<u32> {
+fn corpse_for(state: &State, h: u32, range: u32, skip_targeted: bool) -> Option<u32> {
     let u = state.unit(Some(h))?;
-    // Not one another unit's cast is on, at it or at its place (SPEC-0051;
-    // c-SEA-4: 35748's, the Crypt Lord's beetles' from 181.06, passed over
-    // by ghoul 42830 at 181.406799).
+    // For Cannibalize, not one another unit's cast is on, at it or at its
+    // place (SPEC-0051; c-SEA-4: 35748's, the Crypt Lord's beetles' from
+    // 181.06, passed over by ghoul 42830 at 181.406799). The beetles take
+    // one a Cannibalize is on (40672's at 187.549026, ghoul 42830 on it).
+    // PROVISIONAL: the asymmetry is read on these two cases.
     let targeted = |o: u32, at: [u32; 2]| {
         state.units.iter().any(|&c| {
             c != h
@@ -4391,7 +4399,7 @@ fn corpse_for(state: &State, h: u32, range: u32) -> Option<u32> {
                 && t.entries.dead_corpse.is_some()
                 && over
                 && far <= reach * reach
-                && !targeted(o, [t.x, t.y]))
+                && !(skip_targeted && targeted(o, [t.x, t.y])))
                 .then_some((far, o))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
@@ -4494,7 +4502,7 @@ pub(super) fn cannibalize_corpse(state: &State, h: u32) -> Option<(i32, u32)> {
     if !(computer && hurt) || busy {
         return None;
     }
-    corpse_for(state, h, CANNIBALIZE_AREA.to_bits()).map(|c| (ability, c))
+    corpse_for(state, h, CANNIBALIZE_AREA.to_bits(), true).map(|c| (ability, c))
 }
 
 /// The order of Cannibalize (`cannibalize`).

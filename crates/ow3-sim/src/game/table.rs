@@ -12900,15 +12900,15 @@ pub(super) fn captain_attack_regiven(state: &mut super::State, h: u32, q: u32) {
 /// its walk. None when `h` is not such a member.
 fn captain_attack_given(state: &mut super::State, h: u32) -> Option<Vec<u32>> {
     let key = captain_key(state, h).filter(|&k| k >= ATTACK_CAPTAIN)?;
-    // An attack to its captain's point, its target taken by its acquisition
-    // 0.01 s on (c-SEA-4: (2637.25, -8289.0), murloc 36720 taken at
-    // 182.798904).
+    // An attack to its captain's target's place, else to its point, its
+    // target taken by its acquisition 0.01 s on (c-SEA-4: (2637.25,
+    // -8289.0), murloc 36720 taken at 182.798904; footman 41519 at
+    // 187.519089 to 36720's place then, (2773.705, -8368.731)).
     let target = state.table.attack_targets.get(&key).copied();
-    let point = state
-        .ai_attack_points
-        .get(&key)
-        .copied()
-        .or_else(|| target.and_then(|t| super::movement::position_of(state, t)))?;
+    let point = target
+        .filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive))
+        .and_then(|t| super::movement::position_of(state, t))
+        .or_else(|| state.ai_attack_points.get(&key).copied())?;
     let tick = state.table.now;
     let order_target = state.table.take(tick, "attack regiven: order target");
     let kept = state.table.take_n(tick, 5, "attack regiven: kept");

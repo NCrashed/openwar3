@@ -3410,6 +3410,16 @@ pub(super) fn poison_ticks(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             continue;
         };
         set_unit_life(vm, state, Some(h), sub(life, per), Some(source));
+        // The unit answers it as a hit (SPEC-0052; c-SEA-4: footman 41519's
+        // tick of 187.738632 taking murloc 36720, seven records).
+        {
+            let mut s = state.borrow_mut();
+            if s.unit(Some(h)).is_some_and(|u| u.alive) {
+                let previous = s.event_time.replace(q);
+                super::movement::retaliate(&mut s, h, source, None);
+                s.event_time = previous;
+            }
+        }
         state
             .borrow_mut()
             .poison_ticks

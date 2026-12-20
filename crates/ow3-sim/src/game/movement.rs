@@ -7527,6 +7527,7 @@ fn attack_checks(state: &mut State) {
     state.attack_checks = later;
     let min = [state.world_bounds[0], state.world_bounds[1]];
     for (t, h, target) in due {
+        let switched = state.switch_checks.remove(&h);
         let at = match state.objects.get(&target) {
             Some(Object::Unit(u)) => u
                 .movement
@@ -7550,6 +7551,17 @@ fn attack_checks(state: &mut State) {
         let reached = in_range(here, relative(at, min), reach);
         if t > tick && reached {
             state.attack_checks.push((t, h, target));
+            continue;
+        }
+        // Not one whose backswing ends later in this tick: that end makes the
+        // walk (c-SEA-4:
+        // murloc 36758 on footman 43219, backswing end at q 187.732956 after
+        // the update of 187.728653).
+        let end = real_of(u.backswing_end);
+        let swinging = end > real_of(state.update_time)
+            && end <= real_of(add(state.move_clock, crate::timers::TICK));
+        if !reached && swinging && switched {
+            state.swing_switches.push((h, target, u.backswing_end));
             continue;
         }
         if !reached {
@@ -7647,6 +7659,7 @@ pub(super) fn switch_target(state: &mut State, h: u32, better: u32) -> bool {
     // A switch in a backswing: the check at its end is on the new target.
     if let Some(r) = resume {
         state.attack_checks.push((r, h, better));
+        state.switch_checks.insert(h);
     }
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()
@@ -10580,4 +10593,19 @@ pub(super) fn reacting(state: &State, h: u32) -> bool {
         .unit(Some(h))
         .and_then(|u| u.movement)
         .is_some_and(|m| m.reaction_end.is_some() || m.reaction.is_some())
+}
+
+/// Unit `h` starts its chase of `target` anew: a stop and the attack
+/// order again (`attack_checks`); whether it was given.
+pub(super) fn chase_anew(state: &mut State, h: u32, target: u32) -> bool {
+    let order_id = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .filter(|m| m.order == (Order::Attack { target }))
+        .map(|m| m.order_id);
+    let (Some(id), Some(pos)) = (order_id, position_of(state, target)) else {
+        return false;
+    };
+    stop_commit(state, h);
+    order(state, h, Order::Attack { target }, id, pos)
 }

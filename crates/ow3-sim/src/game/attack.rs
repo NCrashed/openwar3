@@ -2109,6 +2109,17 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
             .total_cmp(&f32::from_bits(b.1))
             .then(seq(a.0).cmp(&seq(b.0)))
     });
+    // The chases of a switch in a backswing start at its end, with their
+    // walks (c-SEA-4: murloc 36758 on footman 43219 at q 187.732956).
+    let (switches, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.swing_switches)
+        .into_iter()
+        .partition(|&(_, _, e)| before.is_none_or(|b| f32::from_bits(e) < f32::from_bits(b)));
+    state.swing_switches = later;
+    for (h, target, end) in switches {
+        state.table_at(end);
+        super::movement::chase_anew(state, h, target);
+        state.table.now = tick;
+    }
     for (h, end) in ending {
         state.table_at(end);
         // A unit walking at the end (its backswing on a target that died did

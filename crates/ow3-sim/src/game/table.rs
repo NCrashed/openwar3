@@ -6232,6 +6232,34 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
         let tick = state.table.now;
         let parts = state.table.take_n(tick, 3, "cannibalize: channel");
         state.table.defer(parts[0], "cannibalize: channel");
+        // The corpse's death objects still waiting go, the newest first
+        // (c-SEA-4: troll 40672's 81346 .. 81344).
+        let corpse = super::cast::cast_target(state, h);
+        if let Some(corpse) = corpse {
+            let pending: Vec<u32> = entries(state, corpse)
+                .map(|e| e.dead_queue.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|&e| {
+                    state.table.timed_q.iter().any(|t| t.1 == e)
+                        || state.table.rest_q.iter().any(|t| t.1 == e)
+                        || state.table.rest_w.iter().any(|t| t.1 == e)
+                        || state.table.timed_w.iter().any(|t| t.1 == e)
+                })
+                .collect();
+            state.table.timed_q.retain(|t| !pending.contains(&t.1));
+            state.table.rest_q.retain(|t| !pending.contains(&t.1));
+            state.table.rest_w.retain(|t| !pending.contains(&t.1));
+            state.table.timed_w.retain(|t| !pending.contains(&t.1));
+            if let Some(e) = entries(state, corpse) {
+                e.dead_queue.retain(|x| !pending.contains(x));
+            }
+            let mut pending = pending;
+            pending.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+            for e in pending {
+                state.table.defer(e, "cannibalize: corpse");
+            }
+        }
     }
 }
 
@@ -12075,9 +12103,12 @@ pub(super) fn cannibalize_ordered(state: &mut super::State, h: u32) {
         state.table.defer(e, "cannibalize: old order");
     }
     if let Some(e) = entries(state, h) {
+        // The task target goes at the cast's start (c-SEA-4: 82948 at
+        // 187.728653).
+        e.cast_start = vec![parts[4]];
         e.order = std::iter::once(order)
-            .chain(parts[..6].iter().copied())
-            .chain([record])
+            .chain(parts[..4].iter().copied())
+            .chain([parts[5], record])
             .collect();
     }
 }

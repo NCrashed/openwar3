@@ -1414,6 +1414,12 @@ pub struct State {
     /// The backswing-end checks of attackers that switched targets in
     /// their backswing: (tick, attacker, new target).
     pub(super) attack_checks: Vec<(u64, u32, u32)>,
+    /// Units that switched target in a backswing ending later in the tick
+    /// out of reach of the new one: its chase starts at that end, with its
+    /// walk (unit, target, end; `attack::after_swing_walks`).
+    pub(super) swing_switches: Vec<(u32, u32, u32)>,
+    /// The units whose pending attack check came from a switch in a backswing.
+    pub(super) switch_checks: BTreeSet<u32>,
     /// The engine's table of internal objects (SPEC-0024).
     pub(super) table: table::ObjectTable,
     /// The unit events being dispatched, with the object each took once
@@ -1822,6 +1828,8 @@ impl State {
             creep_timers: 0,
             cooldown_starts: 0,
             attack_checks: Vec::new(),
+            swing_switches: Vec::new(),
+            switch_checks: BTreeSet::new(),
             table: table::ObjectTable::default(),
             event_objects: Vec::new(),
             quiet_events: false,

@@ -4568,3 +4568,8 @@ fn n_heal(data: &crate::data::ObjectData, ability: i32) -> u32 {
         .and_then(|a| a.per_level.first())
         .map_or(0, |l| l.data[0])
 }
+
+/// The unit target of `h`'s cast under way.
+pub(super) fn cast_target(state: &State, h: u32) -> Option<u32> {
+    state.unit(Some(h))?.casting?.target
+}

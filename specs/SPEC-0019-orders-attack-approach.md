@@ -213,7 +213,19 @@ as their base:
   (collision 31); a ring of footmen at 750 and one at 640 did not
   answer (test RZF). In `c-RXR-1` (tick 6479, rifleman 6 hitting grunt
   10) the query, read in the game, had radius 600 around grunt 10 and
-  returned troll 18 at 611.1 but not troll 19 at 635.2 (collision 32);
+  returned troll 18 at 611.1 but not troll 19 at 635.2 (collision 32).
+  The radius depends on the damaged unit's owner. A unit of a
+  computer player (an AI script runs for it) calls with a fixed
+  radius of 900, not `CallForHelp`. A unit of a neutral player (12 and
+  up) uses `CreepCallForHelp` of `Units\MiscGame.txt`. Only the other
+  units use `CallForHelp`. `c-SEA-4` at 187.878342 (queue 187.882950):
+  murloc 36818 hits the computer Blood Mage 42608. The query has
+  radius 900 around the Blood Mage (3036.54, -8307.97) and returns
+  footmen 42667, 43219 and 41519. 41519 is 868.9 away and answers
+  (switches to 36818), outside 600 + 31. The 900 is a constant, not a
+  `MiscGame.txt` value. That the computer-player condition selects it
+  is inferred: all players of `c-SEA-4` are computers, and the tests
+  with 600 above used units of user players;
 - the **impact call** of a missile: when the missile hits, a circle of
   `CallForHelp + 150` around the impact point, with the units of all
   players in it handed to the same response; again a unit counts when

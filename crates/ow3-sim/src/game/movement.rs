@@ -10541,6 +10541,20 @@ pub(super) fn hold_attack_move(state: &mut State, h: u32) {
                     periodic: None,
                 },
             );
+        } else if let Some(point) = u.entries.group_point {
+            // One on a target of its own: its group's point (c-SEA-4: the
+            // Crypt Lord at 187.549026, back on (11055.54, 6013.12) at
+            // 188.008072).
+            state.held_attack_moves.insert(
+                h,
+                AttackMove {
+                    point,
+                    next_check,
+                    resume_at: None,
+                    resume_q: None,
+                    periodic: None,
+                },
+            );
         }
     }
 }

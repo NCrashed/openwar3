@@ -1404,6 +1404,10 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                     fizzled(s, h, &c);
                     continue;
                 }
+                // An effect may end its cast at once (`beetles_effect`).
+                if let Some(k) = s.unit(Some(h)).and_then(|u| u.casting) {
+                    c.end_at = k.end_at;
+                }
                 effect_frees(s, tick);
             }
             if let Some(e) = c.effect_at
@@ -4468,6 +4472,27 @@ fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLe
     let Some(corpse) = corpse else {
         return;
     };
+    // A corpse another unit eats makes no beetle: the order ends at once
+    // (c-SEA-4: the Crypt Lord at 188.008072, ghoul 42830 on 40672's
+    // corpse from 187.728653).
+    // PROVISIONAL: whether the cooldown starts is not read.
+    let eaten = s.units.iter().any(|&o| {
+        o != h
+            && s.unit(Some(o)).is_some_and(|u| {
+                u.casting.is_some_and(|k| {
+                    k.order_id == CANNIBALIZE_ORDER && k.target == Some(corpse) && k.effect_at.is_some()
+                })
+            })
+    });
+    if eaten {
+        let tick = s.ticks;
+        if let Some(Object::Unit(u)) = s.objects.get_mut(&h)
+            && let Some(k) = u.casting.as_mut()
+        {
+            k.end_at = tick;
+        }
+        return;
+    }
     let Some((owner, facing)) = s.unit(Some(h)).map(|u| (u.owner, u.facing)) else {
         return;
     };

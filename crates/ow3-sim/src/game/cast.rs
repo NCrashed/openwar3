@@ -4598,3 +4598,15 @@ fn n_heal(data: &crate::data::ObjectData, ability: i32) -> u32 {
 pub(super) fn cast_target(state: &State, h: u32) -> Option<u32> {
     state.unit(Some(h))?.casting?.target
 }
+
+/// Whether units of `type_id` are made by a spell (an ability's `UnitIDN`)
+/// and not trained.
+pub(super) fn is_summon_type(state: &State, type_id: i32) -> bool {
+    let summoned = state
+        .data
+        .abilities
+        .values()
+        .any(|a| a.per_level.iter().any(|l| l.unit_id == type_id));
+    let trained = state.data.units.values().any(|t| t.trains.contains(&type_id));
+    summoned && !trained
+}

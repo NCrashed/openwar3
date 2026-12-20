@@ -10640,3 +10640,12 @@ pub(super) fn chase_anew(state: &mut State, h: u32, target: u32) -> bool {
     stop_commit(state, h);
     order(state, h, Order::Attack { target }, id, pos)
 }
+
+/// Captain member `h` is sent to its captain's home with a `move`
+/// (SPEC-0027, "The captain's home and the return home").
+pub(super) fn captain_home_move(state: &mut State, h: u32, home: [u32; 2]) {
+    freeze(state, h);
+    if order(state, h, Order::Point, ORDER_MOVE, home) {
+        set_attack_move(state, h, None);
+    }
+}

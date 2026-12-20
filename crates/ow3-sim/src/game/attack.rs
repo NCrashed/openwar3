@@ -751,6 +751,9 @@ pub struct Missile {
     expiry: u32,
     /// A homing missile: its step per 0.1 s and the tick of its next step.
     pub(super) homing: Option<(u32, u64)>,
+    /// A spell missile that arrived at a step: that tick's clock, the start
+    /// of its timers (c-SEA-4: troll 40672's Ensnare at 182.634247).
+    pub(super) stepped_at: Option<u32>,
     artillery: bool,
     amount: u32,
     attack_type: i32,
@@ -921,6 +924,7 @@ fn launch(
             area,
             spell: None,
             objects: Vec::new(),
+        stepped_at: None,
         });
     }
     let homing = (data.missile_homing && !artillery).then(|| {
@@ -955,6 +959,7 @@ fn launch(
         area,
         spell: None,
         objects: Vec::new(),
+        stepped_at: None,
     })
 }
 
@@ -1018,6 +1023,7 @@ pub(super) fn launch_spell_missile(
         area: None,
         spell: Some((0, 0)),
         objects: Vec::new(),
+        stepped_at: None,
     })
 }
 
@@ -1070,6 +1076,7 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                     if to != m.point && moving {
                         let left = distance(m.at, to);
                         if f32::from_bits(left) < f32::from_bits(step) {
+                            m.stepped_at = Some(s.move_clock);
                             arrived.push(m);
                             continue;
                         }
@@ -1195,7 +1202,9 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 s.table_at(at);
                 s.event_time.replace(at)
             };
+            state.borrow_mut().stepped_at = m.stepped_at;
             spell_hit(vm, state, m.attacker, m.target, m.amount, stun, m.objects);
+            state.borrow_mut().stepped_at = None;
             state.borrow_mut().event_time = previous;
             {
                 let mut s = state.borrow_mut();
@@ -1682,6 +1691,7 @@ pub(super) fn launch_spell(
         area: None,
         spell: Some(stun),
         objects: Vec::new(),
+        stepped_at: None,
     })
 }
 
@@ -1708,7 +1718,12 @@ pub(super) fn spell_hit(
     if stun == ENSNARE {
         let mut s = state.borrow_mut();
         if matches!(s.objects.get(&target), Some(Object::Unit(u)) if u.alive) {
-            let at = s.event_time.unwrap_or_else(|| s.timers.time());
+            // Its timers from the step's clock when it arrived at a step
+            // (c-SEA-4: the beetle's, records freed at 187.633942).
+            let at = s
+                .stepped_at
+                .or(s.event_time)
+                .unwrap_or_else(|| s.timers.time());
             super::table::member_attacked(&mut s, target, h);
             super::table::ensnared(&mut s, target, &objects, at);
             super::movement::stop(&mut s, target);

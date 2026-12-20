@@ -1309,6 +1309,8 @@ pub struct State {
     /// 43414's walk at q 184.773117 after the Flame Strike step of q
     /// 184.773056, before a check at 184.774).
     pub(super) swing_cap: Option<u32>,
+    /// The clock of the step a spell missile arriving now arrived at.
+    pub(super) stepped_at: Option<u32>,
     pub(super) reacquire: Vec<u32>,
     /// Missiles of attacks that arrived at the end of the last tick, with
     /// the queue time of their impact.
@@ -1781,6 +1783,7 @@ impl State {
             victim_only: false,
             damage_from: None,
             swing_cap: None,
+            stepped_at: None,
             reacquire: Vec::new(),
             held_impacts: Vec::new(),
             held_done: false,

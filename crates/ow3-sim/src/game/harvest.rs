@@ -1989,7 +1989,31 @@ pub(super) fn trees_hit_before(
     before: Option<u32>,
     hits_only: bool,
 ) {
-    let units = state.borrow().units.clone();
+    // In the order of their timers; equal ones by the units' numbers
+    // (c-SEA-4: peasant 33135 turning back before peasant 41459 at
+    // 188.222626, both at q 188.223083).
+    // PROVISIONAL: the start order of the timers gives the same there.
+    let mut units = state.borrow().units.clone();
+    {
+        let s = state.borrow();
+        let first = |h: u32| {
+            get(&s, h)
+                .and_then(|g| {
+                    [g.back_at.filter(|_| hits_only), g.next_hit]
+                        .into_iter()
+                        .flatten()
+                        .filter(|&e| due(&s, e))
+                        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+                })
+                .map_or(f32::INFINITY, f32::from_bits)
+        };
+        let number = |h: u32| s.unit(Some(h)).and_then(|u| u.entries.id).map_or(0, |i| i[0]);
+        units.sort_by(|&a, &b| {
+            let (fa, fb) = (first(a), first(b));
+            let by_number = if fa.is_finite() && fa == fb { number(a).cmp(&number(b)) } else { std::cmp::Ordering::Equal };
+            fa.total_cmp(&fb).then(by_number)
+        });
+    }
     for h in units {
         let (tick, g, numbers) = {
             let s = state.borrow();

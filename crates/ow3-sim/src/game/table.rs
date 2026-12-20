@@ -1114,6 +1114,9 @@ pub struct UnitEntries {
     /// The unit target of the attack order it had before its move away,
     /// resumed at the move's end (`flee_arrived`).
     pub flee_resume: Option<u32>,
+    /// The next update a walk made in the cluster pass put off
+    /// (`movement::first_step_cycle_later`).
+    pub delayed_update: Option<u64>,
     pub captain_late: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
@@ -5604,6 +5607,9 @@ fn spell_order_objects(state: &mut super::State, h: u32, tag: &'static str) {
 /// had is given up (`walk_dropped`).
 pub(super) fn walk_made(state: &mut super::State, h: u32) {
     walk_dropped(state, h);
+    // A new walk takes the place of one made in the cluster pass: stepped
+    // in the next cycle again (c-SEA-4: footman 41519's of 182.878738).
+    super::movement::first_step_restored(state, h);
     let tick = state.table.now;
     let helper = state.table.take(tick, "search: helper");
     let cluster = state.table.take(tick, "walk: cluster");
@@ -13212,6 +13218,10 @@ pub(super) fn flee_arrived(state: &mut super::State, h: u32) {
             })
             .unwrap_or_default();
         let transient = captain_attack_given(state, h).unwrap_or_default();
+        // Its new walk, made in the cluster pass, is first stepped a cycle
+        // later unless another replaces it (c-SEA-4: footman 41519's cluster
+        // of 187.519089, its first search at 187.578964).
+        super::movement::first_step_cycle_later(state, h);
         let (target, kept, record) = match old.as_slice() {
             [t, k @ .., r] if k.len() == 6 => (Some(*t), k.to_vec(), Some(*r)),
             _ => (None, old.clone(), None),

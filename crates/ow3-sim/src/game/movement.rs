@@ -10649,3 +10649,40 @@ pub(super) fn captain_home_move(state: &mut State, h: u32, home: [u32; 2]) {
         set_attack_move(state, h, None);
     }
 }
+
+/// Unit `h`'s walk made during the cluster pass: its first update with the
+/// walk comes a cycle after the next one (SPEC-0021).
+/// PROVISIONAL: read on a move away's end.
+pub(super) fn first_step_cycle_later(state: &mut State, h: u32) {
+    let tick = state.ticks;
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        let next = m.next_update.max(tick + UPDATE);
+        m.next_update = next + UPDATE;
+        u.entries.delayed_update = Some(next);
+    }
+}
+
+/// A walk made in place of one held back by `first_step_cycle_later`:
+/// the unit updates in the next cycle again.
+pub(super) fn first_step_restored(state: &mut State, h: u32) {
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(next) = u.entries.delayed_update.take()
+        && next > state.ticks
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.next_update = next;
+    }
+}
+
+/// Unit `h` takes its attack without its reaction delay.
+pub(super) fn no_reaction(state: &mut State, h: u32) {
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.reaction = None;
+        m.reaction_end = None;
+        m.swing_waits = false;
+    }
+}

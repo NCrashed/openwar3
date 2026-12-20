@@ -3418,9 +3418,16 @@ pub(super) fn poison_ticks(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 // It makes no call for help (c-SEA-4: the Blood Mage's tick of
                 // 187.443039, its call at 36818's hit of 187.882950).
                 let previous = s.event_time.replace(q);
+                let before = super::movement::attack_target(&s, h);
                 s.victim_only = true;
                 super::movement::retaliate(&mut s, h, source, None);
                 s.victim_only = false;
+                // An attack it starts runs without a reaction delay: its walk
+                // searches at its next update (c-SEA-4: footman 41519 at
+                // 187.738632, walking on from 187.758591).
+                if super::movement::attack_target(&s, h) != before {
+                    super::movement::no_reaction(&mut s, h);
+                }
                 s.event_time = previous;
             }
         }

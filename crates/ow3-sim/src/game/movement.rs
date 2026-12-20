@@ -4861,7 +4861,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 .unit(Some(target))
                 .and_then(|t| t.movement.map(|tm| absolute(tm.position(now), min)))
                 .or_else(|| position_of(state, target));
-            match place.filter(|_| super::attack::standing(state, target)) {
+            // A corpse for Cannibalize too (SPEC-0051; c-SEA-4: ghoul 42830
+            // walking to 40672's from 187.224701).
+            let eats = m.order_id == super::cast::CANNIBALIZE_ORDER;
+            match place.filter(|_| eats || super::attack::standing(state, target)) {
                 Some(at) => {
                     let reach = super::cast::reach(state, h, target).unwrap_or(0);
                     // The range is tested to the target's place taken at the
@@ -6503,6 +6506,7 @@ fn chase_of(state: &State, target: u32, reach: u32) -> follow::Chase {
         target: at,
         target_class: crate::path::size_class(collision),
         reach,
+        corpse: state.unit(Some(target)).is_some_and(|t| !t.alive),
     }
 }
 

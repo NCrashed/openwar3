@@ -420,14 +420,18 @@ fn others(state: &State, h: u32) -> Others {
     // Off its work on another order it sees them as anyone (c-SEA-4: ghoul
     // 33702 sent to its captain at 159.442474, its search closed by the
     // Crypt Lord's cells). So on an attack on a unit (c-SEA-4: ghoul 42460's
-    // search of 170.000519 round the standing members of its group).
+    // search of 170.000519 round the standing members of its group). So on
+    // a cast (c-SEA-4: ghoul 42830's Cannibalize walk of 187.159836 round
+    // troll 40642's cells).
     let off_work = state
         .unit(Some(h))
         .and_then(|u| u.movement)
         .is_some_and(|m| {
             matches!(
                 m.order,
-                super::movement::Order::Point | super::movement::Order::Attack { .. }
+                super::movement::Order::Point
+                    | super::movement::Order::Attack { .. }
+                    | super::movement::Order::Cast { .. }
             )
         });
     if super::harvest::passes_through(state, h) && !building && !off_work {
@@ -867,6 +871,8 @@ pub struct Chase {
     pub target_class: u8,
     /// The attack range with both collision sizes, in cells.
     pub reach: u32,
+    /// The target is a corpse: it has no cells to touch (SPEC-0051).
+    pub corpse: bool,
 }
 
 /// What `walker` does at this update on its way to its order point;
@@ -1450,7 +1456,14 @@ fn decide(
                 follow.goal,
                 class,
                 limit,
-                &path::occupied_cells(to_cells(chase.target), chase.target_class),
+                // A corpse has none: the search runs out its limit and walks
+                // to its closest node (c-SEA-4: ghoul 42830's Cannibalize
+                // search of 187.159836, to cell (726, 571)).
+                &if chase.corpse {
+                    Vec::new()
+                } else {
+                    path::occupied_cells(to_cells(chase.target), chase.target_class)
+                },
             ),
             // A walk to a building: the same, touching its footprint
             // (SPEC-0029).

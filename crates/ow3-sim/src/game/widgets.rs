@@ -3415,8 +3415,12 @@ pub(super) fn poison_ticks(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         {
             let mut s = state.borrow_mut();
             if s.unit(Some(h)).is_some_and(|u| u.alive) {
+                // It makes no call for help (c-SEA-4: the Blood Mage's tick of
+                // 187.443039, its call at 36818's hit of 187.882950).
                 let previous = s.event_time.replace(q);
+                s.victim_only = true;
                 super::movement::retaliate(&mut s, h, source, None);
+                s.victim_only = false;
                 s.event_time = previous;
             }
         }

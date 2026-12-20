@@ -704,6 +704,12 @@ pub(super) fn start(state: &mut State, h: u32, tick: u64) {
                     .then(|| super::attack::ticks(numbers(state, c.ability, c.level).cast))
             })
             .or_else(|| avatar.then_some(0))
+            // A Cannibalize lasts at most its Dur, ending earlier at full life
+            // (SPEC-0051).
+            .or_else(|| {
+                (&base.to_be_bytes() == b"Acan")
+                    .then(|| super::attack::ticks(numbers(state, c.ability, c.level).duration))
+            })
             // A Tranquility's Dur (c-SBY-1: 30 s, hub #11).
             .or_else(|| {
                 (&base.to_be_bytes() == b"AEtq")
@@ -1387,7 +1393,7 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         bladestorms(s, &mut deferred);
         let early = std::mem::take(&mut s.early_effects);
         let early_ends = std::mem::take(&mut s.early_ends);
-        for (h, c) in casting {
+        for (h, mut c) in casting {
             if c.effect_at == Some(tick) && !early.contains(&h) {
                 // Its objects count in the tick of its queue time.
                 s.table_at(c.effect_q);
@@ -1416,6 +1422,27 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                     blizzard_shards(s);
                 }
                 waves(s, h, &c, since, &mut deferred);
+                // A Cannibalize heals DataA a second, ending at full life
+                // (SPEC-0051; c-SEA-4: ghoul 42830 10.0 a second, full at
+                // 208.540375).
+                // PROVISIONAL: its start and steps are not read.
+                if c.order_id == CANNIBALIZE_ORDER
+                    && tick < c.end_at
+                    && let Some(Object::Unit(u)) = s.objects.get_mut(&h)
+                {
+                    let per = mul(n_heal(&s.data, c.ability), crate::timers::TICK);
+                    let life = add(u.life.value(), per);
+                    if f32::from_bits(life) >= f32::from_bits(u.life.max) {
+                        let max = u.life.max;
+                        u.life.set(max);
+                        c.end_at = tick;
+                        if let Some(k) = u.casting.as_mut() {
+                            k.end_at = tick;
+                        }
+                    } else {
+                        u.life.set(life);
+                    }
+                }
                 // The channel's object goes at its last wave, after the
                 // wave's hits (c-RZJ-1: 1621 at 9.139997).
                 if blizzard && since == FIRST_WAVE + WAVE_EVERY * count.saturating_sub(1) {
@@ -1785,8 +1812,10 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
     // nothing: no mana, no cooldown (c-RZJ-1: the Paladin's Holy Light on
     // footman 5, dead at 3142, effect time 3227; his next cast at 3301).
     // PROVISIONAL: measured for Holy Light only.
+    // Not Cannibalize, whose target is a corpse (SPEC-0051).
     if let Some(t) = c.target
         && !s.unit(Some(t)).is_some_and(|u| u.alive)
+        && c.order_id != CANNIBALIZE_ORDER
     {
         return false;
     }
@@ -4530,4 +4559,12 @@ pub(super) fn cannibalize(state: &mut State, h: u32, ability: i32, corpse: u32) 
         u.casting = Some(casting);
     }
     super::table::cannibalize_ordered(state, h);
+}
+
+/// The life a second of Cannibalize `ability` (`DataA`, SPEC-0051).
+fn n_heal(data: &crate::data::ObjectData, ability: i32) -> u32 {
+    data.abilities
+        .get(&ability)
+        .and_then(|a| a.per_level.first())
+        .map_or(0, |l| l.data[0])
 }

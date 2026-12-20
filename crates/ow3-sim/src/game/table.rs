@@ -6221,6 +6221,18 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
     }
     // The walk into range ends.
     walk_dropped(state, h);
+    // A Cannibalize's channel: a part freed at the end of the tick and two
+    // kept (SPEC-0051; c-SEA-4: ghoul 42830 at 187.728653, 83167 .. 83169).
+    // PROVISIONAL: the kept ones' frees at the channel's end are not built.
+    let eats = state
+        .unit(Some(h))
+        .and_then(|u| u.casting)
+        .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER);
+    if eats {
+        let tick = state.table.now;
+        let parts = state.table.take_n(tick, 3, "cannibalize: channel");
+        state.table.defer(parts[0], "cannibalize: channel");
+    }
 }
 
 /// Unit `h` takes a target at an acquisition (SPEC-0024, "Acquisition";

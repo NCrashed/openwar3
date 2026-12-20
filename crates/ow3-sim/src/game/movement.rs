@@ -8058,6 +8058,8 @@ fn threat(state: &State, h: u32, other: u32) -> u8 {
 pub(super) const IMPACT_REACH: f32 = 150.0;
 /// Seconds after a call for help in which the caller makes no other.
 const CALL_COOLDOWN: f32 = 3.0;
+/// The radius of the call of a computer player's damaged unit (SPEC-0019).
+const COMPUTER_CALL_RADIUS: f32 = 900.0;
 /// A creep calls at most once in 0.5 s (SPEC-0030; c-RZJ-1: creep 9).
 pub(super) const CREEP_CALL_COOLDOWN: f32 = 0.5;
 /// How far a remembered attacker of a call for help is taken.
@@ -8351,7 +8353,22 @@ pub(super) fn retaliate(
                 .unit(Some(victim))
                 .is_some_and(|v| now >= real_of(v.call_until)));
     let (x, y) = impact.map_or((x, y), |(p, _)| (real_of(p[0]), real_of(p[1])));
-    let radius = real_of(state.combat.call_for_help) + impact.map_or(0.0, |(_, area)| area);
+    // A computer player's unit calls within 900 (SPEC-0019, "Reach";
+    // c-SEA-4: the Blood Mage at 187.878342 reaching footman 41519 at 868.9).
+    let computer = state.unit(Some(victim)).is_some_and(|v| {
+        v.owner < super::creeps::CREEPS
+            && state
+                .setup
+                .slots
+                .get(v.owner as usize)
+                .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER)
+    });
+    let own_radius = if computer && impact.is_none() {
+        COMPUTER_CALL_RADIUS
+    } else {
+        real_of(state.combat.call_for_help)
+    };
+    let radius = own_radius + impact.map_or(0.0, |(_, area)| area);
     let call_radius = real_of(state.combat.call_for_help);
     let reach_of = |u: &super::Unit, first: bool| {
         (if first { radius } else { call_radius })

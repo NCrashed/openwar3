@@ -11919,6 +11919,7 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     for k in [2, 3, 1, 0] {
         state.table.defer(images[k], "ensnare: effect images");
     }
+    ensnare_images_kept(state, &images, at);
     state.table.defer(short[1], "ensnare: short order");
     let old = entries(state, target).map(|e| {
         let mut old: Vec<u32> = std::mem::take(&mut e.captain_tasks)
@@ -12035,6 +12036,7 @@ fn ensnared_cannibalizing(state: &mut super::State, target: u32, at: u32) {
     frees.extend(rest);
     frees.extend(parts[6..].iter().rev());
     frees.extend([images[2], images[3], images[1], images[0]]);
+    ensnare_images_kept(state, &images, at);
     frees.push(parts[5]);
     frees.push(stop[1]);
     frees.extend(parts[..5].iter().rev());
@@ -13147,5 +13149,16 @@ pub(super) fn ensnare_ended(state: &mut super::State, h: u32) {
         .unwrap_or_default();
     for &e in buff.iter().rev() {
         state.table.defer(e, "ensnare: buff end");
+    }
+}
+
+/// The second effect image of an Ensnare's arrival at queue time `at`
+/// goes 14.5 s later (c-SEA-4: ghoul 42460's 78312, 78313, 78311, 78310
+/// of 173.498245, freed at 187.998184).
+/// PROVISIONAL: the 14.5 s is read on this one.
+fn ensnare_images_kept(state: &mut super::State, images: &[u32], at: u32) {
+    let end = ow3_math::add(at, 14.5f32.to_bits());
+    for k in [6, 7, 5, 4] {
+        state.table.free_at_q(end, images[k], "ensnare: effect images");
     }
 }

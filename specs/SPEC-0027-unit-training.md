@@ -575,6 +575,81 @@ attack on its target, to the target's place. Read in `c-SEA-4` at
 - The arrival ended 43329's flee only because the order replaced it.
   Its own move (to (10169.94, 5952.16)) had not ended.
 
+#### The captain's home and the return home
+
+**The home.** Each computer player gets its captains when its AI
+starts (`CreateCaptains`, at 0.0 in `c-SEA-4`, one call per AI). The
+scripts of `c-SEA-4` never call `SetCaptainHome`, `CaptainGoHome`,
+`CaptainAtGoal`, `CaptainIsHome`, `TeleportCaptain` or
+`ResetCaptainLocs` (all captain natives read, 0 .. 210). The homes
+come from the player's town hall and the nearest gold mine (matches all
+three races of `c-SEA-4` to 0.01):
+
+- attack home = hall - 300 x unit(mine - hall);
+- defense home = the midpoint of hall and mine.
+
+| player | hall | mine | attack home |
+|---|---|---|---|
+| Human | (8576, -9664) | (9216, -10112) | (8330.23, -9491.96) |
+| Undead | (8768, 4800) | (9088, 4096) | (8643.86, 5073.11) |
+| Night elf | (8640, -6208) | (8960, -5760) | (8465.63, -6452.12) |
+
+Which mine is used when there are several, and when the home is
+computed (at the captains' creation, or again when the hall changes),
+were not read.
+
+**The target dies and there is no next target.** `c-SEA-4`
+188.502045 (queue 188.502960): troll 40642, the Undead attack
+captain's target, dies; the captain's next-target slot is empty (the
+case with a next target is under "The next target" above).
+
+1. The captain's agent walk: helper (freed at once), cluster, path.
+2. One order-target record (kept).
+3. Each member in turn gets a full `move` (851986) to the attack home,
+   in this order: 43414, 43329, 42894, the Crypt Lord, 33702, 42460.
+   Per member: order target, task action, task action, task order
+   parameter, three tasks, task point, five tasks, task action
+   (14 records), then a walk (helper freed at once, cluster, path).
+   All six had the group's attack-move to the troll's place before.
+4. The dead troll's own order is cleared: task action, eight tasks,
+   task action.
+5. A place entry of the last walk (four records under one creation
+   number).
+6. At the end of the tick, per member: the second and the last task
+   action and the five tasks after the task point (43414: 83548,
+   83560 .. 83555), then the troll's ten records.
+
+Not sent home: ghoul 42830, which was casting Cannibalize (order
+852188), and the beetle 39552 (a summon of the Crypt Lord; it kept its
+attack-move). Why the beetle is skipped (summon, or not a member) was
+not read. There is no group walk, no member records and no new target.
+Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
+
+**After that** (`c-SEA-4`, Undead; vectors
+`c-SEA-4.undead-return-home-188.4-202.tsv`,
+`c-SEA-4.captain-natives-0-210.tsv`):
+
+- The captain's agent walks toward the home from 188.756516, at up to
+  500 per second (faster than its members), with a standing update
+  between steps at most direction changes. It stands from 193.287094 at
+  (9094.0, 5261.5), 488 short of the home. It moves again at 201.534943
+  after the next `AttackMoveKill`.
+- `CaptainRetreating` returns true at 189.43, 191.43 and 193.43 and
+  false at 195.43. `CaptainIsEmpty` returns false at every call 180.43 ..
+  188.43 (one a second while the attack ran).
+- The ghouls walking home are given order 851971 on trees at
+  190.103714 (43414, 43329, 42894, 33702, 42460; 43329 again at 191.10
+  and 193.10). This is most likely the AI's worker assignment, not the
+  captain. The Crypt Lord walks on to the home (order ends 199.224747).
+- 193.676285: the beetle gets `move` to the captain unit.
+- 198.431396: `InitAssault` and `AddAssault` again. The idle members get
+  `move` to the captain unit at 198.436386 (42894 gets 852660 first, as
+  in `AddAssault`). 201.430161: `AttackMoveKill` on a new creep.
+
+Open: why the agent stops short of the home; whether `CaptainRetreating`
+turns false on the agent's arrival or later; the home with several
+mines.
+
 #### Heroes take items
 
 A captain is handed items as well as units by its range checks (an

@@ -4880,6 +4880,21 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         }
                     }
                     let tested = state.cast_tests_from.get(&h).is_none_or(|&t| tick >= t);
+                    // On a segment to a waypoint the test is against the waypoint:
+                    // in reach it stands there for the update and takes its next
+                    // segment (c-SEA-4: murloc 36758 at (2608, -7696), 188.122833).
+                    // PROVISIONAL: read on this walk.
+                    let segment = super::follow::segment_goal(state, h).filter(|_| tested);
+                    let on_segment = segment.is_some();
+                    if let Some(seg) = segment
+                        && in_range(here, seg, reach)
+                    {
+                        m.walking = false;
+                        m.velocity = [0, 0];
+                        cast_turn = true;
+                        super::follow::segment_reached(state, h);
+                    }
+                    let tested = tested && !on_segment;
                     // At the order's own update the walk turns it to the target's
                     // place, untested (c-SEA-4: troll 40672 at 182.000565).
                     if !tested && in_range(here, relative(m.target, min), reach) {

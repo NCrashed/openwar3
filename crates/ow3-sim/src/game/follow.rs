@@ -2900,3 +2900,18 @@ pub(super) fn keep_hold(state: &mut State, h: u32) {
         state.path_holds.insert(h, f.hold_until);
     }
 }
+
+/// Unit `h`'s segment goal (relative world units) while its walk is on a
+/// segment that ends at a waypoint.
+pub(super) fn segment_goal(state: &State, h: u32) -> Option<[u32; 2]> {
+    let f = state.paths.get(&h)?;
+    (!f.final_goal).then(|| to_world(f.goal))
+}
+
+/// Unit `h` reached its segment's waypoint: the next update takes its next
+/// segment.
+pub(super) fn segment_reached(state: &mut State, h: u32) {
+    if let Some(f) = state.paths.get_mut(&h) {
+        f.next = Next::Segment;
+    }
+}

@@ -368,13 +368,13 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      enemy attacks that unit", in group order (all members passed the
      notice's tests: alliance, owner, able to attack the enemy). The
      attack decides itself whether to take the enemy as its target at
-     once (no acquisition check, no record otherwise): at 181.000000
+     once by the rating rule of "The group step" below (no record
+     otherwise): at 181.000000
      footman 41519 (attacked by nmrm 36720 since 180.194321, its target
      then murloc 36818) took 36720 and the other three kept theirs; at
      181.501602 nmrr 36758, new and attacking 41519 (whose target was
      36720), was offered to all four and none took it, so the hand made
-     no record. The attack's own rule for taking it was not read (most
-     likely the call-for-help response of SPEC-0019). Then, when a hero member's attack
+     no record. Then, when a hero member's attack
      target differs from the captain's target, the hero's target becomes
      the captain's target and the captain gives the group step without a
      new order: its agent's walk to the new target's place, a cluster group, one record per member
@@ -581,6 +581,59 @@ vectors
 - **Members.** Each member makes its own searches to its own point of
   the group order (for example 41519 to (7591.52, -9118.77) at
   157.790909). They do not follow the captain's agent.
+
+#### The group step: walk first or members first
+
+Every group step on a target (re-order, steps 1a and 5, the captain's
+arrival) makes one test at its start: is the captain unit within 200 of
+the target, with the target's collision size added (limit 231 for the
+murlocs of `c-SEA-4`)? Whether the captain is walking and how the step
+was started play no part. Read for all nine steps of the Human attack
+captain 180.45 .. 191.65 (vector
+`c-SEA-4.human-group-steps-180.45-191.65.tsv`).
+
+- **Outside:** the captain's walk (helper, cluster, path) comes first,
+  then the cluster group and the members. This walk ends with an
+  arrival event, unless a later step replaces it.
+- **Within:** the cluster group and the members come first, then the
+  captain's walk records. This walk only keeps watch on the target: it
+  has no arrival event. When the target gets out of range the captain
+  gives the group order again (rule read, not seen here).
+
+So the step at an arrival is always "members first", and it is not
+followed by a second arrival.
+
+| Time | Target | Distance | Order |
+|---|---|---|---|
+| 180.500000 | 36818 | 432.1 | walk first |
+| 181.000000 | 36720 | 424.2 | walk first |
+| 181.102432 | 36818 | 333.5 | walk first |
+| 181.671249 (arrival) | 36818 | 196.5 | members first |
+| 183.352753 | 36720 | 175.4 | members first |
+| 190.000000 | 36818 | 111.3 | members first |
+| 190.248413 | 36720 | 61.5 | members first |
+| 191.241348 | 36758 | 105.7 | members first |
+| 191.600601 | 36720 | 61.5 | members first |
+
+**The members' attack targets.** After the member records, the step
+offers the target to each member's attack, in group order. The answer is
+the one to a call for help (SPEC-0019), with the target rating of
+SPEC-0048:
+
+- a member without an attack target takes it;
+- a member with one takes it only if it rates higher than its current
+  target;
+- a member that cannot move (41519, most likely ensnared) takes it only
+  within its attack range
+  (190.0 .. 191.6: out of range, it took nothing);
+- a member that is casting takes nothing (the Blood Mage at 181.671249).
+
+A switch takes the records of an acquisition. At 183.352753 footman
+42667 left 36788, which was in range and attacking it, for 36720, out of
+range: 36720 attacked the Blood Mage, and part 14 ("attacks an allied
+hero") ranks above "in range" (part 16). At 190.248413 no member
+switched. 43219 kept 36818 by part 16; 42667 and the Blood Mage, with
+both enemies in range, kept it by part 21 (life below 100).
 
 #### The captain's agent arrives: the group order again
 

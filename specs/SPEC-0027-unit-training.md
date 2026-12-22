@@ -667,8 +667,10 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
   188.43 (one a second while the attack ran).
 - The ghouls walking home are given order 851971 on trees at
   190.103714 (43414, 43329, 42894, 33702, 42460; 43329 again at 191.10
-  and 193.10). This is most likely the AI's worker assignment, not the
-  captain. The Crypt Lord walks on to the home (order ends 199.224747).
+  and 193.10). This is the script's `HarvestWood(0, 6)` of 190.098724,
+  which takes them out of the captain's group (SPEC-0029 "Ghouls and
+  captain groups"). The group keeps the Crypt Lord, 42830 and the beetle.
+  The Crypt Lord walks on to the home (order ends 199.224747).
 - 193.676285: the beetle gets `move` to the captain unit.
 - 198.431396: `InitAssault` and `AddAssault` again. The idle members get
   `move` to the captain unit at 198.436386 (42894 gets 852660 first, as

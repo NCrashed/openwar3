@@ -1236,6 +1236,37 @@ of its workers the job it gave or counted in the previous pass.
 - HarvestWood(town, n) does the same for wood. It counts the workers
   that were on wood, can gather wood and are gathering now. New ones get
   the first tree of the town's list ("The melee AI's wood order", below).
+- **Ghouls and captain groups.** For new wood workers the AI goes through
+  its units in the same list order. A unit is taken when it is not hidden,
+  was not given a job in this pass, can gather wood, and is idle or
+  gathering; a ghoul (`ugho`) also when it is walking or on an
+  attack-move without an attack target. A ghoul that attacks a unit,
+  casts or cannibalizes is not taken. Being in a captain's group does not
+  protect it: it is removed from the group at that moment and gets the
+  wood order. Only when the script has set `SetSlowChopping(true)` is a
+  group member left alone (from the code, not seen; it was off here).
+  - `c-SEA-4` 190.098724, Undead `HarvestWood(0, 6)`: the attack group
+    walks home (`move`, since 188.507). List order: beetle 39552 and the
+    Crypt Lord (cannot gather), 42460, 42894, 33702, 43329, 43414 (taken),
+    the acolytes, 42830 (cannibalizing, not taken). The captain keeps 3
+    members of 8.
+  - At the 18 `HarvestWood` calls of 158.095 .. 189.096 the count was 0,
+    so none was taken, although ghouls walked with the group at several
+    of them. The count comes from the script. Vector
+    `c-SEA-4.undead-harvestwood-158-201.tsv`.
+  - 43329 was ensnared: its order on the tree is made as a walk (19
+    records), not as a harvest, and ends at 190.133652. The next passes
+    order it again (191.10, 193.10).
+- **A job for a worker that carries a load.** When the AI gives a job to a
+  worker (also when a builder is released) and the worker carries gold or
+  lumber, it gets only the return order 852660, without a target. When
+  that order ends at the hall, the load is delivered and the worker is
+  idle. It does not go back to a mine or tree by itself, as it does after
+  852017, and waits for the next pass. `c-SEA-4` peasant 42087: farm
+  42939 finished, released at 187.554016 with 8 lumber, 852660;
+  delivered at 190.008911, no order; 190.098724 `HarvestWood(0, 15)`
+  gives it a tree. (In `c-SEA-2` two such workers, 11051 and 12272,
+  ended idle at the hall too; whether they delivered was not read.)
 - `c-SEA-4` 2.099996, Orc HarvestGold(0, 4):
   - peon 42626 builds (the Orc Altar, hidden): not counted;
   - 42556 waits at mine 31997, 42486 is inside it (hidden), and 42416

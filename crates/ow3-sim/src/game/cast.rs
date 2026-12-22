@@ -2097,12 +2097,6 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
                     super::attack::launch_spell(s, h, target, 0, ensnare, speed, c.effect_q)
                 {
                     missile.objects = objects;
-                    // Its steps count from the tick after the launch (c-SEA-4: the
-                    // Ensnare of 182.529465 hitting at 182.634247).
-                    // PROVISIONAL: read on this Ensnare.
-                    if let Some((step, next)) = missile.homing {
-                        missile.homing = Some((step, next + 1));
-                    }
                     s.missiles.push(missile);
                 }
             }

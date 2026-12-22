@@ -2313,6 +2313,11 @@ const AGENT_REACH: f32 = 6.25 * 6.25;
 /// That of the walk of a group order (c-SEA-4: the Undead agent's walk of
 /// 179.510742).
 const AGENT_GROUP_REACH: f32 = 7.25 * 7.25;
+/// That of its walk home: 15.625 cells, 500 world units (c-SEA-4: the Undead
+/// agent 15.276 cells from (10224, 5616) at 189.709534, 15.744 the update
+/// before).
+/// PROVISIONAL: what sets it is not read; it equals the walk's speed.
+const AGENT_HOME_REACH: f32 = 15.625 * 15.625;
 /// The ticks between renewals of its goal, counted from its walk's first
 /// update (c-SEA-4: the Undead agent's walk of 179.510742, renewals at
 /// 181.042557 (307 ticks on, at its first update past 306) and 181.551498
@@ -2821,28 +2826,69 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     {
         let others = others(state, agent.handle);
         let ahead = to_cells(aim);
-        // The first unit met decides: one moving makes it wait, one standing
-        // blocks it as an obstacle (c-SEA-4: the Undead agent at 178.008865,
-        // ghoul 33702 standing in (720, 569)).
-        let met = path::ahead_cells(at, ahead, 0).into_iter().find_map(|cell| {
-            others
-                .by_cell
-                .get(&cell)
-                .and_then(|os| os.iter().find_map(|o| others.units.get(o).map(|u| u.moving)))
-        });
-        if met == Some(true) {
+        // It meets them as a unit does (SPEC-0021, "Blocked by a unit"): it
+        // waits for a moving one at least as fast or of another owner, a
+        // slower one waits for it, and one standing blocks it (c-SEA-4: the
+        // Undead agent at 178.008865, ghoul 33702 standing in (720, 569);
+        // at 189.050903, the ghoul walking and made to wait 20 updates).
+        // PROVISIONAL: a cell that lists a unit's entry of its footprint before
+        // first hides it (c-SEA-4: 33702 in (693, 541) at 166.163498); that is
+        // not built.
+        let own_speed = squared_speed(agent.velocity);
+        let mut examined = BTreeSet::new();
+        let mut waits = false;
+        let mut blocked = false;
+        let mut made = Vec::new();
+        'cells: for cell in path::ahead_cells(at, ahead, 0) {
+            for &o in others.by_cell.get(&cell).map_or(&[][..], Vec::as_slice) {
+                let Some(other) = others.units.get(&o) else {
+                    continue;
+                };
+                if !examined.insert(o) {
+                    continue;
+                }
+                blocked = true;
+                if !other.moving || state.paths.get(&o).is_some_and(|f| f.wait > 0) {
+                    continue;
+                }
+                // Speeds a rounding apart are equal (c-SEA-4: the Human
+                // agent waiting for the Blood Mage, both at 270, at
+                // 167.540634).
+                // PROVISIONAL: the tolerance stands for the last bits of the
+                // agent's velocity, which are not read.
+                if real(other.squared_speed) >= real(own_speed) - 0.001
+                    || usize::from(other.kind) != kind
+                {
+                    waits = true;
+                    break 'cells;
+                }
+                made.push(o);
+            }
+        }
+        for o in made {
+            if let Some(path) = state.paths.get_mut(&o) {
+                path.wait = MADE_TO_WAIT;
+                path.made = true;
+            }
+        }
+        if waits {
             agent.wait = WAIT - 1;
             agent.velocity = [0, 0];
             agent.ready = false;
             return;
         }
-        // Blocked, it turns towards its goal and searches again at its next
-        // update (SPEC-0020; c-SEA-4: heading 0.4865 to 40672's place, the
-        // search of 178.038803).
+        // Blocked, it turns towards its W and searches again at its next update
+        // (SPEC-0020; c-SEA-4: heading 0.4865 to 40672's place, the search of
+        // 178.038803; at 189.050903 to (703.5, 559.5), a W short of its goal).
         // It counts its patience as a unit does (c-SEA-4: draws at 189.050903
         // and 189.230530, none in its blocks near its W before).
         // PROVISIONAL: a count at 1 does not end its walk.
-        if met == Some(false) {
+        if blocked {
+            let toward = if agent.w + 1 < agent.walk.len() {
+                w_goal
+            } else {
+                goal
+            };
             if agent.patience == 0 {
                 let w = agent.walk.get(agent.w).copied().unwrap_or(ahead);
                 let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
@@ -2855,8 +2901,8 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
                 agent.patience -= 1;
             }
             let dir = super::movement::angle(
-                sub(goal[0], agent.origin[0]),
-                sub(goal[1], agent.origin[1]),
+                sub(toward[0], agent.origin[0]),
+                sub(toward[1], agent.origin[1]),
             );
             let d = f32::from_bits(super::facing::angle_difference(dir, heading_before));
             agent.heading = if d.abs() <= AGENT_TURN {
@@ -2895,6 +2941,15 @@ impl CaptainAgent {
     /// 42830 capped at 162.560989).
     pub(super) fn on_its_way(&self) -> bool {
         self.goal.is_some() && !self.done && !self.arrived
+    }
+}
+
+/// The walk just given to captain `key`'s agent is its group's way home:
+/// its own reach, no event at the arrival.
+pub(super) fn agent_home(state: &mut State, key: i32) {
+    agent_quiet(state, key);
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.reach = AGENT_HOME_REACH;
     }
 }
 

@@ -10957,6 +10957,10 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
                 })
             })
             .collect();
+        // Every 10 s it hands everything in range, known or not (SPEC-0027,
+        // "Every 10 s the small check hands everything"; c-SEA-4: murloc
+        // 36758 to the Human captain at 190.0).
+        let all = f32::from_bits(second) % 10.0 == 0.0;
         let seen = state.captain_small_seen.insert(key, found.clone());
         // The items newly in range (SPEC-0027, "Heroes take items").
         let items: std::collections::BTreeSet<u32> = state
@@ -10981,7 +10985,7 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
             .iter()
             .copied()
             .filter(|&h| {
-                !seen.as_ref().is_some_and(|s| s.contains(&h))
+                (all || !seen.as_ref().is_some_and(|s| s.contains(&h)))
                     && state
                         .unit(Some(h))
                         .is_some_and(|u| super::movement::enemies(state, player, u.owner))
@@ -10996,9 +11000,23 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
             let y = |h: u32| state.unit(Some(h)).map_or(0.0, |u| f32::from_bits(u.y));
             y(b).total_cmp(&y(a))
         });
+        // In the 10 s hand-out its target and next target do nothing, handed
+        // before the one that switches it (c-SEA-4: 36720 and 36818 before
+        // murloc 36758 at 190.0).
+        // PROVISIONAL: the list's order is not read; both are left out here.
+        if all {
+            let known = [
+                state.table.attack_targets.get(&key).copied(),
+                state.table.attack_next.get(&key).copied(),
+            ];
+            fresh.retain(|&h| !known.contains(&Some(h)));
+        }
         // Each one handed, by the steps of SPEC-0027 ("What the captain does
         // with each enemy a check hands it").
         for enemy in fresh {
+            if all {
+                state.table.attack_offered.remove(&(key, enemy));
+            }
             captain_enemy_step(state, key, enemy, second);
         }
     }
@@ -12313,7 +12331,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 let owner = agent.owner;
                 let from = super::movement::absolute(agent.origin, min);
                 super::follow::agent_order(state, key, owner, from, home, CAPTAIN_HOME_SPEED.to_bits());
-                super::follow::agent_quiet(state, key);
+                super::follow::agent_home(state, key);
             }
             let mut ensnare_walks: Vec<(u32, Vec<u32>)> = Vec::new();
             let mut frees = Vec::new();
@@ -13117,22 +13135,31 @@ pub(super) fn captain_attack_regiven(state: &mut super::State, h: u32, q: u32) {
     }
 }
 
+/// Where the attack of member `h`'s attack captain goes: its target's place,
+/// else its point.
+pub(super) fn captain_attack_place(state: &super::State, h: u32) -> Option<[u32; 2]> {
+    let key = captain_key(state, h).filter(|&k| k >= ATTACK_CAPTAIN)?;
+    state
+        .table
+        .attack_targets
+        .get(&key)
+        .copied()
+        .filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive))
+        .and_then(|t| super::movement::position_of(state, t))
+        .or_else(|| state.ai_attack_points.get(&key).copied())
+}
+
 /// Member `h` of an attack captain's group is given the captain's attack
 /// to its point again (SPEC-0027; c-SEA-4: the Blood Mage at 182.788925,
 /// footman 41519 at 182.868759): the order target and five records kept,
 /// six transients (returned, for the caller to free from the last), and
 /// its walk. None when `h` is not such a member.
 fn captain_attack_given(state: &mut super::State, h: u32) -> Option<Vec<u32>> {
-    let key = captain_key(state, h).filter(|&k| k >= ATTACK_CAPTAIN)?;
     // An attack to its captain's target's place, else to its point, its
     // target taken by its acquisition 0.01 s on (c-SEA-4: (2637.25,
     // -8289.0), murloc 36720 taken at 182.798904; footman 41519 at
     // 187.519089 to 36720's place then, (2773.705, -8368.731)).
-    let target = state.table.attack_targets.get(&key).copied();
-    let point = target
-        .filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive))
-        .and_then(|t| super::movement::position_of(state, t))
-        .or_else(|| state.ai_attack_points.get(&key).copied())?;
+    let point = captain_attack_place(state, h)?;
     let tick = state.table.now;
     let order_target = state.table.take(tick, "attack regiven: order target");
     let kept = state.table.take_n(tick, 5, "attack regiven: kept");

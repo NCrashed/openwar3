@@ -1076,7 +1076,7 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                     if to != m.point && moving {
                         let left = distance(m.at, to);
                         if f32::from_bits(left) < f32::from_bits(step) {
-                            m.stepped_at = Some(s.move_clock);
+                            m.stepped_at = Some(next_clock);
                             arrived.push(m);
                             continue;
                         }
@@ -1094,7 +1094,16 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                         add(m.at[0], mul(sub(m.point[0], m.at[0]), k)),
                         add(m.at[1], mul(sub(m.point[1], m.at[1]), k)),
                     ];
-                    m.homing = Some((step, next + HOMING_TICKS));
+                    // An Ensnare's steps are 21 ticks apart (c-SEA-4: launched at
+                    // 182.529465, 186.037170 and 189.085831, hits at
+                    // 182.634247, 186.246735 and 189.295395).
+                    // PROVISIONAL: read on these three.
+                    let ticks = if m.spell == Some(ENSNARE) {
+                        HOMING_TICKS + 1
+                    } else {
+                        HOMING_TICKS
+                    };
+                    m.homing = Some((step, next + ticks));
                 }
                 flying.push(m);
                 continue;
@@ -1182,6 +1191,15 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     };
     state.borrow_mut().impact_now = true;
     for m in arrived {
+        // An Ensnare that arrives at a step hits at the start of the next
+        // tick, after this one's frees and before the turn's checksum
+        // (c-SEA-4: 186.246735, counted in turn 1861).
+        if m.spell == Some(ENSNARE)
+            && let Some(at) = m.stepped_at
+        {
+            state.borrow_mut().held_impacts.push((m, at));
+            continue;
+        }
         if let Some(stun) = m.spell {
             // At its expiry: the end of the tick, or the clock of this tick
             // for a bolt launched within a step (c-SAK-1: 39.901287).
@@ -1254,6 +1272,18 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     // stops makes this tick's step and stands from the next.
     state.borrow_mut().impact_now = !held.is_empty();
     for (m, at) in held {
+        if let Some(stun) = m.spell {
+            {
+                let mut s = state.borrow_mut();
+                s.stepped_at = Some(at);
+                s.event_time = Some(at);
+            }
+            spell_hit(vm, state, m.attacker, m.target, m.amount, stun, m.objects);
+            let mut s = state.borrow_mut();
+            s.stepped_at = None;
+            s.event_time = None;
+            continue;
+        }
         // A unit made invulnerable by the script is still hit, for no damage
         // (c-SBS-1: the Archmage's missile on the ogre at 8.084644; hub #6).
         let scripted = state
@@ -1724,13 +1754,27 @@ pub(super) fn spell_hit(
                 .stepped_at
                 .or(s.event_time)
                 .unwrap_or_else(|| s.timers.time());
+            // Reached at a step of the flight, it stops at the end of that
+            // step's tick (c-SEA-4: ghoul 43329 at 186.246735, at (10752.27,
+            // 5909.13)).
+            if let Some(at) = s.stepped_at {
+                super::movement::stop_at(&mut s, target, at);
+            }
             super::table::member_attacked(&mut s, target, h);
             // The hit is answered as any other, with its call for help, before
             // the buff (SPEC-0019, "Retaliation and call for help"; c-SEA-4:
             // footmen 43219 and 41519 taking murloc 36758 at 189.295395).
             super::movement::retaliate(&mut s, target, h, None);
+            let eats = super::cast::cannibalize_corpse(&s, target).is_some();
             super::table::ensnared(&mut s, target, &objects, at);
             super::movement::stop(&mut s, target);
+            // One that ordered itself to Cannibalize has that stopped and its
+            // captain's attack given again: held, it still searches and turns
+            // (SPEC-0050; c-SEA-4: ghoul 43329 at 186.246735 to (11000.32,
+            // 6071.17), its turns of 186.261703 and 186.291641).
+            if eats && let Some(point) = super::table::captain_attack_place(&s, target) {
+                super::movement::captain_attack_point(&mut s, target, point);
+            }
             // Its next search is of the walk made with the hit (c-SEA-4: footman
             // 41519 at 189.320343, no walk of its own).
             if let Some(Object::Unit(u)) = s.objects.get_mut(&target) {

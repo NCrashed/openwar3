@@ -3426,7 +3426,7 @@ fn freeze(state: &mut State, h: u32) {
 }
 
 /// Walking unit `h` stops where it is at queue time `at`.
-fn stop_at(state: &mut State, h: u32, at: u32) {
+pub(super) fn stop_at(state: &mut State, h: u32, at: u32) {
     let tick = state.ticks;
     let min = [state.world_bounds[0], state.world_bounds[1]];
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
@@ -5804,10 +5804,13 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             } else {
                                 window
                             };
+                            // Held by an Ensnare it only turns: its heading is not
+                            // that of a velocity (c-SEA-4: ghoul 43329 turning by 0.5
+                            // at 186.261703).
                             motion(
                                 &mut m,
                                 to,
-                                !ai_restart || restart_walks,
+                                !ensnared && (!ai_restart || restart_walks),
                                 speed,
                                 limit,
                                 turn_rate,

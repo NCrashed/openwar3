@@ -2531,6 +2531,34 @@ pub(super) fn agent_arrivals_due(state: &mut State) -> Vec<(i32, u32)> {
     due
 }
 
+/// The walks the captains' agents gave up: the key and the creation number
+/// of each.
+pub(super) fn agent_walks_gone(state: &State) -> Vec<(i32, u32)> {
+    let mut gone: Vec<(i32, u32)> = state
+        .table
+        .agent_walks_gone
+        .iter()
+        .filter_map(|(key, walk)| Some((*key, state.table.creation_of(*walk.first()?))))
+        .collect();
+    gone.sort_unstable_by_key(|&(_, creation)| std::cmp::Reverse(creation));
+    gone
+}
+
+/// Captain `key`'s agent's given-up walk made as `creation` goes, its path
+/// first.
+pub(super) fn agent_walk_goes(state: &mut State, key: i32, creation: u32) {
+    let tick = state.table.now;
+    let at = state.table.agent_walks_gone.iter().position(|(k, walk)| {
+        *k == key && walk.first().is_some_and(|&e| state.table.creation_of(e) == creation)
+    });
+    if let Some(at) = at {
+        let (_, walk) = state.table.agent_walks_gone.remove(at);
+        for &e in walk.iter().rev() {
+            state.table.free(tick, e, "captain: agent walk");
+        }
+    }
+}
+
 /// The captains' agents' updates, after the units' in an update tick
 /// (SPEC-0027, "The captain's own agent").
 pub(super) fn agents_update(state: &mut State) {

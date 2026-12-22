@@ -4287,13 +4287,21 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     } else {
         Vec::new()
     };
+    // The agents' walks given up go at their own places too (c-SEA-4: the
+    // Human agent's 84369, 84368 of 190.248413 before a sea critter's 83802 at
+    // 191.271286).
+    let mut walks_gone = if state.update_now {
+        follow::agent_walks_gone(state)
+    } else {
+        Vec::new()
+    };
     for (walk, h) in visits {
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
         }
         // Before the units' own steps too (c-SEA-4: the Undead agent at
         // 170.928589 before peasant 43619's order of that update).
-        if !arrivals.is_empty() {
+        if !arrivals.is_empty() || !walks_gone.is_empty() {
             let older = match walk {
                 Some(key) => super::table::visited_walk_creation(state, h, key),
                 // A unit's own update by its walk's creation, the clusters
@@ -4310,6 +4318,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 arrivals = later;
                 for (k, _) in now {
                     super::table::captain_agent_arrived(state, k);
+                }
+                // A unit with no walk of its own marks no place (c-SEA-4: peon
+                // 42626's delivery at 177.589737 before the Undead agent's
+                // 77559).
+                let (now, later): (Vec<_>, Vec<_>) = walks_gone
+                    .into_iter()
+                    .partition(|&(_, agent)| c > 0 && agent > c);
+                walks_gone = later;
+                for (k, creation) in now {
+                    follow::agent_walk_goes(state, k, creation);
                 }
             }
         }
@@ -4503,6 +4521,36 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // The walk objects it gave up are freed at its update (SPEC-0024).
         super::table::unit_updated(state, h);
         super::table::follow_leg_ended(state, h);
+        // A held worker sent to a tree has no path and reaches from where it
+        // stands: once it faces the tree within 0.2 its order ends, else it
+        // turns to it (SPEC-0029, "A held worker ordered to a tree"; c-SEA-4:
+        // ghoul 43329 ending at 190.128662, 191.181473 and 193.162354).
+        if state.ensnared_wood.contains(&h)
+            && let Some(tree) = super::harvest::target_of(state, h).and_then(|t| position_of(state, t))
+        {
+            let goal = relative(tree, min);
+            if real_of(heading_and_turn(&m, goal).1).abs() <= 0.2 {
+                state.ensnared_wood.remove(&h);
+                super::table::order_ended(state, h);
+                super::harvest::held_walk_ended(state, h);
+                super::table::walk_dropped(state, h);
+                state.drop_path(h);
+                if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                    u.facing = m.heading;
+                    u.movement = None;
+                    u.shown_order = None;
+                }
+                continue;
+            }
+            motion(&mut m, goal, false, 0, limit, turn_rate, window);
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                u.facing = m.heading;
+                u.movement = Some(m);
+            }
+            state.updated.insert(h);
+            still.push(h);
+            continue;
+        }
         // A move on the captain follows the captain's own agent: its target
         // point is the agent's place at its first update and again every
         // 0.5 s (c-SEA-4: ghoul 43329 at 162.441238 within reach of the
@@ -5996,28 +6044,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         let assault_member =
             super::table::captain_key(state, h).is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
         let on_captain_walk = state.captain_walkers.contains_key(&h);
-        // A held ghoul's walk to its AI's tree ends at the update that starts
-        // with it turned to its path (c-SEA-4: 43329 turned at 190.098724,
-        // 84298 .. 84292 freed at 190.128754; its orders of 191.096649 and
-        // 193.097488 ending at 191.181564 and 193.162445).
-        // PROVISIONAL: the rule is read off these three.
-        if state.ensnared_wood.contains(&h)
-            && m.aim != [0, 0]
-            && m.heading == start_heading
-            && heading_and_turn(&m, m.aim).1 == 0
-        {
-            state.ensnared_wood.remove(&h);
-            super::table::order_ended(state, h);
-            super::harvest::held_walk_ended(state, h);
-            super::table::walk_dropped(state, h);
-            state.drop_path(h);
-            if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
-                u.facing = heading;
-                u.movement = None;
-                u.shown_order = None;
-            }
-            continue;
-        }
         let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
             continue;
         };
@@ -8585,6 +8611,9 @@ pub(super) fn retaliate(
             // (SPEC-0039, "Flame strike ordered by a computer player's hero
             // AI"; c-SEA-4: the Blood Mage on 36818 at 181.102432).
             // PROVISIONAL: what starts the check and its tests are not read.
+            // Every call runs it, also with an enemy offered before (SPEC-0027;
+            // c-SEA-4: 36758 at 191.241348, taken by 42667).
+            state.table.attack_offered.remove(&(key, attacker));
             if super::table::captain_enemy_step(state, key, attacker, at)
                 && let Some(point) = position_of(state, attacker)
             {
@@ -10412,11 +10441,6 @@ pub(super) fn ensnared_wood_walk(state: &mut State, h: u32, tree: u32) {
     set_attack_move(state, h, None);
     if super::harvest::held_walk(state, h, tree) {
         state.ensnared_wood.insert(h);
-        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
-            && let Some(m) = u.movement.as_mut()
-        {
-            m.aim = [0, 0];
-        }
     }
 }
 
@@ -10441,6 +10465,16 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
         u.entries.order_check = true;
     }
     true
+}
+
+/// Member `h` given its captain's attack with a target checks for a better
+/// one 0.01 s later (SPEC-0027).
+pub(super) fn captain_check_after(state: &mut State, h: u32) {
+    let at = add(state.timers.time(), AFTER_DEATH);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.next_acquire = at;
+        u.entries.skip_check = false;
+    }
 }
 
 /// Unit `h` took damage from `attacker`: a computer player's unit may be

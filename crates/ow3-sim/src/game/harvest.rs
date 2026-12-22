@@ -86,6 +86,8 @@ pub struct Harvest {
     /// with a full load (SPEC-0029, "Arriving at the tree").
     next_hit: Option<u32>,
     back_at: Option<u32>,
+    /// When its hit's or turn back's timer was started, by `State::chop_starts`.
+    started: u64,
     /// The end of the backswing of its last hit, and of the pause after
     /// it (SPEC-0029, "When the tree is gone").
     swing_end: Option<u32>,
@@ -970,6 +972,7 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
                 _ => s.update_time,
             };
             g.next_hit = Some(add(start, point));
+            g.started = chop_start(s);
             set(s, h, Some(g));
         } else if passes || g.retries > 0 {
             // The walk to the same tree again, with the search set
@@ -1009,6 +1012,7 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
                         Some(after) if f32::from_bits(after) > f32::from_bits(first) => after,
                         _ => first,
                     });
+                    g.started = chop_start(s);
                     // On ground another unit holds it is placed again as its
                     // work starts, at its next update (c-SEA-4: ghoul 43329
                     // off an acolyte's cell, from (9322.62, 4214.29) to
@@ -2008,6 +2012,12 @@ fn come_out(
     }
 }
 
+/// The next number of `State::chop_starts`.
+fn chop_start(state: &mut State) -> u64 {
+    state.chop_starts += 1;
+    state.chop_starts
+}
+
 /// The hits on trees due in this tick, and the walks back with a full
 /// load.
 /// The hits on trees due in this tick before queue time `before` (all of
@@ -2019,10 +2029,10 @@ pub(super) fn trees_hit_before(
     before: Option<u32>,
     hits_only: bool,
 ) {
-    // In the order of their timers; equal ones by the units' numbers
-    // (c-SEA-4: peasant 33135 turning back before peasant 41459 at
-    // 188.222626, both at q 188.223083).
-    // PROVISIONAL: the start order of the timers gives the same there.
+    // In the order of their timers; equal ones in the order started (c-SEA-4:
+    // peasant 33135 turning back before peasant 41459 at 188.222626, both at q
+    // 188.223083; peon 42149 before 41863 at 191.011826, their first swings
+    // started in the updates of 180.109497, 42149's walk the newer).
     let mut units = state.borrow().units.clone();
     {
         let s = state.borrow();
@@ -2037,11 +2047,15 @@ pub(super) fn trees_hit_before(
                 })
                 .map_or(f32::INFINITY, f32::from_bits)
         };
-        let number = |h: u32| s.unit(Some(h)).and_then(|u| u.entries.id).map_or(0, |i| i[0]);
+        let started = |h: u32| get(&s, h).map_or(0, |g| g.started);
         units.sort_by(|&a, &b| {
             let (fa, fb) = (first(a), first(b));
-            let by_number = if fa.is_finite() && fa == fb { number(a).cmp(&number(b)) } else { std::cmp::Ordering::Equal };
-            fa.total_cmp(&fb).then(by_number)
+            let by_start = if fa.is_finite() && fa == fb {
+                started(a).cmp(&started(b))
+            } else {
+                std::cmp::Ordering::Equal
+            };
+            fa.total_cmp(&fb).then(by_start)
         });
     }
     for h in units {
@@ -2137,6 +2151,7 @@ pub(super) fn trees_hit_before(
         } + numbers.per_hit;
         g.carry = Some((Resource::Lumber, carried));
         g.last_hit = Some(hit);
+        g.started = chop_start(&mut s);
         if carried >= numbers.lumber {
             g.next_hit = None;
             // At the end of the swing's backswing.

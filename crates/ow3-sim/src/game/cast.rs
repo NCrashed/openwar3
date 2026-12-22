@@ -431,6 +431,9 @@ pub(super) fn point_order(state: &mut State, h: u32, name: &str, at: [u32; 2]) -
     let set = |state: &mut State| {
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.casting = Some(casting);
+            // Its attack-move ends with the order (c-SEA-4: the Blood Mage's
+            // second Flame Strike, no walk after 191.670456).
+            u.attack_move = None;
         }
     };
     let here = movement::position_of(state, h)?;

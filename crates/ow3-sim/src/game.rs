@@ -1672,6 +1672,8 @@ pub struct State {
     /// Workers that deliver at their next update, with its tick
     /// (SPEC-0029).
     deliveries: Vec<(u32, u64)>,
+    /// How many timers of hits on trees were started (`harvest::chop_start`).
+    chop_starts: u64,
     /// How many times the game's internal objects that the turn
     /// checksums count (`C` and `D` of SPEC-0024) changed, and the ticks
     /// and the queue times of the changes to come.
@@ -1930,6 +1932,7 @@ impl State {
             harvest_reached: Vec::new(),
             paid_placements: Vec::new(),
             deliveries: Vec::new(),
+            chop_starts: 0,
             objects_changed: 0,
             object_ticks: Vec::new(),
             object_timers: Vec::new(),
@@ -6403,7 +6406,13 @@ fn register_ai_natives(
                             && wood_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber)
                             // and gathering wood now (4.1: walking off the Ziggurat's
                             // site, it is given a tree again).
-                            && harvest::ai_wood_gathering(&state, h);
+                            && harvest::ai_wood_gathering(&state, h)
+                            // and with an order: one held by an Ensnare whose walk
+                            // ended is ordered again (c-SEA-4: ghoul 43329 at
+                            // 191.096649).
+                            && state
+                                .unit(Some(h))
+                                .is_some_and(|u| u.movement.is_some() || u.shown_order.is_some());
                         let tree = (!retained)
                             .then(|| *first_tree.get_or_init(|| ai_nearest_tree(&state, h)))
                             .flatten()

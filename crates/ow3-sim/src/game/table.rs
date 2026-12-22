@@ -5569,6 +5569,13 @@ pub(super) fn spell_point_ordered(state: &mut super::State, h: u32, at_once: boo
             e.captain_point = false;
             (first, current.into_iter().chain(tasks).chain(cleanup).collect::<Vec<u32>>())
         });
+        // The order's own go from the newest (c-SEA-4: 83264 .. 83259 at
+        // 191.600693).
+        let mut kept = entries(state, h).map(|e| std::mem::take(&mut e.order)).unwrap_or_default();
+        kept.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+        if let Some(e) = entries(state, h) {
+            e.order = kept;
+        }
         let (first, rest) = old.unwrap_or_default();
         if let Some(f) = first {
             state.table.defer(f, "AI spell: captain record");
@@ -11290,15 +11297,22 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
                 if let Some(helper) = helper {
                     state.table.free(tick, helper, "walk: search helper");
                 }
-                // At the member's next update (c-SEA-4: 81561, 81560 at 183.382690).
+                // At the member's next update, at its place among the walks given
+                // up (c-SEA-4: 81561, 81560 at 183.382690; 84758, 84757 at
+                // 191.630539 after its newer 84769, 84768).
                 let next = state
                     .unit(Some(h))
                     .and_then(|u| u.movement)
                     .map(|m| m.next_update)
                     .filter(|&t| t > state.ticks && t != u64::MAX)
                     .unwrap_or_else(|| super::movement::next_update_after(state.ticks));
-                state.table.late_frees.push((next, walk[1]));
-                state.table.late_frees.push((next, walk[0]));
+                let given = state.orders_given;
+                for &e in &walk {
+                    state.table.walk_key.insert(e, given);
+                }
+                if let Some(en) = entries(state, h) {
+                    en.stale.extend(walk.iter().rev().map(|&w| (tick, w)));
+                }
                 // The group goes an update after the walk (c-SEA-4: 81531 at
                 // 183.412628).
                 // PROVISIONAL: read on this one.
@@ -11354,10 +11368,14 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
         let current = state.unit(Some(h)).and_then(|u| u.attack.map(|a| a.target));
         if full.contains(&h) {
             super::movement::captain_target_retaken(state, h, point, Some(new));
+            // Its order's check comes 0.01 s later and may switch it (c-SEA-4:
+            // footman 43219 at 191.610580, 84790 .. 84794).
+            super::movement::captain_check_after(state, h);
             let parts = state.table.take_n(tick, 4, "captain: acquisition");
             walk_made_at_order(state, h);
             frees.push(parts[3]);
             if let Some(e) = entries(state, h) {
+                e.captain_point = false;
                 e.captain_tasks = parts[..3].to_vec();
             }
         } else if current.is_some_and(|c| c != new && super::movement::notice_takes(state, h, c, new))

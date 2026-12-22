@@ -2282,6 +2282,8 @@ pub struct CaptainAgent {
     reblocked: bool,
     /// It has waited and not walked since.
     waited: bool,
+    /// Its patience counter (SPEC-0025, "Blocked units").
+    patience: u32,
     /// The reach of its walk to W, squared cells: 6.25 for a re-order on a
     /// new target, 7.25 for the walk of a group order (0: 6.25).
     reach: f32,
@@ -2837,8 +2839,21 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         // Blocked, it turns towards its goal and searches again at its next
         // update (SPEC-0020; c-SEA-4: heading 0.4865 to 40672's place, the
         // search of 178.038803).
-        // PROVISIONAL: its patience count is not kept.
+        // It counts its patience as a unit does (c-SEA-4: draws at 189.050903
+        // and 189.230530, none in its blocks near its W before).
+        // PROVISIONAL: a count at 1 does not end its walk.
         if met == Some(false) {
+            if agent.patience == 0 {
+                let w = agent.walk.get(agent.w).copied().unwrap_or(ahead);
+                let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
+                agent.patience = if real(add(mul(dx, dx), mul(dy, dy))) <= NEAR_GOAL {
+                    2
+                } else {
+                    7 + ((state.random.step() >> 22) & 1)
+                };
+            } else if agent.patience > 1 {
+                agent.patience -= 1;
+            }
             let dir = super::movement::angle(
                 sub(goal[0], agent.origin[0]),
                 sub(goal[1], agent.origin[1]),
@@ -2858,6 +2873,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             agent.local.clear();
             return;
         }
+        agent.patience = 0;
     }
     if walk {
         agent.waited = false;

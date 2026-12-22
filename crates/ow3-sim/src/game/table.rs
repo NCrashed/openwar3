@@ -12293,8 +12293,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         // tick the second and last task actions and the five tasks after
         // the point (SPEC-0027, "The captain's home and the return home";
         // c-SEA-4: troll 40642's death at 188.502045, 83547 .. 83648).
-        // PROVISIONAL: the agent's walk home and the captain's later state
-        // are not built.
+        // PROVISIONAL: the captain's later state is not built.
         let next_alive = state
             .table
             .attack_next
@@ -12306,6 +12305,16 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             state.table.late_frees.push((after, group));
         }
         if let Some(home) = home {
+            // Its agent walks home too, at 500 (c-SEA-4: from 188.756516), and
+            // its arrival posts no event.
+            // PROVISIONAL: where the speed comes from is not read.
+            if let Some(agent) = state.captain_agents.get(&key) {
+                let min = [state.world_bounds[0], state.world_bounds[1]];
+                let owner = agent.owner;
+                let from = super::movement::absolute(agent.origin, min);
+                super::follow::agent_order(state, key, owner, from, home, CAPTAIN_HOME_SPEED.to_bits());
+                super::follow::agent_quiet(state, key);
+            }
             let mut ensnare_walks: Vec<(u32, Vec<u32>)> = Vec::new();
             let mut frees = Vec::new();
             // A member on Cannibalize lets its order record go (c-SEA-4: 42830's
@@ -13337,9 +13346,13 @@ fn ensnare_images_kept(state: &mut super::State, images: &[u32], at: u32) {
     }
 }
 
+/// The speed of a captain's agent on its way home (SPEC-0027).
+const CAPTAIN_HOME_SPEED: f32 = 500.0;
+
 /// The attack captain's home of `player`: 300 from its town hall away from
 /// the gold mine nearest to the hall (SPEC-0027, "The captain's home";
 /// c-SEA-4: the Undead's (8643.86, 5073.11)).
+/// A haunted or entangled mine counts (the Undead mine of c-SEA-4 is one).
 /// PROVISIONAL: with several mines the nearest is taken.
 fn captain_attack_home(state: &super::State, player: i32) -> Option<[u32; 2]> {
     let hall = super::ai_town_halls(state, player).into_iter().next()?;
@@ -13349,7 +13362,7 @@ fn captain_attack_home(state: &super::State, player: i32) -> Option<[u32; 2]> {
         .units
         .iter()
         .copied()
-        .filter(|&m| super::harvest::is_mine(state, m))
+        .filter(|&m| super::harvest::is_any_mine(state, m))
         .filter_map(|m| state.unit(Some(m)).map(|u| (f32::from_bits(u.x), f32::from_bits(u.y))))
         .min_by(|a, b| {
             let d = |p: &(f32, f32)| (p.0 - hx) * (p.0 - hx) + (p.1 - hy) * (p.1 - hy);

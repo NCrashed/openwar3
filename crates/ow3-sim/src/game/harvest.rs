@@ -260,6 +260,15 @@ pub(super) fn is_mine(state: &State, h: u32) -> bool {
         if u.alive && ability_of(state, u.type_id, code(b"Agld")).is_some())
 }
 
+/// Whether `h` is a gold mine, free, haunted or entangled.
+pub(super) fn is_any_mine(state: &State, h: u32) -> bool {
+    matches!(state.objects.get(&h), Some(Object::Unit(u))
+        if u.alive
+            && [b"Agld", b"Abgm", b"Aegm"]
+                .into_iter()
+                .any(|a| ability_of(state, u.type_id, code(a)).is_some()))
+}
+
 /// Whether `h` is a living tree.
 pub(super) fn is_tree(state: &State, h: u32) -> bool {
     matches!(state.objects.get(&h), Some(Object::Destructable(d))

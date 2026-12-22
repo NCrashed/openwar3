@@ -661,6 +661,9 @@ fn splash_at(
 fn answer_hit(s: &mut State, h: u32, target: u32, impact: Option<[u32; 2]>) {
     super::creeps::consider_spell(s, target, target, h, None);
     if matches!(s.objects.get(&target), Some(Object::Unit(u)) if u.alive) {
+        // A poisoned weapon's effect comes before the call (c-SEA-4: footman
+        // 42667 at 190.248413, 84360 and 84361 before its captain's step).
+        super::table::poison_hit(s, target, h);
         super::movement::retaliate(
             s,
             target,

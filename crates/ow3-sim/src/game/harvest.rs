@@ -383,6 +383,27 @@ pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
     taken
 }
 
+/// Worker `h`, held by an Ensnare, walks to `tree` with no harvest records
+/// (`table::ensnared_wood_ordered`); whether it does.
+pub(super) fn held_walk(state: &mut State, h: u32, tree: u32) -> bool {
+    let mut g = get(state, h).unwrap_or_default();
+    g.target = Some(tree);
+    g.origin = None;
+    g.next_hit = None;
+    g.back_at = None;
+    g.released = false;
+    set(state, h, Some(g));
+    walk_to_work(state, h)
+}
+
+/// That walk ends: `h` has no work.
+pub(super) fn held_walk_ended(state: &mut State, h: u32) {
+    if let Some(mut g) = get(state, h) {
+        g.target = None;
+        set(state, h, Some(g));
+    }
+}
+
 /// The first scripted gold assignment of a melee AI starts the shared
 /// placement boundary of that player's automatically ordered starting
 /// workers (c-SEA-1: assignment at 0.100000, arrivals at 0.570000; hub #15).
@@ -2171,11 +2192,16 @@ fn deliver(state: &mut State, h: u32) {
     if g.no_deliver {
         g.no_deliver = false;
         g.load_kept = true;
-        // A load of lumber is gone there (c-SEA-4: peasant 41372, its 5 lumber
-        // at the hall at 129.265228, ten hits of its next tree from 138.05 to
-        // its turn back of 149.34).
-        // PROVISIONAL: whether the player gets it is not read.
-        if matches!(g.carry, Some((Resource::Lumber, _))) {
+        // A load of lumber is delivered there (SPEC-0029; c-SEA-4: peasant
+        // 42087 at 190.008911, 8 to 0; peasant 41372, its 5 lumber at the
+        // hall at 129.265228, ten hits of its next tree from 138.05 to its
+        // turn back of 149.34).
+        if let Some((Resource::Lumber, amount)) = g.carry {
+            if let Some(owner) = state.unit(Some(h)).map(|u| u.owner) {
+                for which in [LUMBER, LUMBER_GATHERED] {
+                    *state.setup.player_states.entry((owner, which)).or_default() += amount;
+                }
+            }
             g.carry = None;
             g.load_kept = false;
         }

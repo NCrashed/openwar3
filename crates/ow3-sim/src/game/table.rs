@@ -1120,6 +1120,10 @@ pub struct UnitEntries {
     /// The next update a walk made in the cluster pass put off
     /// (`movement::first_step_cycle_later`).
     pub delayed_update: Option<u64>,
+    /// The records of its joinings of an assault group, kept to the order
+    /// that takes it out of the group (`harvest_ordered`; c-SEA-4: ghoul
+    /// 42460's 74735 of 159.432495 to 190.098816).
+    pub assault_kept: Vec<u32>,
     pub captain_late: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
@@ -3209,8 +3213,10 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
             old
         })
         .unwrap_or_default();
-    // PROVISIONAL: when the first goes is not read (after 134.0).
-    state.table.take(tick, "AI assault: kept");
+    let kept = state.table.take(tick, "AI assault: kept");
+    if let Some(e) = entries(state, h) {
+        e.assault_kept.push(kept);
+    }
     let head = state.table.take_n(tick, 3, "AI assault: order");
     let parts = state.table.take_n(tick, 13, "AI assault: move");
     walk_made_at_order(state, h);
@@ -4253,12 +4259,21 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         for members in state.table.captain_members.values_mut() {
             members.retain(|&m| m != h);
         }
+        for members in state.table.attack_members.values_mut() {
+            members.retain(|&m| m != h);
+        }
         state.table.ai_captain_moves.retain(|&(_, m)| m != h);
         state.table.captain_in_range.remove(&h);
         state.table.captain_counted.remove(&h);
     }
     for &o in &own[..front] {
         state.table.defer(o, "AI captain: given up");
+    }
+    let joined = entries(state, h)
+        .map(|e| std::mem::take(&mut e.assault_kept))
+        .unwrap_or_default();
+    for o in joined {
+        state.table.defer(o, "AI assault: kept");
     }
     if !released && !resuming {
         state.table.defer(record, "order record");
@@ -4503,6 +4518,42 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         }
     }
     walk_made_at_order(state, h);
+}
+
+/// Ghoul `h`, held by an Ensnare, is sent to `tree` by its AI: the order is
+/// a walk, and it leaves its captain's group (SPEC-0029, "Ghouls and captain
+/// groups"; c-SEA-4: ghoul 43329 at 190.098724, 84289 .. 84307): the order
+/// and its record, a part, seven kept, six transients and a walk. It ends in
+/// `movement::updates`.
+pub(super) fn ensnared_wood_ordered(state: &mut super::State, h: u32, tree: u32) {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "AI ensnared wood: order");
+    let record = state.table.take(tick, "AI ensnared wood: record");
+    let part = state.table.take(tick, "AI ensnared wood: part");
+    let kept = state.table.take_n(tick, 7, "AI ensnared wood: kept");
+    let transient = state.table.take_n(tick, 6, "AI ensnared wood");
+    for members in state.table.captain_members.values_mut() {
+        members.retain(|&m| m != h);
+    }
+    for members in state.table.attack_members.values_mut() {
+        members.retain(|&m| m != h);
+    }
+    state.table.ai_captain_moves.retain(|&(_, m)| m != h);
+    let joined = entries(state, h)
+        .map(|e| std::mem::take(&mut e.assault_kept))
+        .unwrap_or_default();
+    for o in joined.into_iter().chain([record]) {
+        state.table.defer(o, "AI ensnared wood: old");
+    }
+    order_ended(state, h);
+    for o in [part, order].into_iter().chain(transient.into_iter().rev()) {
+        state.table.defer(o, "AI ensnared wood");
+    }
+    super::movement::ensnared_wood_walk(state, h, tree);
+    walk_made_at_order(state, h);
+    if let Some(e) = entries(state, h) {
+        e.order = kept.into_iter().rev().collect();
+    }
 }
 
 /// Marks that the next order is a melee-AI harvest reassignment. Its old
@@ -10912,6 +10963,46 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
     state.assault_return_kept.insert(h, kept);
 }
 
+/// The inner checks of the captains on their way home, at a whole second: at
+/// home (within 500) with at least half their members, rounded down, inside
+/// the inner range, the retreat ends (SPEC-0027, "The retreat state"; c-SEA-4:
+/// the Undead captain at 194.000000, the Crypt Lord inside, one of 3).
+/// PROVISIONAL: the test at the captain's arrival itself is not built.
+fn captain_retreats_end(state: &mut super::State) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let near = |a: [u32; 2], b: [u32; 2], range: f32| {
+        let (dx, dy) = (
+            f32::from_bits(a[0]) - f32::from_bits(b[0]),
+            f32::from_bits(a[1]) - f32::from_bits(b[1]),
+        );
+        dx * dx + dy * dy <= range * range
+    };
+    let ended: Vec<i32> = state
+        .captains_retreating
+        .iter()
+        .filter(|&(&key, &inner)| {
+            let Some(agent) = state.captain_agents.get(&key) else {
+                return true;
+            };
+            let at = super::movement::absolute(agent.origin, min);
+            let home = captain_attack_home(state, key - ATTACK_CAPTAIN);
+            let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+            let inside = members
+                .iter()
+                .filter(|&&h| {
+                    super::movement::position_of(state, h)
+                        .is_some_and(|p| near(p, at, f32::from_bits(inner)))
+                })
+                .count();
+            home.is_some_and(|h| near(at, h, 500.0)) && inside >= members.len() / 2
+        })
+        .map(|(&key, _)| key)
+        .collect();
+    for key in ended {
+        state.captains_retreating.remove(&key);
+    }
+}
+
 /// The attack captains' small range checks at a whole second: the units
 /// within 487.5 of each one's agent; one with an enemy new to it re-orders
 /// its group to attack-move to its point (SPEC-0027, "The small range
@@ -10919,6 +11010,9 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
 /// 40672 new in range).
 /// PROVISIONAL: read for one captain out with its group.
 pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
+    if f32::from_bits(second).fract() == 0.0 {
+        captain_retreats_end(state);
+    }
     let keys: Vec<i32> = state.ai_attack_points.keys().copied().collect();
     let min = [state.world_bounds[0], state.world_bounds[1]];
     for key in keys {
@@ -11070,7 +11164,11 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
             // The old target becomes the next one (SPEC-0027; c-SEA-4: 36720
             // next at 181.102432).
             state.table.attack_next.insert(key, t);
-            captain_group_step(state, key, &mut Vec::new());
+            if captain_near(state, key) {
+                captain_retargeted(state, key);
+            } else {
+                captain_group_step(state, key, &mut Vec::new());
+            }
             return true;
         }
     }
@@ -11090,6 +11188,25 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
         captain_offers_enemy(state, key, enemy);
     }
     false
+}
+
+/// Whether captain `key`'s agent stands within 200 of its target, with the
+/// target's collision size added: the group step then has its members first
+/// and its agent's walk last (SPEC-0027, "The group step: walk first or
+/// members first"; c-SEA-4: 190.248413, 84362 .. 84369).
+fn captain_near(state: &super::State, key: i32) -> bool {
+    let (Some(agent), Some(t)) = (
+        state.captain_agents.get(&key),
+        state.table.attack_targets.get(&key).and_then(|&t| state.unit(Some(t))),
+    ) else {
+        return false;
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let at = super::movement::absolute(agent.origin, min).map(f32::from_bits);
+    let (dx, dy) = (f32::from_bits(t.x) - at[0], f32::from_bits(t.y) - at[1]);
+    let size = state.data.units.get(&t.type_id).map_or(0.0, |d| f32::from_bits(d.collision));
+    let reach = 200.0 + size;
+    dx * dx + dy * dy <= reach * reach
 }
 
 /// The members of attack captain `key`'s group with no unit to attack
@@ -11131,6 +11248,8 @@ fn off_attack(state: &super::State, key: i32) -> Vec<u32> {
 /// last the agent's walk. At the end of the tick each full order's old
 /// records and transients, the arrival records replaced, the
 /// acquisitions' transients and a switch's old target object go.
+/// A member on another target switches only by its rating of the two
+/// (SPEC-0048; c-SEA-4: none at 190.248413).
 /// PROVISIONAL: read on this one re-order; the frees of the kept ones are
 /// not built.
 fn captain_retargeted(state: &mut super::State, key: i32) {
@@ -11145,7 +11264,13 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
     let full = off_attack(state, key);
     let group = state.table.take(tick, "captain: movement group");
     let group_at = state.table.late_frees.len();
-    let helper = state.table.take(tick, "walk: search helper");
+    let helper = (!full.is_empty()).then(|| state.table.take(tick, "walk: search helper"));
+    if helper.is_none() {
+        // With no walk of a member it goes at the next update (c-SEA-4:
+        // 84362 at 190.278351).
+        let next = super::movement::next_update_tick(state);
+        state.table.late_frees.push((next, group));
+    }
     let last_full = full.last().copied();
     let mut fresh = Vec::new();
     let mut frees = Vec::new();
@@ -11162,7 +11287,9 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
             super::movement::captain_attack_point(state, h, point);
             if Some(h) == last_full {
                 let walk = state.table.take_n(tick, 2, "captain: group walk");
-                state.table.free(tick, helper, "walk: search helper");
+                if let Some(helper) = helper {
+                    state.table.free(tick, helper, "walk: search helper");
+                }
                 // At the member's next update (c-SEA-4: 81561, 81560 at 183.382690).
                 let next = state
                     .unit(Some(h))
@@ -11211,6 +11338,9 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
     let mut late = Vec::new();
     for (h, e) in fresh {
         if let Some(en) = entries(state, h) {
+            // One on the attack counts as on its new point (c-SEA-4: footman
+            // 41519 of 190.0 gets its record only at 190.248413).
+            en.group_point = Some(point);
             if full.contains(&h) {
                 en.captain_cleanup.insert(0, e);
             } else if let Some(first) = en.captain_cleanup.first_mut() {
@@ -11230,7 +11360,9 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
             if let Some(e) = entries(state, h) {
                 e.captain_tasks = parts[..3].to_vec();
             }
-        } else if current.is_some_and(|c| c != new) {
+        } else if current.is_some_and(|c| c != new && super::movement::notice_takes(state, h, c, new))
+            && state.unit(Some(h)).is_some_and(|u| u.casting.is_none())
+        {
             // On another target it switches (c-SEA-4: footman 42667 from
             // 36788, 81579, 81580; its old object 80251 goes).
             super::movement::captain_target_retaken(state, h, point, Some(new));
@@ -11391,7 +11523,7 @@ fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
             state.table.attack_next.insert(key, old);
         }
     }
-    if hero_target.is_some() && !off_attack(state, key).is_empty() {
+    if hero_target.is_some() && captain_near(state, key) {
         for e in end_frees {
             state.table.defer(e, "captain: offer");
         }
@@ -11477,6 +11609,8 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     let at = second;
     state.table.attack_members.insert(key, members.clone());
     state.table.attack_targets.insert(key, enemy);
+    // A new target ends a retreat (SPEC-0027, "The retreat state").
+    state.captains_retreating.remove(&key);
     // So does the captain's agent (c-SEA-4: standing at (10596.498, 5698.975)
     // in the Crypt Lord's search of 170.000519).
     super::follow::agent_reordered(state, key, second);
@@ -12323,6 +12457,13 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             state.table.late_frees.push((after, group));
         }
         if let Some(home) = home {
+            // With the inner range of the group it had (c-SEA-4: 975 still at
+            // 194.0, with 3 members left).
+            // PROVISIONAL: when the range follows the members is not read.
+            if !members.is_empty() {
+                let inner = 800.0 + 25.0 * members.len().min(7) as f32;
+                state.captains_retreating.insert(key, inner.to_bits());
+            }
             // Its agent walks home too, at 500 (c-SEA-4: from 188.756516), and
             // its arrival posts no event.
             // PROVISIONAL: where the speed comes from is not read.
@@ -12387,7 +12528,8 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 if let Some(e) = entries(state, h) {
                     e.captain_attack = false;
                     e.captain_point = false;
-                    e.order = [parts[0], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7]]
+                    // From the last (c-SEA-4: 83639 .. 83634, 83632 at 190.098816).
+                    e.order = [parts[7], parts[6], parts[5], parts[4], parts[3], parts[2], parts[0]]
                         .to_vec();
                 }
             }

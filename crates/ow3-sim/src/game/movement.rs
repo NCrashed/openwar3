@@ -641,6 +641,7 @@ fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2
 }
 
 fn order_given(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2]) -> bool {
+    state.ensnared_wood.remove(&h);
     // Any new order ends a move to the captain object (`State::captain_walkers`).
     state.captain_walkers.remove(&h);
     let tick = state.ticks;
@@ -2158,8 +2159,21 @@ pub(super) fn start_buildings(state: &mut State) {
                 u.entries.order.insert(at, record);
             }
             state.table.ai_builder_released = true;
+            let first = state.table.next_creation();
             super::harvest::order_harvest(state, h, mine);
             state.table.ai_builder_released = false;
+            // One with lumber gets the return order only: delivered, it is idle
+            // (SPEC-0029, "A job for a worker that carries a load"; c-SEA-4:
+            // peasant 42087, released at 187.554016, 83120 .. 83113 freed at
+            // 190.009003).
+            // PROVISIONAL: one with gold is not read.
+            if matches!(
+                super::harvest::carried(state, h),
+                Some((super::harvest::Resource::Lumber, _))
+            ) {
+                let kept = state.table.entries_created(first, first + 8);
+                super::harvest::no_delivery(state, h, kept);
+            }
         }
     }
     super::table::human_work_steps_due(state, None);
@@ -5982,6 +5996,28 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         let assault_member =
             super::table::captain_key(state, h).is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
         let on_captain_walk = state.captain_walkers.contains_key(&h);
+        // A held ghoul's walk to its AI's tree ends at the update that starts
+        // with it turned to its path (c-SEA-4: 43329 turned at 190.098724,
+        // 84298 .. 84292 freed at 190.128754; its orders of 191.096649 and
+        // 193.097488 ending at 191.181564 and 193.162445).
+        // PROVISIONAL: the rule is read off these three.
+        if state.ensnared_wood.contains(&h)
+            && m.aim != [0, 0]
+            && m.heading == start_heading
+            && heading_and_turn(&m, m.aim).1 == 0
+        {
+            state.ensnared_wood.remove(&h);
+            super::table::order_ended(state, h);
+            super::harvest::held_walk_ended(state, h);
+            super::table::walk_dropped(state, h);
+            state.drop_path(h);
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                u.facing = heading;
+                u.movement = None;
+                u.shown_order = None;
+            }
+            continue;
+        }
         let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
             continue;
         };
@@ -10368,6 +10404,20 @@ pub(super) fn captain_item_order(state: &mut State, h: u32, item: u32) -> bool {
     };
     set_attack_move(state, h, None);
     order(state, h, Order::PickUp { item }, ORDER_SMART, at)
+}
+
+/// The walk of a held ghoul towards its AI's `tree`
+/// (`table::ensnared_wood_ordered`).
+pub(super) fn ensnared_wood_walk(state: &mut State, h: u32, tree: u32) {
+    set_attack_move(state, h, None);
+    if super::harvest::held_walk(state, h, tree) {
+        state.ensnared_wood.insert(h);
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+            && let Some(m) = u.movement.as_mut()
+        {
+            m.aim = [0, 0];
+        }
+    }
 }
 
 /// Unit `h` of a captain's group is given its group attack to `point` again

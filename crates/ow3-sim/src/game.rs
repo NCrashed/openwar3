@@ -1646,6 +1646,11 @@ pub struct State {
     /// Per attack captain, the items its small range check found at its
     /// last run (`table::captain_small_checks`).
     captain_small_items: BTreeMap<i32, std::collections::BTreeSet<u32>>,
+    /// The captains whose group is on its way home, with the inner range each
+    /// had then (`CaptainRetreating`; SPEC-0027, "The retreat state").
+    captains_retreating: BTreeMap<i32, u32>,
+    /// The held ghouls walking to their AI's tree (`table::ensnared_wood_ordered`).
+    ensnared_wood: BTreeSet<u32>,
     /// The goal of an attack captain's group order other than its target, for
     /// the call that lays it out (`ai_attack_move_kill`).
     pub(super) captain_goal_override: BTreeMap<i32, [u32; 2]>,
@@ -1915,6 +1920,8 @@ impl State {
             units_flee: std::collections::BTreeSet::new(),
             heroes_flee: std::collections::BTreeSet::new(),
             captain_small_items: BTreeMap::new(),
+            captains_retreating: BTreeMap::new(),
+            ensnared_wood: BTreeSet::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,
             agent_leads: BTreeSet::new(),
@@ -5264,6 +5271,17 @@ fn register_ai_natives(
             Ok(Some(Value::Integer(readiness)))
         }),
     );
+    // (SPEC-0027; c-SEA-4: true at 189.430115, after the Undead group's home
+    // order of 188.502045.)
+    let assault = state.clone();
+    add(
+        "native CaptainRetreating takes nothing returns boolean",
+        Rc::new(move |_, _| {
+            let key = player + table::ATTACK_CAPTAIN;
+            let retreating = assault.borrow().captains_retreating.contains_key(&key);
+            Ok(Some(Value::Boolean(retreating)))
+        }),
+    );
     // PROVISIONAL: no fight of a group is read; never in combat.
     add(
         "native CaptainInCombat takes boolean attackCaptain returns boolean",
@@ -5622,6 +5640,15 @@ fn register_ai_natives(
                     for i in [1, 0, 9, 8] {
                         state.table.defer_at(tick, made[i], "SetProduce: upgrade");
                     }
+                    // The first part on the new type goes 3.0 s later (c-SEA-4:
+                    // 83046 at 190.429367).
+                    // PROVISIONAL: what the 3 s are is not read.
+                    let q = state.event_time.unwrap_or_else(|| state.timers.time());
+                    state.table.free_at_q(
+                        ow3_math::add(q, 3.0f32.to_bits()),
+                        made[4],
+                        "SetProduce: upgrade",
+                    );
                     // The hall is no longer one of its old type, and one of the
                     // new type is under construction (G of c-SEA-4 turn 1873).
                     let old = state.unit(Some(hall)).map_or(type_id, |u| u.type_id);
@@ -6350,6 +6377,15 @@ fn register_ai_natives(
                             && (data_worker && (!repeat || idle)
                                 || !data_worker
                                     && harvest::ai_wood_harvester(&state, h)
+                                    // A ghoul fighting, casting or eating is left,
+                                    // one walking with a captain's group taken out of
+                                    // it (SPEC-0029, "Ghouls and captain groups";
+                                    // c-SEA-4: five of them at 190.098724).
+                                    && u.attack.is_none()
+                                    && u.casting.is_none()
+                                    && !u.movement.is_some_and(|m| {
+                                        matches!(m.order, movement::Order::Attack { .. })
+                                    })
                                     && (u.movement.is_none() || repeat))
                     });
                     worker.then(|| {
@@ -6420,6 +6456,17 @@ fn register_ai_natives(
                                 .is_some_and(|m| matches!(m.order, movement::Order::Gather { .. }))
                         {
                             table::ai_wisp_wood_order(&mut state, worker, tree);
+                            wood_workers.borrow_mut().insert(worker);
+                            wood_values
+                                .borrow_mut()
+                                .insert(worker, harvest::Resource::Lumber);
+                            continue;
+                        }
+                        let now = state.timers.time();
+                        if state.unit(Some(worker)).is_some_and(|u| {
+                            f32::from_bits(u.entries.ensnare_until) > f32::from_bits(now)
+                        }) {
+                            table::ensnared_wood_ordered(&mut state, worker, tree);
                             wood_workers.borrow_mut().insert(worker);
                             wood_values
                                 .borrow_mut()

@@ -249,8 +249,9 @@ pub(super) fn wake_on_hit(state: &mut State, victim: u32, attacker: u32) {
 }
 
 /// The idle creeps within `CreepCallForHelp` and their collision size of
-/// creep `caller`, the caller among them, in the order of their creation.
-fn camp(state: &State, caller: u32) -> Vec<u32> {
+/// creep `caller`, the caller among them, in the order of their creation,
+/// and those in a fight that would leave their target for `enemy`.
+fn camp(state: &State, caller: u32, enemy: u32) -> Vec<u32> {
     let Some(c) = state.unit(Some(caller)) else {
         return Vec::new();
     };
@@ -266,16 +267,19 @@ fn camp(state: &State, caller: u32) -> Vec<u32> {
                 u.alive
                     && u.owner == CREEPS
                     && !u.creep.sleeping
-                    && u.attack.is_none()
                     // Nor one stunned (c-SAK-1: kobold 10, stunned by the
                     // bolt of 740, took no target at 978).
                     && u.stunned_until.is_none_or(|t| state.ticks >= t)
                     // Creeps on their way home come too, also while their
                     // move order home lasts in a chase (c-RXD-1: creeps 6
                     // and 7 answered creep 8 at 6667).
-                    && (u.creep.returning
-                        || u.creep.homebound
-                        || u.movement.is_none_or(|m| !m.ordered()))
+                    && ((u.attack.is_none()
+                        && (u.creep.returning
+                            || u.creep.homebound
+                            || u.movement.is_none_or(|m| !m.ordered())))
+                        // One in a fight that rates the target better
+                        // (c-SEA-4: murloc 36720 at 191.979813).
+                        || movement::call_takes(state, h, enemy))
                     && may_answer(state, u)
                     // Within the call's radius plus its own collision size
                     // (c-SAK-1: ogre 13's call took kobolds 14 and 15,
@@ -336,7 +340,7 @@ pub(super) fn call_for_help(
         if let Some(Object::Unit(cu)) = state.objects.get_mut(&c) {
             cu.call_until = (now_q + movement::CREEP_CALL_COOLDOWN).to_bits();
         }
-        let near: Vec<u32> = camp(state, c)
+        let near: Vec<u32> = camp(state, c, target)
             .into_iter()
             .filter(|h| *h != caller && !came.contains(h))
             .collect();
@@ -365,7 +369,8 @@ pub(super) fn call_for_help(
             if movement::attack_target(state, h) == Some(target) {
                 continue;
             }
-            let switching = movement::attacking(state, h);
+            let switching =
+                movement::attacking(state, h) || movement::call_takes(state, h, target);
             let joined = if switching {
                 movement::switch_target(state, h, target)
             } else {

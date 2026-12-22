@@ -1649,6 +1649,8 @@ pub struct State {
     /// The captains whose group is on its way home, with the inner range each
     /// had then (`CaptainRetreating`; SPEC-0027, "The retreat state").
     captains_retreating: BTreeMap<i32, u32>,
+    /// Their members within the outer range at the last check.
+    captain_outer_seen: BTreeMap<i32, std::collections::BTreeSet<u32>>,
     /// The held ghouls walking to their AI's tree (`table::ensnared_wood_ordered`).
     ensnared_wood: BTreeSet<u32>,
     /// The goal of an attack captain's group order other than its target, for
@@ -1923,6 +1925,7 @@ impl State {
             heroes_flee: std::collections::BTreeSet::new(),
             captain_small_items: BTreeMap::new(),
             captains_retreating: BTreeMap::new(),
+            captain_outer_seen: BTreeMap::new(),
             ensnared_wood: BTreeSet::new(),
             captain_goal_override: BTreeMap::new(),
             cluster_lead_goal: None,

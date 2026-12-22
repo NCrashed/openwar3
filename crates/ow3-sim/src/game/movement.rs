@@ -7813,7 +7813,7 @@ fn prefers_by(
 /// The parts of the rating of SPEC-0048 that our games use, in its
 /// order, each larger where the candidate ranks lower (a flag 0 or 1, the
 /// level part 15 less the level).
-type Key = [u8; 19];
+type Key = [u8; 21];
 
 /// The rating of enemy `other` by unit `h` (SPEC-0048) with `current` its
 /// target, and the squared distance between their centres; `threat`
@@ -7822,9 +7822,9 @@ type Key = [u8; 19];
 /// PROVISIONAL: lists D and E and the parts of the damage multiplier are
 /// off in all games read and not done; the unidentified states of parts
 /// 1, 4, 11 and 37 are taken as equal; part 9 repeats part 5 or is equal
-/// for all, so it changes no choice and is left out; Serpent Wards and
-/// the poison and ensnare parts are not done. Parts 31 and 38 rest on a
-/// state not identified and are left out.
+/// for all, so it changes no choice and is left out; Serpent Wards are
+/// not done. Parts 31 and 38 rest on a state not identified and are left
+/// out.
 fn rating(
     state: &State,
     h: u32,
@@ -7896,6 +7896,13 @@ fn rating(
     // A stunned unit still counts as one that can attack (c-RXD-1,
     // c-RZH-1).
     let can_attack = !o.attack_removed && od.is_some_and(|d| d.weapon.is_some());
+    // Part 17: an attacker that poisons prefers one without its poison
+    // (SPEC-0048, "Poison attackers"; c-SEA-4: murloc 36720 taking footman
+    // 43219 over 42667 at 191.979813).
+    let clock = real_of(state.move_clock);
+    let poisons = super::table::poison_of(state, h).is_some()
+        && !state.poisoned.get(&other).is_some_and(|&until| real_of(until) > clock);
+    let ensnared = real_of(o.entries.ensnare_until) > clock;
     let life = real_of(o.life.value());
     let rank = threat(state, h, other);
     // Part 23: the level of a neutral candidate, for a creep's rating
@@ -7914,6 +7921,8 @@ fn rating(
         creep && !attacks_allied_hero,                       // 14
         creep && !hits_rater,                                // 15
         big && !(in_range && !near_hero),                    // 16
+        creep && !poisons,                                   // 17
+        creep && ensnared,                                   // 18
         big && life >= 100.0,                                // 21
         false,                                               // 23
         big && life >= 200.0,                                // 25
@@ -7928,7 +7937,7 @@ fn rating(
         rank > 1,                                            // 37
     ];
     let mut key: Key = flags.map(u8::from);
-    key[8] = level;
+    key[10] = level;
     // Ties go to the nearer by the path agents too (c-SBJ-1: ogre 4 took
     // the fleeing Death Knight at 12.918833, 260.3 from it by his agent).
     let tie = ax * ax + ay * ay;
@@ -8154,6 +8163,47 @@ fn threat(state: &State, h: u32, other: u32) -> u8 {
         (Some(a), Some(b)) if a == b || state.setup.is_ally(a, b) => 1,
         _ => 2,
     }
+}
+
+/// The target unit `h` took on its own and may leave for a better one that a
+/// call offers it.
+fn own_target(state: &State, h: u32) -> Option<u32> {
+    let tick = state.ticks;
+    let now = real_of(state.event_time.unwrap_or_else(|| state.timers.time()));
+    let u = state.unit(Some(h))?;
+    let target = match (u.attack, u.movement) {
+        // Also a swing of an attack-move waiting for its cooldown: the
+        // unit has that target (c-SAK-1: the Mountain King switched at
+        // the call of 3689).
+        (Some(a), _) if a.order_id == 0 || u.attack_move.is_some() => a.target,
+        // Also one chasing on an attack-move (c-RZH-1: footmen 1 and 3
+        // took creep 9 at footman 5's call in 989).
+        (None, Some(m)) if m.order_id == 0 || u.attack_move.is_some() => match m.order {
+            Order::Attack { target } => target,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    (u.alive
+        && real_of(u.backswing_end) <= now
+        && !u.paused
+        && !u.creep.returning
+        // Nor one whose return in progress is beyond its distance
+        // (SPEC-0030; c-SAK-1: gnoll 17 kept footman 4 at gnoll 16's
+        // call in 6131).
+        && super::creeps::may_answer(state, u)
+        && u.wind_walk.is_none_or(|w| !w.invisible(tick))
+        && u.casting.is_none()
+        && u.stunned_until.is_none_or(|t| tick >= t)
+    )
+        .then_some(target)
+}
+
+/// Whether creep `h` leaves the target it took on its own for `enemy`, which
+/// a camp mate's call offers it: by its rating (SPEC-0048; c-SEA-4: murloc
+/// 36720 at 191.979813, 36818 and 36758 keeping theirs).
+pub(super) fn call_takes(state: &State, h: u32, enemy: u32) -> bool {
+    own_target(state, h).is_some_and(|c| c != enemy && prefers(state, h, c, enemy))
 }
 
 /// What a missile's impact adds to CallForHelp for its call (SPEC-0019).
@@ -8392,35 +8442,7 @@ pub(super) fn retaliate(
     // the attacker at once when its checks would rate the attacker better
     // (c-RXR-1: troll 16, chasing rifleman 7 far away, took footman 4 in
     // range at the call of grunt 14 in 827).
-    let current = |h: u32| {
-        let u = state.unit(Some(h))?;
-        let target = match (u.attack, u.movement) {
-            // Also a swing of an attack-move waiting for its cooldown: the
-            // unit has that target (c-SAK-1: the Mountain King switched at
-            // the call of 3689).
-            (Some(a), _) if a.order_id == 0 || u.attack_move.is_some() => a.target,
-            // Also one chasing on an attack-move (c-RZH-1: footmen 1 and 3
-            // took creep 9 at footman 5's call in 989).
-            (None, Some(m)) if m.order_id == 0 || u.attack_move.is_some() => match m.order {
-                Order::Attack { target } => target,
-                _ => return None,
-            },
-            _ => return None,
-        };
-        (u.alive
-            && !swinging_back(u)
-            && !u.paused
-            && !u.creep.returning
-            // Nor one whose return in progress is beyond its distance
-            // (SPEC-0030; c-SAK-1: gnoll 17 kept footman 4 at gnoll 16's
-            // call in 6131).
-            && super::creeps::may_answer(state, u)
-            && u.wind_walk.is_none_or(|w| !w.invisible(tick))
-            && u.casting.is_none()
-            && u.stunned_until.is_none_or(|t| state.ticks >= t)
-            && target != attacker)
-            .then_some(target)
-    };
+    let current = |h: u32| own_target(state, h).filter(|&t| t != attacker);
     // An attack-move's target counts as a threat only while its attack is
     // under way (c-RZH-1: creep 8, chasing a footman, rated below creep 9,
     // which hit footman 5).

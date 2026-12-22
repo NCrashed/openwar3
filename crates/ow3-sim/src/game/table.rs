@@ -11029,6 +11029,75 @@ fn captain_retreats_end(state: &mut super::State) {
     }
 }
 
+/// The members of captain `key` within its outer range, 200 more than the
+/// inner one (SPEC-0027: 1175 and 975).
+fn captain_outer(state: &super::State, key: i32, inner: f32) -> std::collections::BTreeSet<u32> {
+    captain_within(state, key, inner + 200.0)
+}
+
+/// The members of captain `key` within `range` of its agent.
+fn captain_within(state: &super::State, key: i32, range: f32) -> std::collections::BTreeSet<u32> {
+    let Some(agent) = state.captain_agents.get(&key) else {
+        return Default::default();
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let at = super::movement::absolute(agent.origin, min).map(f32::from_bits);
+    let members = state.table.captain_members.get(&key).into_iter().flatten();
+    members
+        .copied()
+        .filter(|&h| {
+            super::movement::position_of(state, h).is_some_and(|p| {
+                let (dx, dy) = (f32::from_bits(p[0]) - at[0], f32::from_bits(p[1]) - at[1]);
+                dx * dx + dy * dy <= range * range
+            })
+        })
+        .collect()
+}
+
+/// The outer checks of the captains on their way home, at a whole second:
+/// each member that left the outer range, with more than a tenth of the
+/// members outside the inner one, gives the home order again to the members
+/// that do not have it (SPEC-0027, "While the group walks home"; c-SEA-4:
+/// ghoul 42830 and beetle 39552 at 192.000000). One on Cannibalize keeps it
+/// waiting as one record, the new one in the old one's place (84860, 84861).
+/// PROVISIONAL: a member with another order (the Blood Mage at 207.0) is not
+/// built.
+fn captain_strays(state: &mut super::State) {
+    let tick = state.table.now;
+    let going: Vec<(i32, u32)> = state.captains_retreating.iter().map(|(&k, &r)| (k, r)).collect();
+    for (key, inner) in going {
+        let inner = f32::from_bits(inner);
+        let near = captain_outer(state, key, inner);
+        let seen = state.captain_outer_seen.insert(key, near.clone()).unwrap_or_default();
+        let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+        let outside = members.len() - captain_within(state, key, inner).len();
+        if outside <= members.len() / 10 {
+            continue;
+        }
+        let left = members.iter().filter(|h| seen.contains(h) && !near.contains(h)).count();
+        for _ in 0..left {
+            for &h in &members {
+                let eats = state
+                    .unit(Some(h))
+                    .and_then(|u| u.casting)
+                    .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER);
+                if !eats {
+                    continue;
+                }
+                let record = state.table.take(tick, "captain: home order");
+                let old = entries(state, h).and_then(|e| {
+                    let old = e.order.pop();
+                    e.order.push(record);
+                    old
+                });
+                if let Some(old) = old {
+                    state.table.defer(old, "captain: home order");
+                }
+            }
+        }
+    }
+}
+
 /// The attack captains' small range checks at a whole second: the units
 /// within 487.5 of each one's agent; one with an enemy new to it re-orders
 /// its group to attack-move to its point (SPEC-0027, "The small range
@@ -11038,6 +11107,7 @@ fn captain_retreats_end(state: &mut super::State) {
 pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
     if f32::from_bits(second).fract() == 0.0 {
         captain_retreats_end(state);
+        captain_strays(state);
     }
     let keys: Vec<i32> = state.ai_attack_points.keys().copied().collect();
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -12513,6 +12583,8 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             if !members.is_empty() {
                 let inner = 800.0 + 25.0 * members.len().min(7) as f32;
                 state.captains_retreating.insert(key, inner.to_bits());
+                let near = captain_outer(state, key, inner);
+                state.captain_outer_seen.insert(key, near);
             }
             // Its agent walks home too, at 500 (c-SEA-4: from 188.756516), and
             // its arrival posts no event.
@@ -12533,7 +12605,10 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 let eats = state.unit(Some(h)).and_then(|u| u.casting).is_some_and(|c| {
                     c.order_id == super::cast::CANNIBALIZE_ORDER
                 });
+                // The home order waits behind it as one record (c-SEA-4: 83546,
+                // replaced at 192.0).
                 if eats && let Some(e) = entries(state, h) && let Some(r) = e.order.pop() {
+                    e.order.push(group);
                     frees.push(r);
                 }
             }
@@ -13164,13 +13239,25 @@ pub(super) fn beetles_corpse_removed(state: &mut super::State, h: u32, corpse: u
     state.table.defer(parts[1], "beetles: corpse removal");
 }
 
+/// The numbers of unit `h`'s poisoned attack (Envenomed Weapons, `Aven`),
+/// if it has one (SPEC-0052).
+pub(super) fn poison_of(state: &super::State, h: u32) -> Option<crate::data::AbilityLevel> {
+    let u = state.unit(Some(h))?;
+    let t = state.data.units.get(&u.type_id)?;
+    let ability = t
+        .abilities
+        .iter()
+        .find(|&&a| &ability_code(state, a) == b"Aven")?;
+    state.data.abilities.get(ability)?.per_level.first().copied()
+}
+
 /// Unit `target` hit by `attacker` (SPEC-0027, "Computer units moving away
 /// when hit"; c-SEA-4: murloc 36720 on footman 41519 at 181.731125): an
 /// attacker with Envenomed Weapons (`Aven`) poisons it, its poison and the
 /// poison's damage over time taking two records, before the move-away
 /// test.
-/// PROVISIONAL: a hit on a unit still poisoned takes none; the records'
-/// free and the poison's duration (the ability's) are not read.
+/// A hit on a unit still poisoned takes none (SPEC-0052).
+/// PROVISIONAL: the records' free and the poison's duration (the ability's) are not read.
 pub(super) fn poison_hit(state: &mut super::State, target: u32, attacker: u32) {
     let Some(a) = state.unit(Some(attacker)) else {
         return;

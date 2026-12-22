@@ -60,7 +60,16 @@ the check's later cells either. Read in the game, `c-SEA-4`:
 - 162.141861 / 162.291550: footman 42667 waits for 41519, whose current
   entries alone are in (605, 104), (605, 105); later it walks through
   cells where 41519's other entry comes first.
-In which order a cell lists a unit's two entries was not read.
+- 188.961090 .. 189.050903: the Undead captain's agent (500 per second)
+  comes up behind ghoul 33702 (270, moving). Cells (721, 572), (722, 572)
+  and (720, 572) list the ghoul's other entry first: it walks on at two
+  updates. Cell (720, 571) lists only the current entry: blocked. The
+  ghoul is slower, so it is made to wait 20 updates, and the agent
+  draws its patience counter (vector
+  `c-SEA-4.undead-home-agents-188.51-190.19.tsv`).
+In every such cell read, the other entry came first. So a cell that a
+moving unit covered before its last step and still covers does not close,
+and one it has just entered does (the general order was not read).
 The local path search treats a unit's entries the same way. `c-SEA-4`
 178.038803: ghoul 33702 (2 x 2 footprint, start node (721, 570)) steps
 north into (721, 571), which newly covers (720, 571). That cell lists

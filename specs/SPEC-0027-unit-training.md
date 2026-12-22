@@ -296,6 +296,16 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   the record list below. The only difference is the first record after
   the captain's: a helper of the group's move request (freed at once).
 
+- **Every 10 s the small check hands everything.** At world times that
+  are multiples of 10 s (70, 80, ..., 200: all 14 read) the small check
+  of all eight captains hands every unit it finds, the kept ones too,
+  with an unchanged range. At the other half seconds it mostly hands new
+  units only. The Undead attack captain got long lists also at 162.5 (its
+  range had changed, 437.5 -> 487.5) and at 178.0 and 183.5 (range
+  unchanged, cause not read). The other three checks show no 10 s
+  hand-out. The
+  list of 170.0 below is this case. So known enemies go through the
+  enemy step again every 10 s.
 - The ready counting above was idle here: all 7 members were counted
   ready before 168.0, and the inner check handed only the camp's creeps
   (non-members, skipped).
@@ -370,8 +380,18 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      new order: its agent's walk to the new target's place, a cluster group, one record per member
      holding its current order (the Blood Mage on 36720 at 181.0;
      vector `c-SEA-4.human-captain-181.0-records.tsv`).
+     Another case, 190.000000 (the 10 s hand-out; vector
+     `c-SEA-4.human-captain-190.0-records.tsv`): target 36720, next
+     target 36818. Handed in this order: 36720 (the target, nothing),
+     36788 (casting, it attacks no unit: nothing), 36818 (the next target,
+     nothing), 42667 and 43219 (members), 36758, the Blood Mage. 36758
+     attacks 42667, and the Blood Mage's attack target is 36818. So the
+     target becomes 36818 and the next target 36720. Members that hold
+     an attack order get the member record only. 43219, on a `move`
+     (851986, its move away), gets the full attack order on 36818 as
+     well.
   - An enemy is "new" only at the first fire that finds it; it is not
-    offered again at later fires. 40642, new for the Undead small check
+    offered again at later fires, except by the 10 s hand-out. 40642, new for the Undead small check
     at 171.000000, was attacking no unit then (its camp took ghoul 43329
     at 171.028381): nothing happened, and nothing at later fires.
   - The area of a check: most likely centre distance at most the range

@@ -4486,8 +4486,9 @@ fn ai_unit_count(state: &State, player: i32, type_id: i32, done: bool) -> i32 {
         .filter(|u| {
             u.owner == player && u.type_id == type_id && u.alive && u.construction.is_none()
         })
-        // A hall upgrading to the type counts, not done (SPEC-0053).
-        .filter(|u| !(done && u.upgrading.is_some()))
+        // A hall upgrading to the type counts, not done (SPEC-0053), through
+        // `q2` too.
+        .filter(|u| u.upgrading.is_none())
         .count();
     let queued = if done {
         0
@@ -5620,6 +5621,25 @@ fn register_ai_natives(
                     let made = state.table.take_n(tick, 10, "SetProduce: upgrade");
                     for i in [1, 0, 9, 8] {
                         state.table.defer_at(tick, made[i], "SetProduce: upgrade");
+                    }
+                    // The hall is no longer one of its old type, and one of the
+                    // new type is under construction (G of c-SEA-4 turn 1873).
+                    let old = state.unit(Some(hall)).map_or(type_id, |u| u.type_id);
+                    widgets::type_record(&mut state, player, old, |q| {
+                        q[4] = q[4].wrapping_sub(1);
+                    });
+                    widgets::type_record(&mut state, player, type_id, |q| q[2] += 1);
+                    // The attack ability of the new type draws the phase of its
+                    // acquisition checks as a new unit's (R of the same turn).
+                    // PROVISIONAL: it is not used, no check is read during the
+                    // upgrade.
+                    if state
+                        .data
+                        .units
+                        .get(&type_id)
+                        .is_some_and(|t| t.weapon.is_some())
+                    {
+                        state.game_random[crate::random::ATTACK_DICE].fraction();
                     }
                     if let Some(Object::Unit(u)) = state.objects.get_mut(&hall) {
                         u.type_id = type_id;

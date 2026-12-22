@@ -8521,7 +8521,9 @@ pub(super) fn retaliate(
         && (impact.is_none() || creep_victim)
         && let Some(Object::Unit(v)) = state.objects.get_mut(&victim)
     {
-        let cooldown = if v.owner == super::creeps::CREEPS {
+        // A computer player's units as the creeps (SPEC-0019; c-SEA-4: the
+        // members' calls of 170 .. 200).
+        let cooldown = if v.owner == super::creeps::CREEPS || computer {
             CREEP_CALL_COOLDOWN
         } else {
             CALL_COOLDOWN
@@ -8689,10 +8691,16 @@ pub(super) fn retaliate(
             }
             state.call_acquired.push(h);
             super::table::call_answered(state, h);
-            let delay = mul(
-                state.game_random[REACTION].fraction(),
-                state.combat.reaction_delay,
-            );
+            // A poison tick's answer draws no delay, it has none (SPEC-0052;
+            // R of c-SEA-4 turn 1877: footman 41519 at 187.738632).
+            let delay = if state.victim_only && impact.is_none() {
+                0
+            } else {
+                mul(
+                    state.game_random[REACTION].fraction(),
+                    state.combat.reaction_delay,
+                )
+            };
             // It waits on the timer queue from the call (c-SAK-1: ogre 18,
             // taking the Mountain King at 34.917, stood at its update of 7028
             // and its delay ended after it, at 35.129936; footman 2, walking

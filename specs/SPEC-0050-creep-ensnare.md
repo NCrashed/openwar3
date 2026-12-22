@@ -94,6 +94,27 @@ not for this.
   - The path of 171.502396 first led away from the target, round the
     camp. Earlier, while walking, the creep was 534 from the target
     itself but not near the then test point, so it did not stop.
+- **A waypoint on the way.** When the high-level path has waypoints,
+  the range test is made against the current waypoint, with the same
+  reach. When it passes there, the creep does not cast. It takes the
+  next goal of the path, drops its local path and stands. From its next
+  update it asks for a new local path, and that search is held by the
+  search throttle (SPEC-0020 step 4). Until the search runs, it stands
+  and only turns toward the new goal. Read in `c-SEA-4`, murloc 36758 on
+  footman 41519, ordered at 188.003082 (vector
+  `c-SEA-4.murloc36758-ensnare-stand-188.03-188.54.tsv`):
+  - 188.028030 (cycle 7292): local search to the waypoint (2608, -7696),
+    155 iterations; the stamp stays at 7292.
+  - 188.122833 (7295): 17.534 cells from the waypoint, reach 17.5625:
+    it passes. The next test point is the order's goal.
+  - 188.152771 .. 188.302460 (7296 .. 7301): six attempts, all refused
+    (7296 - 7292 = 4 up to 9, below 10). It stands, turned to the
+    order's goal.
+  - 188.332397 (7302): the 10th cycle, the search runs (136
+    iterations) and it walks in the same update.
+  - The stop does not restart the renewal countdown of SPEC-0019. It
+    was set to 16 at 188.028030 and ran out at 188.541962, 17 cycles
+    later. The goal became 41519's place of that cycle.
 - **The missile** is launched at 173.198868, the cast point (`castpt`
   0.5) after the cast start. It flies at 1500 and homes. It arrives at
   173.498245, 0.30 s later. The launch takes the missile's records

@@ -432,6 +432,11 @@ the high-level search from its position to the order point. Then:
        - 20.457567: tested position (662.8264, 86.7512), 3.052 <= 3.125:
          it stands.
        - 20.487562: the new searches, to the site.
+     - Other walks read with this stop at a waypoint: a cast walk with
+       its cast range (`c-SEA-4` murloc 36758, 17.5625 cells, SPEC-0050)
+       and a captain's agent (SPEC-0027, "The captain's own agent",
+       15.625 cells). The angle to the waypoint must be within 0.2 as
+       well.
      - Open: which reach distance other orders use, and why the
        `c-SEA-2` builders of about 31.3 and 31.4 s (W 10 and 18 cells
        short of their order points) walk on without such a stop. Their

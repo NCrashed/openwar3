@@ -161,6 +161,14 @@ not for this.
 
 ## Edge cases
 
+- An ensnared unit keeps its walk but has speed 0: it still searches
+  its path, makes its look-ahead checks (with blocks and patience draws)
+  and turns to its path point by its turn rate. `c-SEA-4` ghoul 43329
+  (ensnared 186.246735): the captain's attack given again in that event
+  (point (11000.32, 6071.17)) turned it to its first path point (10800,
+  5904) in the updates 186.261703 and 186.291641 (vector
+  `c-SEA-4.ghoul43329-heading-186.20-188.61.tsv`).
+
 - Only the trapper that was already attacking cast. Its camp mate
   40672 had its units handed at 171.0, before the camp acquired, and
   was not handed new units after that up to 176.6, so it did not cast.

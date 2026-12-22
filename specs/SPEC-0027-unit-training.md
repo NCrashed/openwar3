@@ -547,6 +547,14 @@ vectors
   77549 .. 77559, 77557 freed at once (vector
   `c-SEA-4.captain-arrival-170.93.tsv`). The member records and the
   new walk stay (not freed by 170.97).
+  The same reach test is made against a waypoint of its high-level
+  path, and there it only ends the segment: it stands that update, the
+  test point becomes the next goal, and it searches at its next
+  update (SPEC-0020, "End of a walk within its reach distance"). Read in
+  `c-SEA-4`, Undead captain on the way home (reach 15.625 cells = 500,
+  speed 15.625): 189.679596 15.744 from the waypoint (10224, 5616), walks
+  on; 189.709534 15.276, stands; 189.739471 search, test point now (9456,
+  5360) (vector `c-SEA-4.undead-home-agents-188.51-190.19.tsv`).
 - **When the cluster group is freed.** The group counts the clusters
   that belong to it: the clusters of members' move requests made
   through the group order. Members that keep their current order add

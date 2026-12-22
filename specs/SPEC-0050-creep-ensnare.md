@@ -168,6 +168,9 @@ not for this.
   (point (11000.32, 6071.17)) turned it to its first path point (10800,
   5904) in the updates 186.261703 and 186.291641 (vector
   `c-SEA-4.ghoul43329-heading-186.20-188.61.tsv`).
+  An order to a tree given while it is ensnared is different: no path,
+  it only turns to the tree and the order ends (SPEC-0029, "A held
+  worker ordered to a tree").
 
 - Only the trapper that was already attacking cast. Its camp mate
   40672 had its units handed at 171.0, before the camp acquired, and

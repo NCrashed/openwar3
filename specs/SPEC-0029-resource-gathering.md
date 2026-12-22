@@ -1257,6 +1257,33 @@ of its workers the job it gave or counted in the previous pass.
   - 43329 was ensnared: its order on the tree is made as a walk (19
     records), not as a harvest, and ends at 190.133652. The next passes
     order it again (191.10, 193.10).
+- **A held worker ordered to a tree.** When the unit cannot move at the
+  moment of the order (Ensnare here), the walk to the tree gets an
+  unlimited reach instead of the reach of the work. The unit counts as
+  near enough from the start, so no path is searched, neither high-level
+  nor local, and the point it turns to is the tree's own place. At each
+  movement update:
+  1. the arrival test: the angle from the heading to the tree is within
+     0.2 (the common rule, SPEC-0020). If it passes, the order ends in
+     that update. No chopping starts, and the heading stays.
+  2. if it fails, the unit turns toward the tree by at most its turn rate
+     (ghoul 0.5) and waits for the next update.
+
+  The test comes before the turn, so an order that needs a turn ends at
+  the update after the last one. The walk records go one update after the
+  order's end. `c-SEA-4` ghoul 43329 (vector
+  `c-SEA-4.ghoul43329-held-tree-orders-190.06-193.22.tsv`):
+
+  | order | tree, cells | angle at each update | ends |
+  |---|---|---|---|
+  | 190.098724 | 20850 (688, 532) | -0.3046, 0 | 190.128662 |
+  | 191.096649 | 1229 (674, 562) | -0.7093, -0.2093, 0 | 191.181473 |
+  | 193.097488 | 20983 (684, 516) | 0.8273, 0.3273, 0 | 193.162354 |
+
+  The unlimited reach is chosen when the order is given; that other
+  walks to a target (attack, build) of a held unit do the same is likely
+  and was not seen. A walk to a point, and a walk that began before
+  the unit was held, keep their own reach and path (SPEC-0050, edge cases).
 - **A job for a worker that carries a load.** When the AI gives a job to a
   worker (also when a builder is released) and the worker carries gold or
   lumber, it gets only the return order 852660, without a target. When

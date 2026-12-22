@@ -188,9 +188,15 @@ hits in between made no call, among them rifleman 8's at 24.1098976
 the same unit in that window matched this rule.
 
 **Creeps: 0.5 s, and every call counts.** For the creeps of a camp the
-timer is 0.5 s. Which unit property selects 0.5 s instead of 3.0 s is not
-identified; all eight creeps of `c-RZJ-1` have it, the player units of
-the tests above do not. The timer belongs to the calling unit and is
+timer is 0.5 s, and so it is for the units of a computer player: the
+same unit property selects both (it also selects the call radius of
+900, "Reach" below, once the neutral players are taken out). All eight
+creeps of `c-RZJ-1` and murloc 36758 of `c-SEA-4` have it, the player
+units of the tests above do not. In `c-SEA-4` 170 .. 200 the members of
+two computer attack groups called again 0.54 s and more after a call,
+and never within 0.5 s of one (vector
+`c-SEA-4.member-calls-170-200.tsv`); the Blood Mage's timer was read as
+0.5 s at 188.901215. The timer belongs to the calling unit and is
 started by every call it makes: for a hit on itself, for an acquisition
 (SPEC-0030), and when another creep's call reaches it. A creep reached
 by a call calls in turn (the chain under "Order of the responders"),

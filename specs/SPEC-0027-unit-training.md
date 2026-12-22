@@ -342,10 +342,10 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      test kept 36818 at 181.0, when 36720 (farther) was handed.
      The whole enemy step (all items of this list) also runs with the
      attacker as the enemy whenever a member makes a call for help
-     (SPEC-0019 "Call cooldown": a damaged unit calls at most once in
-     3.0 s). Read in `c-SEA-4` 170 .. 200 for all 41 calls of both attack
+     (SPEC-0019 "Call cooldown": a damaged unit of a computer
+     player calls at most once in 0.5 s). Read in `c-SEA-4` 170 .. 200 for all 41 calls of both attack
      groups' members: every call ran the step; none of the 22 hits inside a
-     member's 3.0 s timer did (vector `c-SEA-4.member-calls-170-200.tsv`);
+     member's 0.5 s timer did (vector `c-SEA-4.member-calls-170-200.tsv`);
   1b. the enemy is the next target: nothing;
   2. the captain has no member: nothing;
   3. no target, or the target can no longer be attacked: the enemy

@@ -131,6 +131,10 @@ not for this.
     - held, launched 191.520767 from (466.640625, 121.718750) at
       (469.262451, 139.520309), 17.9936 cells: no step at all, due
       191.904630, arrival 191.904968.
+  - The launch place is not the creep's own place. 36788 stood at
+    (467.143066, 122.223778), so the missile started 0.71 cells (22.8)
+    away from it, on the far side from the target; from its own place the
+    net would arrive two ticks earlier. The offset rule was not read.
 - **The order's end** comes after the backswing (`castbsw` 0.51): at
   173.712891 the order's kept records go (77750, 77748, 77747, 77746,
   77745, 77743).

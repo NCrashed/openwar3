@@ -71,7 +71,7 @@ gives that order; the "list" column says who uses a part.
 | 14 | the candidate attacks an allied hero of the rater | B |
 | 15 | the candidate can hit the rater (as 31, copied up) | B |
 | 16 | in range (the range test of SPEC-0019); "no" when part 2 applies (part 2 ranks higher anyway) | C |
-| 17 | the candidate has a poison ability without the poison buff | B |
+| 17 | the rater has a poison attack and the candidate does not carry its poison buff yet (see "Poison attackers") | B |
 | 18 | the candidate is not ensnared (no `Bens` buff) | B |
 | 19 | damage multiplier at least 2.0, the candidate can move | as 12 |
 | 20 | damage multiplier at least 1.5, the candidate can move | as 12 |
@@ -140,6 +140,24 @@ the range test; a current target out of range does not get it.
   equal keys. The nearer footman won.
 - `c-RXD-1`, `c-RZH-1`: the raters are creeps of level 1 to 3 or player
   units, so parts 16, 21, 25, 26 and 31 (list C) do not occur.
+
+### Poison attackers
+
+Part 17 belongs to the rater: a unit whose attack poisons prefers a
+target that it has not poisoned yet, also over its current target in
+range (part 17 ranks above 33 and 35). So it moves on to a fresh target
+when one is offered. Read in `c-SEA-4`, nightcrawler murloc 36720
+(ability `ACvs`), vector `c-SEA-4.murloc-targets-189.23-192.31.tsv`:
+
+- footman 42667 has the part at 189.240509 and 189.460052, before
+  36720's first hit on it (190.248413), and no longer at 190.462967;
+- 189.240509, its own check: 42667 with the part beats the Blood Mage,
+  its target until then, who does not have it;
+- 191.979813, a camp mate's find: footman 43219 has the part and is out
+  of range; 42667, the current target in range, does not. 36720 changes
+  to 43219;
+- the same footman offered to murlocs 36818 and 36758 in the same event
+  does not have the part, and both keep their targets.
 
 ## Edge cases
 

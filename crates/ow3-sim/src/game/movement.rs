@@ -628,6 +628,10 @@ pub(super) fn next_given(state: &mut State, h: u32) -> u64 {
 /// follow it. A unit that is moving takes the order at its next update.
 fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2]) -> bool {
     let taken = order_given(state, h, order, order_id, target);
+    if taken && order_id == ORDER_MOVE {
+        let q = state.event_time.unwrap_or_else(|| state.timers.time());
+        move_hold(state, h, q);
+    }
     // A new order arms the hero's automatic Carrion Beetles check
     // (SPEC-0041); an acquisition is none.
     if taken && order_id != 0 && !state.beetles_quiet {
@@ -6007,6 +6011,13 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 // Blademaster at his point in 1573).
                 // A move of its own, as a creep's return home, too (2616).
                 let attack_move = u.attack_move.take().is_some();
+                if m.order_id == ORDER_MOVE {
+                    let q = state.update_time;
+                    move_hold(state, h, q);
+                }
+                let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
+                    continue;
+                };
                 if u.entries.flee_order {
                     // Its walk goes before the orders its end gives (c-SEA-4:
                     // footman 41519's re-given attack walk of 187.519089 kept
@@ -10699,5 +10710,34 @@ pub(super) fn no_reaction(state: &mut State, h: u32) {
         m.reaction = None;
         m.reaction_end = None;
         m.swing_waits = false;
+    }
+}
+
+/// The cooldown a `move` order sets on a ranged attack (SPEC-0019, "A move
+/// order holds a ranged attack for 0.5 s").
+const MOVE_HOLD: f32 = 0.5;
+
+/// A `move` order of unit `h` starts or ends at queue time `q`: a ranged
+/// weapon's cooldown runs to 0.5 s from then if it would end earlier (c-SEA-4:
+/// the Blood Mage's move away ended at 188.062881, its swing at 188.562881).
+/// PROVISIONAL: ranged is taken as a weapon with a missile or artillery; which
+/// kinds the game leaves out is not read.
+fn move_hold(state: &mut State, h: u32, q: u32) {
+    let Some(u) = state.unit(Some(h)) else {
+        return;
+    };
+    let Some(weapon) = super::attack::weapon_for(state, u.type_id, None)
+        .filter(|w| w.kind != crate::data::WeaponKind::Normal)
+    else {
+        return;
+    };
+    let end = add(q, MOVE_HOLD.to_bits());
+    let point = super::attack::ticks(weapon.damage_point);
+    let ready = state.ticks + super::attack::ticks(MOVE_HOLD.to_bits()) + point;
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && real_of(u.cooldown_end) < real_of(end)
+    {
+        u.cooldown_end = end;
+        u.weapon_ready = u.weapon_ready.max(ready);
     }
 }

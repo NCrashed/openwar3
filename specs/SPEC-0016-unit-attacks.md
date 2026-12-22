@@ -190,6 +190,13 @@ damages at its damage point like a melee one (above).
     186 from its target at the launch, 58 after the first step and hit
     at 2.0 s, the other 302 at the launch, 172 after the first step, 47
     after the second, and hit right after 2.1 s.
+    The re-aim at a step is made only when the target's speed is above 0
+    then. For a target that does not move, the first timer of
+    `L / Missilespeed` stays and the missile arrives when it expires,
+    between two steps (SPEC-0050, "The missile", read for Ensnare; the
+    projectile is shared by all homing missiles, but the Blood Mage's
+    attack missile of `c-SEA-4` 180.962723 still re-aimed at two steps
+    after its target seemed to stand, so the speed value there is open).
   The rule "below 90 no flight" above is the same test (`L` below
   `Missilespeed * 0.1`) made at the launch.
 - Artillery (`weapTp1` artillery, mortar team `hmtm`: `dmgpt1` 1.0 s,

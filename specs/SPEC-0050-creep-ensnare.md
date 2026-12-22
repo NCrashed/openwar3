@@ -119,6 +119,18 @@ not for this.
   0.5) after the cast start. It flies at 1500 and homes. It arrives at
   173.498245, 0.30 s later. The launch takes the missile's records
   (four parts and the missile).
+  - The re-aim every 0.1 s (SPEC-0016) is made only when the target's
+    speed is above 0 at that moment. On a target that stands or is held
+    the missile keeps its launch timer: it arrives in the first tick at
+    or after launch + distance / 1500, not on a 0.1 s step.
+  - Both cases on footman 41519 in `c-SEA-4` (vector
+    `c-SEA-4.ensnare-flights-41519-189.09-191.905.tsv`):
+    - walking, launched 189.090820: steps 189.190811 (7.695 cells left)
+      and 189.290802 (2.013 left, less than a step of 4.6875), arrival
+      in that step's event, 189.295395;
+    - held, launched 191.520767 from (466.640625, 121.718750) at
+      (469.262451, 139.520309), 17.9936 cells: no step at all, due
+      191.904630, arrival 191.904968.
 - **The order's end** comes after the backswing (`castbsw` 0.51): at
   173.712891 the order's kept records go (77750, 77748, 77747, 77746,
   77745, 77743).
@@ -155,6 +167,24 @@ not for this.
     18).
   - The missile's five records stay 5 s after the arrival (freed at
     178.497940).
+- **A net on a target already ensnared** keeps the old buff and starts
+  its time anew. Nothing else changes: no new records, no stop, no new
+  order or walk, no new effect images; the order and the attack target
+  stay. `c-SEA-4` 41519: buff 83900 .. 83902 of 189.295395 (due to end at
+  199.295) is hit again at 191.904968 and ends at 201.904266, 10 s after
+  the second hit. The second missile's records go 5 s after its arrival
+  as usual.
+- **Two notices per hit.** Every net hit, on a free or a held target,
+  tells the target twice that it was attacked by the caster, first before
+  and then after the buff. The first makes its call for help (SPEC-0019)
+  and starts the call timer. The second finds that timer running and
+  makes no call. Seen at 173.498245, 189.295395 and 191.904968.
+- **The target's mark.** The first Ensnare order on a unit makes a mark
+  on it; further orders on the same unit share it, and it goes with the
+  end of the last of them. `c-SEA-4` 41519: made at 188.003082 by 36758's
+  order (83227), shared by 36788's of 189.504959, freed at 191.969925 with
+  that order's kept records (84033, 84035 .. 84038), 0.449 s after the
+  launch (`castbsw` 0.45).
 - **After the cast** the creep goes back to fighting as after any spell
   order; when exactly was not read. Its next Ensnare is possible 10 s
   later.

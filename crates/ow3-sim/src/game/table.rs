@@ -2536,6 +2536,17 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
             .iter()
             .any(|&a| ability_code(state, a) == *b"Awha")
     });
+    // A computer's hero learns its first ability within its making (the
+    // tail above): the parts of it stay (c-SEA-4: the Blood Mage's Flame
+    // Strike watch 64940 of 118.763168, fired at 191.959854).
+    let learned = if crate::data::is_hero(type_id) {
+        entries_of_skills(state, h)
+    } else {
+        UnitEntries::default()
+    };
+    watches.extend(learned.mana_watches);
+    death_first.extend(learned.death_first);
+    death_late.extend(learned.death_late);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries = UnitEntries {
             id: Some(id),
@@ -2591,6 +2602,8 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
             death_late,
             death_mana,
             mana_watches: watches,
+            watch_checks: learned.watch_checks,
+            watch_base: learned.watch_base,
             // The two records observed leaving and returning around a wisp's
             // arrival at an entangled mine (c-SEA-1, hub #15).
             wisp_arrival: if wisp {
@@ -2942,6 +2955,12 @@ fn day_parts(state: &super::State, type_id: i32) -> (bool, usize, bool) {
         }
     }
     (night, watches, ensnare)
+}
+
+/// The entries unit `h` has so far, taken from it: those of the abilities
+/// it learned before the rest of its parts are stored.
+fn entries_of_skills(state: &mut super::State, h: u32) -> UnitEntries {
+    entries(state, h).map(std::mem::take).unwrap_or_default()
 }
 
 /// The entries of unit `h`, if it is one.
@@ -12084,6 +12103,19 @@ pub(super) fn member_attacked(state: &mut super::State, target: u32, attacker: u
         }
         super::movement::captain_target_retaken(state, h, at, Some(attacker));
         walk_made_at_order(state, h);
+    }
+}
+
+/// An Ensnare hits `target`, held by one already: the net's missile parts go
+/// 5.0 s later, and the buff ends 10.0 s after this hit.
+pub(super) fn ensnared_again(state: &mut super::State, target: u32, missile: &[u32], at: u32) {
+    for &e in missile {
+        state
+            .table
+            .free_at_q(ow3_math::add(at, 5.0f32.to_bits()), e, "missile");
+    }
+    if let Some(e) = entries(state, target) {
+        e.ensnare_until = ow3_math::add(at, 10.0f32.to_bits());
     }
 }
 

@@ -1655,11 +1655,11 @@ pub(super) fn launch_spell(
     speed: u32,
     effect_q: u32,
 ) -> Option<Missile> {
-    // It flies straight at the target's position at the launch, from the
-    // caster's position floored to 1/128 cell, at its speed (SPEC-0037,
-    // "Flight").
-    let u = state.unit(Some(h))?;
-    let from = [u.x, u.y];
+    // It flies straight at the target's position at the launch, from where
+    // the caster is drawn floored to 1/128 cell, at its speed (SPEC-0037,
+    // "Flight"; c-SEA-4: the murlocs' nets, half a cell off their centres
+    // on both axes, SPEC-0050).
+    let from = drawn_position(state, h);
     let to = super::movement::position_of(state, target)?;
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let cells = |p: [u32; 2]| super::movement::relative(p, min).map(|c| mul(c, CELLS));
@@ -1757,6 +1757,15 @@ pub(super) fn spell_hit(
                 .stepped_at
                 .or(s.event_time)
                 .unwrap_or_else(|| s.timers.time());
+            // One held already keeps its order: only its call and the buff's new
+            // end (SPEC-0050; c-SEA-4: footman 41519 at 191.904968, no record).
+            if s.unit(Some(target)).is_some_and(|u| {
+                f32::from_bits(u.entries.ensnare_until) > f32::from_bits(at)
+            }) {
+                super::movement::retaliate(&mut s, target, h, None);
+                super::table::ensnared_again(&mut s, target, &objects, at);
+                return;
+            }
             // Reached at a step of the flight, it stops at the end of that
             // step's tick (c-SEA-4: ghoul 43329 at 186.246735, at (10752.27,
             // 5909.13)).

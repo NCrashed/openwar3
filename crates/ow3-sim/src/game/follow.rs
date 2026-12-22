@@ -80,6 +80,9 @@ pub struct Follow {
     /// The segment goal in cells, and whether it is the order point.
     goal: [u32; 2],
     final_goal: bool,
+    /// The waypoint a cast walk came within its reach of (`segment_reached`):
+    /// its reach tests use the order goal from then on (SPEC-0050).
+    way_passed: Option<[u32; 2]>,
     /// The local path in cells, whether it ends short of its goal, and the
     /// point walked to.
     local: Vec<[u32; 2]>,
@@ -1105,6 +1108,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     let others = others(state, walker.handle);
     let grid = state.grid.as_ref().unwrap();
     let held = state.path_holds.remove(&walker.handle);
+    let way_passed = state.ways_passed.remove(&walker.handle);
     let mut follow = state.paths.remove(&walker.handle).unwrap_or_else(|| {
         let (waypoints, reached) = high.flatten().map_or_else(
             || (Vec::new(), false),
@@ -1116,6 +1120,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             current: 0,
             goal: order_cells,
             final_goal: true,
+            way_passed,
             local: Vec::new(),
             partial: false,
             stuck: false,
@@ -1435,6 +1440,11 @@ fn decide(
     let held = tick < follow.hold_until && !follow.local.is_empty() && !follow.new_group;
     if follow.next == Next::Search && !held {
         if tick < follow.hold_until {
+            // A cast walk turns to its order point meanwhile (c-SEA-4: murloc
+            // 36758 at 188.152771, heading 2.005695).
+            if walker.cast {
+                return Steer::Stand(walker.order);
+            }
             return Steer::Stand(segment_goal);
         }
         if shared.budget.used[usize::from(shared.kind & 0xF)] > BUDGET {
@@ -2905,13 +2915,23 @@ pub(super) fn keep_hold(state: &mut State, h: u32) {
 /// segment that ends at a waypoint.
 pub(super) fn segment_goal(state: &State, h: u32) -> Option<[u32; 2]> {
     let f = state.paths.get(&h)?;
-    (!f.final_goal).then(|| to_world(f.goal))
+    // Against the order goal while its search is held, and once the waypoint
+    // was reached (c-SEA-4: murloc 36758 from 188.152771, walking to the same
+    // waypoint again from 188.332397).
+    (!f.final_goal && f.next == Next::Walk && f.way_passed != Some(f.goal)).then(|| to_world(f.goal))
 }
 
-/// Unit `h` reached its segment's waypoint: the next update takes its next
-/// segment.
+/// Unit `h` came within its reach of its segment's waypoint: it asks for a
+/// new path from where it stands, a search of the old one still held staying
+/// held (SPEC-0020, "End of a walk within its reach distance" and "Search
+/// throttle"; c-SEA-4: murloc 36758 at 188.122833, searched at 188.028030,
+/// standing to 188.332397). Its walk stays.
 pub(super) fn segment_reached(state: &mut State, h: u32) {
-    if let Some(f) = state.paths.get_mut(&h) {
-        f.next = Next::Segment;
+    keep_hold(state, h);
+    if let Some(f) = state.paths.remove(&h) {
+        state.ways_passed.insert(h, f.goal);
+    }
+    if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.entries.walk_ready = true;
     }
 }

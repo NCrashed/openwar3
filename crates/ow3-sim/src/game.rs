@@ -1212,6 +1212,9 @@ pub struct State {
     /// The held searches of units whose path went with a new group: the
     /// tick their next search may run (SPEC-0019, "A held search").
     path_holds: std::collections::BTreeMap<u32, u64>,
+    /// The waypoint a cast walk reached, for its next path
+    /// (`follow::segment_reached`).
+    ways_passed: std::collections::BTreeMap<u32, [u32; 2]>,
     /// Units whose group was made by the chase right after a swing with
     /// the target in reach: no search and no look-ahead until their next
     /// group (SPEC-0021).
@@ -1753,6 +1756,7 @@ impl State {
             budget: follow::Budget::default(),
             paths: std::collections::BTreeMap::new(),
             path_holds: std::collections::BTreeMap::new(),
+            ways_passed: std::collections::BTreeMap::new(),
             quiet_paths: std::collections::BTreeSet::new(),
             mirrors: Vec::new(),
             call_acquired: Vec::new(),
@@ -1997,6 +2001,7 @@ impl State {
     /// and its walk's objects go (SPEC-0024, "Walks").
     fn drop_path(&mut self, h: u32) {
         self.paths.remove(&h);
+        self.ways_passed.remove(&h);
         table::walk_dropped(self, h);
     }
 

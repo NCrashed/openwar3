@@ -1283,6 +1283,23 @@ An idle unit with a weapon attacks an enemy unit on its own:
   but its swing at footman 5 started in the callback of its old
   cooldown at 12.2299929 (the last swing at footman 4 at 10.6299929
   plus `cool1` 1.6), the hit at 12.5599929.
+- **A move order holds a ranged attack for 0.5 s.** When a `move`
+  order (851986) starts or ends, a unit with a ranged weapon gets its
+  cooldown timer set to 0.5 s from that queue time. It is set only if
+  less than that is left of the running cooldown. A melee unit does not
+  get it. The expiry acts as any cooldown expiry (above): a unit that is
+  ready swings in it. Read in `c-SEA-4` (vector
+  `c-SEA-4.bloodmage42608-swing-188.05-189.00.tsv`): the Blood Mage's
+  move away ends at 188.057968 (queue 188.062881), its old cooldown
+  having run out at 188.017014. The timer is set to 0.5 s. It faces
+  its target at 188.272873 and does not swing. It switches target at
+  188.442169 and is ready again at 188.452866. It swings at the expiry,
+  188.562881. Footman 43219's move away ended at 188.182709 with no such
+  timer. Not read: whether every ranged weapon type has it (the game
+  leaves out some kinds, not decoded), a player's `move`, and other
+  orders. That the start of the move sets it too is from the code path
+  only (static reading): in the one ranged case (187.279587) more was left of the
+  cooldown.
 - **The chase at the expiry.** The expiry's callback itself runs the
   attack start on the held target, also for a unit that stands waiting
   for the cooldown after a swing. In reach, the swing (or the steps of

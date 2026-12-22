@@ -1114,6 +1114,9 @@ pub struct UnitEntries {
     /// The unit target of the attack order it had before its move away,
     /// resumed at the move's end (`flee_arrived`).
     pub flee_resume: Option<u32>,
+    /// The ability target record of its Ensnare order (`creep_ensnare_ordered`),
+    /// while that order holds it.
+    pub ability_target: Option<u32>,
     /// The next update a walk made in the cluster pass put off
     /// (`movement::first_step_cycle_later`).
     pub delayed_update: Option<u64>,
@@ -11691,7 +11694,30 @@ pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32) {
     let order = state.table.take(tick, "ensnare order: target");
     let action = state.table.take(tick, "ensnare order: task action");
     let ability = state.table.take_n(tick, 3, "ensnare order: ability tasks");
-    let targets = state.table.take_n(tick, 3, "ensnare order: target records");
+    // The ability target is one per target unit: a cast on a unit another
+    // cast is already on takes over that one, freed with its own order
+    // (c-SEA-4: murloc 36758's 83227 on footman 41519, kept over its end at
+    // 189.539978 to the end of 36788's order at 191.969925).
+    // PROVISIONAL: the later cast is taken to end last.
+    let target = super::cast::cast_target(state, h);
+    let other = state.units.iter().copied().find(|&o| {
+        o != h
+            && target.is_some()
+            && super::cast::cast_target(state, o) == target
+            && state
+                .unit(Some(o))
+                .is_some_and(|u| u.entries.ability_target.is_some())
+    });
+    let shared = other
+        .and_then(|o| entries(state, o))
+        .and_then(|e| {
+            let shared = e.ability_target.take()?;
+            e.order.retain(|&x| x != shared);
+            Some(shared)
+        });
+    let n = if shared.is_some() { 2 } else { 3 };
+    let mut targets = state.table.take_n(tick, n, "ensnare order: target records");
+    targets.extend(shared);
     let rest = state.table.take_n(tick, 6, "ensnare order: tasks");
     walk_made_at_order(state, h);
     state.table.defer(action, "ensnare order: task action");
@@ -11719,6 +11745,7 @@ pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32) {
     // 77747 .. 77745, 77743 at 173.712891).
     if let Some(e) = entries(state, h) {
         e.cast_start = vec![targets[1]];
+        e.ability_target = Some(targets[2]);
         e.order = [targets[2], targets[0], ability[2], ability[1], ability[0], order].to_vec();
     }
 }
@@ -11928,10 +11955,15 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     ensnare_images_kept(state, &images, at);
     state.table.defer(short[1], "ensnare: short order");
     let old = entries(state, target).map(|e| {
-        let mut old: Vec<u32> = std::mem::take(&mut e.captain_tasks)
-            .into_iter()
-            .rev()
-            .collect();
+        // Its last target's object first (c-SEA-4: footman 41519's 83740 at
+        // 189.295486).
+        let mut old: Vec<u32> = e.current.take().into_iter().collect();
+        old.extend(std::mem::take(&mut e.captain_tasks).into_iter().rev());
+        // An attack its captain gave again: its kept parts from the last, the
+        // order target kept (83086 .. 83082, 83081 to 202.418198).
+        if e.captain_cleanup.is_empty() && e.order.len() == 6 {
+            old.extend(e.order.drain(1..).rev());
+        }
         let cleanup = std::mem::take(&mut e.captain_cleanup);
         old.extend(cleanup.iter().skip(1).take(5).copied());
         // Its first and its order target stay (c-SEA-4: 42460's 77312 to

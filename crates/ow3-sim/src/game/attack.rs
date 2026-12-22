@@ -1725,8 +1725,17 @@ pub(super) fn spell_hit(
                 .or(s.event_time)
                 .unwrap_or_else(|| s.timers.time());
             super::table::member_attacked(&mut s, target, h);
+            // The hit is answered as any other, with its call for help, before
+            // the buff (SPEC-0019, "Retaliation and call for help"; c-SEA-4:
+            // footmen 43219 and 41519 taking murloc 36758 at 189.295395).
+            super::movement::retaliate(&mut s, target, h, None);
             super::table::ensnared(&mut s, target, &objects, at);
             super::movement::stop(&mut s, target);
+            // Its next search is of the walk made with the hit (c-SEA-4: footman
+            // 41519 at 189.320343, no walk of its own).
+            if let Some(Object::Unit(u)) = s.objects.get_mut(&target) {
+                u.entries.walk_ready = true;
+            }
         }
         return;
     }

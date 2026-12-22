@@ -8013,6 +8013,23 @@ fn builds(state: &State, h: u32) -> bool {
 /// The late captain records due in this tick (`State::late_due`).
 fn late_records_freed(state: &mut State) {
     let tick = state.table.now;
+    // The walks of builders that started take their place among the walks the
+    // visits free, the newest first (c-SEA-4: peon 42457's 83893, 83892 before
+    // murloc 36720's 83860, 83859 at 189.380219); with none freed there they go
+    // after the visits (acolyte 33563's 68818, 68817 at 140.062775).
+    if let Some(newest) = table::newest_visited_walk(state) {
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_build_followups)
+            .into_iter()
+            .partition(|(at, _)| *at <= state.ticks);
+        state.ai_build_followups = later;
+        for e in due.into_iter().flat_map(|(_, entries)| entries) {
+            if newest > state.table.creation_of(e) {
+                state.table.cluster_due.push(e);
+            } else {
+                state.table.free(tick, e, "AI build: retained plan");
+            }
+        }
+    }
     let due = std::mem::take(&mut state.late_due);
     if due.is_empty() {
         return;

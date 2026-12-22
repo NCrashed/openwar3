@@ -4687,20 +4687,22 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if let Order::Build { type_id } = m.order
             && !m.arrived
             && !waiting
-            && !ai_plan_pending
         {
             let site = relative(m.target, min);
             let (dx, dy) = (sub(site[0], here[0]), sub(site[1], here[1]));
             if real_of(add(mul(dx, dx), mul(dy, dy))) <= BUILD_REACH_SQUARED {
                 let off = super::facing::angle_difference(angle(dx, dy), normal(m.heading));
-                if real_of(off).abs() <= real_of(FACING_SITE) {
+                let facing = real_of(off).abs() <= real_of(FACING_SITE);
+                if !facing {
+                    motion(&mut m, site, false, speed, limit, turn_rate, window);
+                    turning_to_site = true;
+                } else if !ai_plan_pending {
+                    // (An AI plan starts at the visit: `builder_at_site`.)
                     state.starting.push((h, type_id, m.target));
                     m.walking = false;
                     m.velocity = [0, 0];
-                } else {
-                    motion(&mut m, site, false, speed, limit, turn_rate, window);
+                    turning_to_site = true;
                 }
-                turning_to_site = true;
             }
         }
         // A worker reaching its mine, tree or drop-off stands there; what it
@@ -6913,7 +6915,16 @@ pub(super) fn attack_moves(state: &mut State) {
             // PROVISIONAL: the target is gone without a hit of this unit
             // (not measured); it walks on.
             _ => {
+                // One ensnared was given this order with its walk at the hit
+                // (`table::ensnared`): its next search makes no other.
+                let kept = state.unit(Some(h)).is_some_and(|u| {
+                    u.entries.walk_ready
+                        && real_of(u.entries.ensnare_until) > real_of(state.move_clock)
+                });
                 order(state, h, Order::Point, ORDER_ATTACK, a.point);
+                if kept && let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                    u.entries.walk_ready = true;
+                }
             }
         }
     }
@@ -9859,11 +9870,28 @@ fn builder_at_site(state: &mut State, plan: &mut super::AiBuild) -> bool {
     let near = real_of(add(mul(dx, dx), mul(dy, dy))) <= 100.0 * 100.0;
     // (A plan with start checks starts by them: `ai_build_checks_due`.)
     let near = near && !state.ai_build_checks.iter().any(|&(_, w)| w == plan.1);
-    if near {
-        let facing = u.movement.map_or(u.facing, |m| m.heading);
-        plan.4 = [u.x, u.y, facing];
+    if !near {
+        return false;
     }
-    near
+    // Facing away it turns on the spot first (SPEC-0026; c-SEA-4: peon 42457
+    // ordered at 189.265457 0.91 rad off its Burrow, started at 189.350281),
+    // and the test is on the heading before the update's turn.
+    let turned = u
+        .movement
+        .is_some_and(|m| !m.walking && m.next_update > state.ticks);
+    if turned {
+        return false;
+    }
+    let facing = u.movement.map_or(u.facing, |m| m.heading);
+    let site = angle(sub(plan.3[0], u.x), sub(plan.3[1], u.y));
+    if u.movement.is_some()
+        && real_of(super::facing::angle_difference(site, normal(facing))).abs()
+            > real_of(FACING_SITE)
+    {
+        return false;
+    }
+    plan.4 = [u.x, u.y, facing];
+    true
 }
 
 /// The removals past which the reach test of `ai_site` fails: more than 15.

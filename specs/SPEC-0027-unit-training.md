@@ -649,8 +649,10 @@ case with a next target is under "The next target" above).
 
 Not sent home: ghoul 42830, which was casting Cannibalize (order
 852188), and the beetle 39552 (a summon of the Crypt Lord; it kept its
-attack-move). Why the beetle is skipped (summon, or not a member) was
-not read. There is no group walk, no member records and no new target.
+attack-move). The beetle is a member and is counted; the home order
+leaves out members that have the timed life buff (the rule was read, the
+buff on the beetle was not looked at; its summon duration is 0 in the
+data). There is no group walk, no member records and no new target.
 Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
 
 **After that** (`c-SEA-4`, Undead; vectors
@@ -662,8 +664,8 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
   between steps at most direction changes. It stands from 193.287094 at
   (9094.0, 5261.5), 488 short of the home. It moves again at 201.534943
   after the next `AttackMoveKill`.
-- `CaptainRetreating` returns true at 189.43, 191.43 and 193.43 and
-  false at 195.43. `CaptainIsEmpty` returns false at every call 180.43 ..
+- `CaptainRetreating`: see "The retreat state" below.
+  `CaptainIsEmpty` returns false at every call 180.43 ..
   188.43 (one a second while the attack ran).
 - The ghouls walking home are given order 851971 on trees at
   190.103714 (43414, 43329, 42894, 33702, 42460; 43329 again at 191.10
@@ -671,14 +673,55 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
   which takes them out of the captain's group (SPEC-0029 "Ghouls and
   captain groups"). The group keeps the Crypt Lord, 42830 and the beetle.
   The Crypt Lord walks on to the home (order ends 199.224747).
-- 193.676285: the beetle gets `move` to the captain unit.
+- 193.671295 (visible 193.676285): the beetle reaches the end of its old
+  attack-move and gets `move` to the captain unit ("A member without an
+  order" below).
 - 198.431396: `InitAssault` and `AddAssault` again. The idle members get
   `move` to the captain unit at 198.436386 (42894 gets 852660 first, as
   in `AddAssault`). 201.430161: `AttackMoveKill` on a new creep.
 
-Open: why the agent stops short of the home; whether `CaptainRetreating`
-turns false on the agent's arrival or later; the home with several
-mines.
+**The retreat state** (what `CaptainRetreating` returns; vector
+`c-SEA-4.captain-retreat-188.5-209.tsv`, both attack captains):
+
+- The captain walks home with a reach of 500: its agent stops at the
+  first update whose place is within 500 of the home (502.9 before,
+  488.0 at the stop). "At home" everywhere below means a distance of at
+  most 500.
+- Set: when the captain is sent home and has at least one member, in the
+  same event as the home order. Undead 188.502045, Human 202.418106,
+  each at the death of the last target.
+- Cleared: when a member enters the captain's inner range (975, checked
+  at whole seconds) and at that moment the captain is at home and the
+  number of members inside is at least half the member count, rounded
+  down. The same test is made when a home order is given and when the
+  captain arrives. A new target also clears it (rule read, not seen as
+  the cause here).
+- The captain's arrival alone does not clear it. Undead: 3 members, so
+  1 is needed; at the arrival (193.282104) 0 were inside, because the
+  captain is faster than its group. The Crypt Lord entered at 194.000000
+  and the state was cleared then.
+- Mortar teams, catapults, meat wagons and ballistae are not counted as
+  inside (rule read, no case seen).
+
+**While the group walks home:** when a member leaves the outer range
+(1175) and more than a tenth of the members (rounded down) are outside
+the inner range, all members get the home order again, except those with
+the timed life buff. A member that already has that order is skipped, so
+usually nothing changes. Seen at 192.0 (Undead), 207.0, 208.0 and 209.0
+(Human; at 207.0 it changed the Blood Mage's order).
+
+**A member without an order.** When a member's order ends and no other
+order follows:
+
+1. not inside the inner range: `move` (851986) to the captain unit
+   (beetle 193.671295, Blood Mage 198.800629);
+2. inside, and the captain has a target: an order for the target;
+3. inside, no target, the captain not yet at the place it was sent to:
+   the captain's last kind of order (here `move`) on the captain unit
+   (Blood Mage 204.498779);
+4. inside, no target, the captain there: nothing.
+
+Open: the home with several mines.
 
 #### Heroes take items
 

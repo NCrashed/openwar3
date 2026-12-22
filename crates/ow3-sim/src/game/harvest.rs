@@ -4136,3 +4136,16 @@ fn drop_off_cost(state: &mut State, h: u32, from: [u32; 2], to: [u32; 2], limit:
     let cost = cost.unwrap_or_else(|| squared(from, to).sqrt() / 32.0);
     (cost <= limit).then_some(cost)
 }
+
+/// Whether a critter's move, a building's step or a mine's payment of this
+/// tick comes after queue time `after`.
+pub(super) fn later_queue_events(state: &State, after: u32) -> bool {
+    let end = f32::from_bits(add(state.move_clock, crate::timers::TICK));
+    let later = |at: u32| f32::from_bits(at) > f32::from_bits(after) && f32::from_bits(at) <= end;
+    state.critters.values().any(|&(at, _)| later(at))
+        || state.building_steps.iter().any(|&(at, _)| later(at))
+        || state.blight_checks.iter().any(|&(at, _)| later(at))
+        || state.paying.values().any(|p| {
+            p.expiry.is_some_and(later) || p.joining.iter().any(|&(_, at)| later(at))
+        })
+}

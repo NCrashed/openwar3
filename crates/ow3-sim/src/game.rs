@@ -3183,7 +3183,12 @@ impl<'a> Game<'a> {
         // before peasant 43733's felling hit at q 185.826172).
         let check = movement::first_check(&self.state.borrow());
         harvest::trees_hit_before(&mut self.vm, &self.state, check, true);
-        harvest::mines_left_before(&mut self.vm, &self.state, None);
+        // So do the workers coming out of their mines (c-SEA-4: murloc 36720's
+        // check at q 189.241669 before peasant 43619 out at q 189.244217).
+        // PROVISIONAL: not with a critter's move, a building's step or a payment
+        // after the check: those still run here, ahead of the checks.
+        let bound = check.filter(|&c| !harvest::later_queue_events(&self.state.borrow(), c));
+        harvest::mines_left_before(&mut self.vm, &self.state, bound);
         // The critters' wanders due before a building's step come first
         // (c-SEA-2: nsea 9549 at q 6.516141 before the Ziggurat's first alarm
         // check at q 6.518315).
@@ -3211,6 +3216,7 @@ impl<'a> Game<'a> {
         // (c-RZJ-1: a hit at 13.319974 before a chase at 13.319983).
         let expiry = movement::next_cooldown_expiry(&self.state.borrow());
         if let Some(e) = expiry {
+            harvest::mines_left_before(&mut self.vm, &self.state, Some(e));
             attack::hits_before(&mut self.vm, &self.state, Some(e));
         }
         movement::attack_moves(&mut self.state.borrow_mut());
@@ -3283,6 +3289,9 @@ impl<'a> Game<'a> {
                 widgets::acquired(&mut self.vm, &self.state, &acquired);
             }
             if let Some(w) = walk {
+                // The workers out of their mines before it first (c-SEA-4: peon
+                // 42416 at q 174.903458, ghoul 43329's walk at 174.903519).
+                harvest::mines_left_before(&mut self.vm, &self.state, Some(w));
                 attack::after_swing_walks(&mut self.state.borrow_mut(), Some(w + 1));
                 continue;
             }
@@ -3293,6 +3302,7 @@ impl<'a> Game<'a> {
             // timers are the older), first (c-RXR-1: footman 6's walk before
             // the hits of 10.939996).
             if let Some(q) = hit {
+                harvest::mines_left_before(&mut self.vm, &self.state, Some(q));
                 attack::after_swing_walks(&mut self.state.borrow_mut(), Some(q + 1));
             }
             // The hits due with the earliest one.
@@ -3307,6 +3317,7 @@ impl<'a> Game<'a> {
         }
         if check.is_some() {
             harvest::trees_hit_before(&mut self.vm, &self.state, None, true);
+            harvest::mines_left_before(&mut self.vm, &self.state, None);
         }
         // The creep spells decided at the checks' calls are ordered by
         // their timer after them (SPEC-0047; c-RZJ-1: the Ogre Lord's

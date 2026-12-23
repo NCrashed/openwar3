@@ -97,6 +97,10 @@ pub(super) fn born(state: &State, owner: i32, type_id: i32) -> Creep {
 const WAKE_EVERY: u32 = 0x4000_0000;
 /// How far a wake check looks for enemy structures (hub #14).
 const WAKE_RANGE: f32 = 1500.0;
+/// The least level, or else the least acquisition range, of a creep that looks
+/// for structures (SPEC-0030).
+const WAKE_LEVEL: i32 = 7;
+const WAKE_ACQUIRE: f32 = 300.0;
 
 /// The creeps' wake checks due by the end of this tick (c-SCA-1, hub #14):
 /// every 2.0 s from its creation a sleeping creep looks for an enemy
@@ -104,8 +108,14 @@ const WAKE_RANGE: f32 = 1500.0;
 /// attack-move to its place (851983: its order, record, ten parts, a walk and one
 /// more object; the turtle at 6.999731 on the farm under construction).
 ///
-/// PROVISIONAL: the sight or path test each candidate passes, the call for
-/// help to its camp and when the last object goes are not done.
+/// Only a creep of level 7 or more, or with an acquisition range in use of 300
+/// or more, looks at structures (SPEC-0030, "The structure check"; the trolls
+/// of c-SEA-4 at 202.0, level 3 and range 200, do not), and only at those
+/// within 1500 of its home as well.
+///
+/// PROVISIONAL: the tests of the target, of the structure's own attack and of
+/// the path, the check of creeps awake, the call for help to its camp and when
+/// the last object goes are not done.
 pub(super) fn wake_checks(state: &mut State) {
     let end = f32::from_bits(add(state.move_clock, crate::timers::TICK));
     for i in 0..state.units.len() {
@@ -115,19 +125,28 @@ pub(super) fn wake_checks(state: &mut State) {
                 break;
             };
             let (sleeping, x, y) = (u.creep.sleeping, f32::from_bits(u.x), f32::from_bits(u.y));
+            let home = u.home;
+            let looks = state.data.units.get(&u.type_id).is_some_and(|t| {
+                t.level >= WAKE_LEVEL
+                    || f32::from_bits(u.acquire_range.unwrap_or(t.acquire)) >= WAKE_ACQUIRE
+            });
             if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
                 u.creep.wake_check = Some(add(at, WAKE_EVERY));
             }
-            if !sleeping {
+            if !sleeping || !looks {
                 continue;
             }
             let found = state.units.iter().copied().find(|&o| {
                 state.unit(Some(o)).is_some_and(|b| {
-                    let (dx, dy) = (f32::from_bits(b.x) - x, f32::from_bits(b.y) - y);
+                    let near = |x: f32, y: f32| {
+                        let (dx, dy) = (f32::from_bits(b.x) - x, f32::from_bits(b.y) - y);
+                        dx * dx + dy * dy <= WAKE_RANGE * WAKE_RANGE
+                    };
                     b.alive
                         && b.footprint.is_some()
                         && movement::hostile(state, h, o)
-                        && dx * dx + dy * dy <= WAKE_RANGE * WAKE_RANGE
+                        && near(x, y)
+                        && near(f32::from_bits(home[0]), f32::from_bits(home[1]))
                 })
             });
             let Some(building) = found else {

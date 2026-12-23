@@ -12867,13 +12867,14 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             .iter()
             .copied()
             .filter(|&h| {
-                // Standing on it too, and only one with its captain's
-                // records: not a summon that joined (c-SEA-4: ghoul 42894
-                // standing on 40672 at 183.108261 is, beetle 39552 is not).
+                // Standing on it too, not a summon that joined (c-SEA-4: ghoul
+                // 42894 standing on 40672 at 183.108261 is, beetle 39552 is
+                // not); one handed the target in the inner range as well
+                // (footmen 43219, 42667 at 202.418106).
                 state.unit(Some(h)).is_some_and(|u| {
                     u.alive
                         && u.entries.captain_attack
-                        && !u.entries.captain_cleanup.is_empty()
+                        && !super::cast::is_summon_type(state, u.type_id)
                         && (u.movement.is_some_and(|m| {
                             m.order == super::movement::Order::Attack { target: dead }
                         }) || u.attack.is_some_and(|a| a.target == dead))
@@ -12964,7 +12965,6 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         if let Some(old) = state.table.agent_walks.insert(key, walk) {
             state.table.agent_walks_gone.push((key, old));
         }
-        let group = state.table.take(tick, "captain: movement group");
         // At the next update after this tick (c-SEA-4: 79295 at 177.589737,
         // 81261 at 183.138199).
         // PROVISIONAL: taken as the first member's next update after this
@@ -12990,10 +12990,17 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             .get(&key)
             .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
         let home = (!next_alive).then(|| captain_attack_home(state, key - ATTACK_CAPTAIN)).flatten();
-        // Sent home, the group's record stays (c-SEA-4: 83546).
-        if home.is_none() {
+        // Sent home, there is no group record: the one there is the home order
+        // waiting behind a member's Cannibalize (c-SEA-4: 83546 at 188.502045,
+        // none at 202.418106).
+        let eating = members.iter().any(|&h| cannibalizes(state, h));
+        let group = if home.is_none() {
+            let group = state.table.take(tick, "captain: movement group");
             state.table.late_frees.push((after, group));
-        }
+            Some(group)
+        } else {
+            eating.then(|| state.table.take(tick, "captain: home order waiting"))
+        };
         if let Some(home) = home {
             // With the inner range of the group it had (c-SEA-4: 975 still at
             // 194.0, with 3 members left).
@@ -13021,12 +13028,14 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             // 82960).
             // PROVISIONAL: read on this one.
             for &h in &members {
-                let eats = state.unit(Some(h)).and_then(|u| u.casting).is_some_and(|c| {
-                    c.order_id == super::cast::CANNIBALIZE_ORDER
-                });
+                let eats = cannibalizes(state, h);
                 // The home order waits behind it as one record (c-SEA-4: 83546,
                 // replaced at 192.0).
-                if eats && let Some(e) = entries(state, h) && let Some(r) = e.order.pop() {
+                if eats
+                    && let Some(group) = group
+                    && let Some(e) = entries(state, h)
+                    && let Some(r) = e.order.pop()
+                {
                     e.order.push(group);
                     frees.push(r);
                 }
@@ -13034,8 +13043,13 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             for &h in &members {
                 // Not one casting, nor a summon (c-SEA-4: ghoul 42830 on
                 // Cannibalize, beetle 39552).
+                // One moving away from a hit goes on with it, with no record
+                // (Blood Mage 42608 at 202.418106).
+                // PROVISIONAL: what its order does after the move away is not
+                // read.
                 let goes = state.unit(Some(h)).is_some_and(|u| {
-                    u.alive && u.casting.is_none() && !super::cast::is_summon_type(state, u.type_id)
+                    let away = u.entries.flee_order && u.movement.is_some();
+                    u.alive && !away && u.casting.is_none() && !super::cast::is_summon_type(state, u.type_id)
                 });
                 if !goes {
                     continue;
@@ -13342,6 +13356,14 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             state.table.defer(e, "captain: target died");
         }
     }
+}
+
+/// Unit `h` is on Cannibalize.
+fn cannibalizes(state: &super::State, h: u32) -> bool {
+    state
+        .unit(Some(h))
+        .and_then(|u| u.casting)
+        .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER)
 }
 
 /// Captain `key`'s small range check hands it `item` (SPEC-0027, "Heroes

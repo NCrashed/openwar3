@@ -788,6 +788,13 @@ the timed life buff. A member that already has that order is skipped, so
 usually nothing changes. Seen at 192.0 (Undead), 207.0, 208.0 and 209.0
 (Human; at 207.0 it changed the Blood Mage's order).
 
+**Orders a member already has.** A captain's order is skipped when the
+member's current order has the same id and the same target unit; two
+orders without a target unit count as the same, and their points are not
+compared. So the home order (851986, a point) of 202.418106 did nothing
+to Blood Mage 42608, which was on its own move away from a hit (851986
+to another point): no record, its waiting order stays.
+
 **A member without an order.** When a member's order ends and no other
 order follows:
 
@@ -926,6 +933,39 @@ pick it up. Read in `c-SEA-4` at 178.000000 (vector
   for powerups against permanent items.
 - With several items handed in one check, each is handled in the check's
   order, so a later item gives the same hero a new order (not seen).
+
+**Which checks, and why the order repeats.** Read in `c-SEA-4`, item
+41736 (`tin2`) dropped at 202.418106, Human attack captain (ranges 450
+small, 900 inner, 1100 outer):
+
+- The small check hands the item when it is new to it: 202.500000,
+  250.7 from the captain's point. Order on the item.
+- The inner check hands a new item too (203.0), but nothing follows.
+- The outer check hands it at 203.000000 (110.4 away): order again. It
+  does so only while the captain has no target at all.
+- **An item handed by the small or the outer check makes the outer check
+  hand everything it finds at its next run**, the kept entries too, with
+  an unchanged range. So the outer check hands the item again every whole
+  second while it lies in range: 204.000000, 520.6 away, order again. At
+  203.0 and 204.0 it also handed the captain's four members, after the
+  item.
+
+**What the hero does with the order.** With each order on the item the
+captain also puts an order 851974 behind it.
+
+- The hero has another current order (202.5): its current and waiting
+  orders are dropped and the pick-up starts.
+- The hero's current order is already `smart` (or 851985, or it is in one
+  busy state; these two read in the rule only): the current order goes
+  on, the waiting orders are dropped, and the new `smart` and 851974 wait
+  behind it. No new walk. Two records (order target, order 851974); those
+  of the previous pair are freed 0.0001 s later.
+- At the pick-up (204.498779) the waiting `smart` on the item, now gone,
+  starts and ends at once, 851974 too, and the hero is a member without
+  an order (rule 3 of "A member without an order", above).
+
+Track: `c-SEA-4.bloodmage42608-item-202.40-204.62.tsv` (reach 183 to the
+item; it stands within the reach, turns, and picks up at the next update).
 
 The case at 178.000000: the item was the permanent item that creep 35748
 dropped at 177.569778 (vector `c-SEA-4.death-35748-177.57-records.tsv`), at (10847.2,

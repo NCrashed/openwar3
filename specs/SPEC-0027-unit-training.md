@@ -886,8 +886,9 @@ the time since, as SPEC-0019 "After the swing"). `c-SEA-4` 43329 at
 - for a non-hero, `d` = the attacker's attack range against it + 100
   (600 against the trolls' 500);
 - for a hero, the same unless its life is below 200 or below 1/3 of
-  its maximum, in which case a fixed distance is used (not read);
-- the distance when the attacker has no attack was not read either.
+  its maximum, in which case it is 1200 (constant read, case not
+  seen);
+- 300 when the attacker has no attack (constant read, case not seen).
 
 The point is computed in world units with the SPEC-0004 operations
 (soft multiply, add, reciprocal; SPEC-0011 square root):
@@ -952,9 +953,30 @@ Cases in `c-SEA-4`:
   (10736.0, 6032.0), the centre of the next cell diagonally (one cell
   -x, one +y) from its own. Why was not read.
 
-A second kind of call was seen: units damaged by an allied hero's spell
-(the Blood Mage's area damage on its own footmen) move away from it in
-the same way. Its test was not read.
+**Damage from an ally or from itself.** A computer player's unit that
+takes damage (not 0) from a unit of its own side (its own hero's Flame
+Strike, `c-SEA-4` 193.292084 .. 194.280029, all ten moves read; vector
+`c-SEA-4.fire-moveaways-193.29-198.15.tsv`) moves away with none of the
+tests above:
+
+- no life bands, no test for a move already under way: every damage
+  step gives a new move that replaces the old one;
+- there is no move when the damaging unit's own attack target is the
+  damaged unit. One more test on the damaging unit was not identified;
+  it passed for the Blood Mage each time;
+- it moves away from its **own attack target** if it has one. Without
+  one it moves away from the damaging unit. So at 193.292084 the
+  footmen 42667 and 43219, both attacking murloc 36758, move 200 (range
+  100 + 100) away from the murloc; at the next steps they have only the
+  move order and go 700 (the Blood Mage's range 600 + 100) away from
+  the Blood Mage;
+- the Blood Mage is damaged by its own fire too. Casting, it has no
+  target, so it moves away from itself: the two places are the same, and
+  the direction is then its facing (the facing of SPEC-0013, which lags
+  the heading of its walk). The offset is `(300 cos a, 300 sin a)`
+  times `d / 300`, with `d` = 700, its own range + 100.
+
+The direction from the facing is the general rule for two equal places.
 
 ### Cancelling
 

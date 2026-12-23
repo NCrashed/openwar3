@@ -3392,7 +3392,9 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
                     amount: b.amount,
                     call: None,
                     slow: None,
-                    at: None,
+                    // The hit comes at the step's queue time (c-SEA-4: the Blood
+                    // Mage's hold of 0.5 s from 200.962708, ending 201.462708).
+                    at: Some(b.q),
                     fog: None,
                     later_calls: false,
                 });

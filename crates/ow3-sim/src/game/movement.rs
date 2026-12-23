@@ -1638,12 +1638,14 @@ pub(super) fn ai_build_order(
                 add(hall.y, (-576.0f32).to_bits()),
             ],
         )
-    } else if matches!(&type_id.to_be_bytes(), b"hhou" | b"hbar") {
+    } else if matches!(&type_id.to_be_bytes(), b"hhou" | b"hbar" | b"hbla") {
         // The Human farm and barracks: by the distance rule at the builder's
         // visit (c-SEA-2: farm 10068 ordered at 15.763355, site (-64, -576)
         // from the hall, started at 16.858171; barracks ordered at 17.763020,
         // site (-384, -576)).
-        // PROVISIONAL: the sites of these two only, not a placement rule.
+        // PROVISIONAL: the sites of these two only, not a placement rule; the
+        // Blacksmith's (c-SEA-4: ordered at 197.762787, site (9600, -9600)) is
+        // the search's.
         let dx = if type_id == i32::from_be_bytes(*b"hhou") {
             -64.0f32
         } else {
@@ -1813,7 +1815,7 @@ pub(super) fn ai_build_order(
     } else {
         ai_site(state, owner, type_id, hall_unit).unwrap_or(site)
     };
-    let human = matches!(&type_id.to_be_bytes(), b"hhou" | b"hbar");
+    let human = matches!(&type_id.to_be_bytes(), b"hhou" | b"hbar" | b"hbla");
     let candidates = || {
         state.units.iter().filter_map(|&h| {
             let u = state.unit(Some(h))?;
@@ -2000,6 +2002,7 @@ pub(super) fn ai_build_order(
             | b"halt"
             | b"hhou"
             | b"hbar"
+            | b"hbla"
             | b"obar"
             | b"ofor"
     ) {
@@ -10065,7 +10068,7 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
     let other = matches!(
         &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"obar" | b"ofor"
+        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"hbla" | b"obar" | b"ofor"
     );
     let wisp = type_id == i32::from_be_bytes(*b"emow");
     state.table.ai_hall_constructing = type_id == i32::from_be_bytes(*b"edob");

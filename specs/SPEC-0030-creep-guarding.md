@@ -331,8 +331,9 @@ made:
 asleep. The other six were five dead ones and `nmrm` 36720, which was
 attacking footman 43219. It stayed awake and was killed at 202.498, so
 no creep that fell asleep later was seen up to 258. The next changes
-were wake-ups: three `nitt` in one tick at 219.892, three more at
-234.876.
+were wake-ups by hits: three `nitt` of one camp in one tick at
+219.856842 (a Carrion Beetle hit 35710), three of another at 234.790787
+(a footman hit 35938).
 
 **What it makes and frees.** Falling asleep takes no object of the main
 record table. It makes one draw of game generator 37 (SPEC-0007) per
@@ -355,6 +356,50 @@ size: with `nsra` (night sight 900, collision 16) as the creep hit, the
 other one or both, those at 810 to 831.5 woke up, those at 840 and 920
 to 945 did not (tests RVI, RVJ). They woke up in the tick of the damage event
 of the footman's first hit.
+
+**What a woken camp does** (`c-SEA-4`, the two wake-ups above; vector
+`game-data/1.27b/replays/c-SEA-4.troll-wakes-219.86-234.89.tsv`). The
+creep that is hit wakes first, then the others of its camp in the same
+tick. Each takes, in this order: the mana alarm and the 700 watch of its
+Ensnare (freed when it fell asleep), then ten watches of its attack on
+the attacker (the last two are freed 0.0001 s later), then makes the
+draw of the attack delay. None gets an order; the current order stays 0.
+Each makes an acquisition check 0.01 s after the wake.
+
+**The structure check.** A creep looks for enemy structures near its
+home, awake or asleep:
+
+- every 2.0 s, on the idle timer above, which goes on while the creep
+  sleeps. In `c-SEA-4` the six `nitt` are checked at queue times 202.0,
+  204.0, ... (whole multiples of 2.0), in creation order;
+- also at the acquisition checks of a creep that is awake.
+
+The conditions, in this order (1 to 3 read in the rule and seen in the
+values of `c-SEA-4`, the rest read in the rule only):
+
+1. The creep is not hidden, has no activity, and belongs to a neutral
+   player (12 or above).
+2. **Its level is 7 or more, or its acquisition range is 300 or more.**
+   Otherwise no structure is looked at. The range is the one in use, so a
+   camp creep placed with the map with range 200 does not pass below
+   level 7. The `nitt` (level 3, range 200) stop here at every check
+   202.0 .. 218.0.
+3. Structures of its enemies within 1500 of the creep are tried in turn.
+4. A structure must also be within 1500 of the creep's home point.
+5. It must be a valid target for the creep's attack.
+6. If the structure has an attack, that attack must be able to hit the
+   creep. A structure without an attack passes.
+7. For a ground creep, a high-level path query to it must give 46 or
+   less (the unit is not confirmed, most likely steps of that path).
+
+The first structure that passes wakes the creep, which gets an
+attack-move to the structure's place; its camp is then called, most
+likely as by a hit. A structure can also carry a mark that makes the
+check skip it; when the mark is set is not known. No separate test of
+"under construction" or of sight was seen; test 5 may contain one. No
+creep of `c-SEA-4` that passes test 2 had a structure to try from 200.15
+to 220.0, so tests
+4 to 7 have no example there.
 
 ### The melee AI's creep targets
 
@@ -448,6 +493,7 @@ script then waits with its own `Sleep`.
    facing.
 4. Whether woken creeps wake others in turn (a chain), sleeping creeps
    that are only approached (spells, `BuildingPlacementNotifyRadius`),
+   tests 4 to 7 of the structure check in a running game,
    and a logged case of a creep that falls asleep after dusk (after a
    fight, on its way home).
 5. The home of creeps placed in the map (`war3mapUnits.doo`).

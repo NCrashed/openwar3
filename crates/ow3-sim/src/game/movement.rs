@@ -10884,12 +10884,14 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // From the place the order commits: a walking unit stopped at the hit
     // (SPEC-0027; c-SEA-4: ghoul 43329 at 180.024673, its point (9988.805,
     // 5659.361)).
-    // An area spell's step commits it at the tick's clock (c-SEA-4: footman
-    // 41519 at 183.781860, + v * 0.009978 since its update).
-    let hit_at = if state.damage_from.is_some() {
-        state.move_clock
-    } else {
+    // At the tick's clock, a hit after its events too (c-SEA-4: footman 41519
+    // at 183.781860, + v * 0.009978 since its update; the Blood Mage hit in
+    // the tick of its update of 198.141998, at that update's place).
+    // A missile's impact comes at the end of its tick (43329 above).
+    let hit_at = if state.impact_now {
         state.timers.time()
+    } else {
+        state.move_clock
     };
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let up = u

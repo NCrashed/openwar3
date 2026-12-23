@@ -774,6 +774,9 @@ pub(super) fn tech_limit(state: &mut State, owner: i32, type_id: i32, limit: i32
     }
 }
 
+/// `PLAYER_STATE_RESOURCE_GOLD`.
+const GOLD: i32 = 1;
+
 /// The game generator of the kills' gold bounties.
 const BOUNTY: usize = 0;
 
@@ -1126,7 +1129,10 @@ pub(super) fn kill_unit(
         // The gold bounty of the kill is rolled first, `bountydice` dice of
         // `bountysides` on game generator 0 (c-SAK-1: kobold 9 at 13.759973,
         // 1d3).
-        // PROVISIONAL: the gold itself is not paid.
+        // The killer's player gets their sum and the fixed part, whole
+        // (c-SEA-4: the Human computer's 6 and 7 gold between the build passes
+        // of 191.77 and 195.76).
+        // PROVISIONAL: that no upkeep is taken off is read on these two.
         // Only a creep killed by a player rolls it: none for a kill by the
         // creeps (c-SAK-1: footman 7 at 23.82), of the killer's own unit
         // (c-RZJ-1: footman 5 in the Archmage's Blizzard at 15.70) or of
@@ -1161,14 +1167,18 @@ pub(super) fn kill_unit(
         }
         if paid {
             let mut s = state.borrow_mut();
-            let dice = s
+            let (plus, dice, sides) = s
                 .unit(Some(h))
                 .and_then(|u| s.data.units.get(&u.type_id))
-                .map_or((0, 0), |t| (t.bounty_dice, t.bounty_sides));
-            if dice.1 > 0 {
-                for _ in 0..dice.0.max(0) {
-                    s.game_random[BOUNTY].integer(1, dice.1);
+                .map_or((0, 0, 0), |t| (t.bounty_plus, t.bounty_dice, t.bounty_sides));
+            let mut gold = plus;
+            if sides > 0 {
+                for _ in 0..dice.max(0) {
+                    gold += s.game_random[BOUNTY].integer(1, sides);
                 }
+            }
+            if let Some(p) = s.unit(killer).map(|k| k.owner) {
+                *s.setup.player_states.entry((p, GOLD)).or_default() += gold;
             }
         }
         // The attackers' objects and new goals come before the death's own

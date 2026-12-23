@@ -115,8 +115,10 @@ pub struct UnitType {
     pub prop_window: u32,
     /// The collision size (`collision`), as a real (SPEC-0019).
     pub collision: u32,
-    /// The dice of the gold bounty paid for its kill (`bountydice`,
-    /// `bountysides` of `UnitBalance.slk`, `ubdi`, `ubsi` of a map).
+    /// The gold bounty paid for its kill: a fixed part and dice (`bountyplus`,
+    /// `bountydice`, `bountysides` of `UnitBalance.slk`, `ubba`, `ubdi`,
+    /// `ubsi` of a map).
+    pub bounty_plus: i32,
     pub bounty_dice: i32,
     pub bounty_sides: i32,
     /// How long its death lasts (`death` of `UnitData.slk`, `udtm` of a
@@ -832,6 +834,7 @@ impl ObjectData {
                 "INTplus",
                 "bountydice",
                 "bountysides",
+                "bountyplus",
             ],
         )? {
             let b = Balance {
@@ -866,6 +869,7 @@ impl ObjectData {
                 unit.attribute_plus = [24, 25, 26].map(|i| real(values[i].as_ref()));
                 unit.bounty_dice = cost(values[27].as_ref());
                 unit.bounty_sides = cost(values[28].as_ref());
+                unit.bounty_plus = cost(values[29].as_ref());
                 unit.primary_attribute = match values[12].as_deref() {
                     Some("STR") => 1,
                     Some("AGI") => 2,
@@ -1111,6 +1115,9 @@ impl ObjectData {
             unit.speed = def.number(b"umvs").unwrap_or(unit.speed);
             unit.collision = def.number(b"ucol").unwrap_or(unit.collision);
             unit.death_time = def.number(b"udtm").unwrap_or(unit.death_time);
+            if let Some(v) = def.number(b"ubba") {
+                unit.bounty_plus = f32::from_bits(v) as i32;
+            }
             if let Some(v) = def.number(b"ubdi") {
                 unit.bounty_dice = f32::from_bits(v) as i32;
             }

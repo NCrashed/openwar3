@@ -307,8 +307,10 @@ tree 22 in 1243 out of reach, at 1343 about 30 candidates with costs 4
 to 32, the first with cost 4 was the tree at (358, 378); it turned to
 it at 1351 and started chopping it at 1357.
 Each search runs to the candidate's own point, its cells and the
-worker's counted as free, and in every case read it found that point
-in one straight leg. So the cost was the straight-run cost from the start
+worker's counted as free. The path can have several legs, so the search
+has to be made: the straight-run cost is not enough (`c-SEA-4` below).
+In `c-RYP-1` every search found the point in one straight leg, and
+the cost was the straight-run cost from the start
 to the tree's point, `isqrt(4 * (dx^2 + dy^2))` with `dx`, `dy` in
 high-level grid units (2 cells). `c-RYP-1` peasant 0 after its delivery
 at 11578 (search from the felled tree 2's point, high-level (177, 191)):
@@ -334,6 +336,25 @@ worker returns to after a delivery is not changed by this switch: it is
 still the felled one, so after the delivery the worker takes another
 tree by the rule above with the search starting from the felled tree's
 point (the worker is at the hall), and walks there.
+This search is made anew at every delivery for as long as the
+remembered tree is the felled one: the tree chosen after the delivery
+does not become the remembered tree, so the next delivery can send the
+worker to another tree although the last one still stands. Read in the
+game, `c-SEA-4` peasant 33135 (a computer player's; vector
+`c-SEA-4.peasant33135-tree-picks-174.38-190.97.tsv`): its tree
+(8000, -10176) fell at 171.786804. Both later deliveries searched from
+that point:
+
+| delivery | candidates | cost of (8064, -10304), 32nd | cost of (7936, -10304), 34th | taken |
+|---|---|---|---|---|
+| 174.381409 | 48 | 6 (straight run 4) | 4 | (7936, -10304) |
+| 190.971909 | 47 | 4 | 4 | (8064, -10304), the first of cost 4 |
+
+The tree (8064, -10048), a candidate of the first search with 10 life,
+is no longer one in the second; most likely its fall changed the
+high-level nodes and with them the cost. At 190.971909 the tree
+(7936, -10304) had 40 life left. No draw and no step of the AI's tree
+cursor goes with these choices.
 Read in the game, `c-RYP-1` (trees numbered in creation order, from 0):
 peasants 0 and 3 worked at tree 2; peasant 3's hit at 10010 felled it.
 Peasant 0 (hit at 9996, backswing end 10109): another tree at 10109,

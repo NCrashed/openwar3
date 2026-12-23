@@ -437,6 +437,21 @@ the high-level search from its position to the order point. Then:
        and a captain's agent (SPEC-0027, "The captain's own agent",
        15.625 cells). The angle to the waypoint must be within 0.2 as
        well.
+     - A walk to a tree stops the same way, with its 4.125 cells (116 / 32
+       + 0.5): `c-SEA-4` peasant 42087, tree (7936, -10304), waypoint
+       (8432, -10000) (vector
+       `c-SEA-4.peasant42087-walk-190.10-196.52.tsv`). 193.461731: 4.267
+       cells away, walks on; 193.491669: 4.089, stands. Its last local
+       search was only 4 cycles old, so the search throttle (step 4)
+       holds it: it stands until 193.671295, 10 cycles after that search,
+       turned to the tree (not to the waypoint), and takes its first step
+       at 193.701233.
+     - Which search it asks for: while the throttle still refuses the
+       local search, the high-level search made at the first update goes
+       only to the old waypoint (193.521606). When the search is allowed
+       again, a new high-level search goes to the order's target, and
+       the segment goal is taken from it (193.671295; here the tree
+       itself). This fits the two times test of SPEC-0025; one case.
      - Open: which reach distance other orders use, and why the
        `c-SEA-2` builders of about 31.3 and 31.4 s (W 10 and 18 cells
        short of their order points) walk on without such a stop. Their

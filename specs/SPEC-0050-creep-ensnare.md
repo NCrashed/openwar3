@@ -206,6 +206,31 @@ not for this.
   it only turns to the tree and the order ends (SPEC-0029, "A held
   worker ordered to a tree").
 
+- **An ensnared melee unit attacks within 128.** While the net holds, its
+  weapon range is `DataC` 128 instead of its own (`rangeN1` 90 of a
+  footman), and since it cannot move, its acquisition radius is the
+  weapon range, not `acquire` 500. Both sizes are added as usual, so a
+  footman (31) takes a murloc (31) within 190. The range is 90 again
+  after the net's end. Everything else is the usual attack of SPEC-0019:
+  the check every 0.5 s, the reaction delay, the face movement (no path,
+  arrives by its angle), swing, cooldown. Read for `c-SEA-4` 41519
+  (vector `c-SEA-4.foot41519-held-attack-195.44-202.52.tsv`): checks with
+  murloc 36720 at 310.4 and 300.5 find nothing; those at 178.9
+  (196.300827) and 188.3 (201.729538) take it.
+  - A cooldown that ends with the target out of reach drops the target,
+    as the unit cannot chase (199.219757, distance 449.6). In the same
+    event the order's own walk to its point is made again: the unit turns
+    to its path and stands until it takes another target or gets an
+    order.
+- **The order at the net's end.** The end gives the target an internal
+  order without a target. A unit that has an order queues it behind that
+  one (one record, kept until a new order clears the queue: 41519's
+  88219 of 201.904175, freed at 202.418198 with the captain's new order;
+  also ghoul 42460 at 183.497452 and beetle 39552 at 192.633453). A unit
+  without an order runs it at once: a second record, its task, is taken,
+  and both go at the end of the tick (ghoul 43329 at 196.245941: 86066,
+  86067).
+
 - Only the trapper that was already attacking cast. Its camp mate
   40672 had its units handed at 171.0, before the camp acquired, and
   was not handed new units after that up to 176.6, so it did not cast.
@@ -214,7 +239,8 @@ not for this.
 
 1. The radius of the range event and its exact period and phase.
 2. The order of the units handed in one event (42460 before 42894).
-3. The exact use of `DataA`, `DataB` and `DataC`.
+3. The exact use of `DataA` and `DataB` (`DataC` is the melee range of a
+   held unit, see the edge cases).
 4. What the creep does right after the order's end (173.71): most
    likely back to its attack; not read.
 5. Whether the spell check at hits and calls ever casts Ensnare (on a

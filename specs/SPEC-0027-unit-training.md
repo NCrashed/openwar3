@@ -1008,6 +1008,44 @@ which wraps to the positive side.
 Units of a non-computer player in the same step get an attack order
 (851983) to that point instead (not seen).
 
+**The end of the move away.** Nothing of the time before the move is
+remembered: neither the order it replaced nor the attack target. The
+unit is then without an order (851974), and its captain orders it at
+once ("A member without an order"): attack (851983) to the captain's
+current target's place. The unit's next target check picks its
+target, which may be another one. How often the captain gives the order
+depends on how the walk ended:
+
+- The unit is within reach of its point (distance at most 0.49 cells,
+  tested on the next position): the order ends once, and the captain's
+  attack is given once. 16 records.
+- The unit gives up on its path (the mark of SPEC-0025, "Blocked units",
+  case 2) and stands until it is turned: the move ends, the captain
+  gives its attack, and then the giving up takes away the unit's
+  current order, which by now is that attack. The unit is without an
+  order a second time, and the captain gives the same attack again. 37
+  records in the same tick; the first attack's go at its end
+  (vector `c-SEA-4.records-184.729889.tsv`).
+
+All eight ends read in `c-SEA-4` (footmen 41519, 42667, 43219, Blood Mage
+42608) fit:
+
+| End | Unit | Distance to its point (world) | Walk | Attacks given |
+|---|---|---|---|---|
+| 182.868759 | 41519 | 11.5 | reached | 1 |
+| 184.729889 | 43219 | 32.0 | gave up | 2 |
+| 185.812637 | 42667 | 13.0 | reached | 1 |
+| 186.411392 | 43219 | 28.2 | gave up | 2 |
+| 187.519089 | 41519 | 15.2 | reached | 1 |
+| 188.182709 | 43219 | 58.2 | gave up | 2 |
+| 196.610184 | 42608 | 8.2 | reached | 1 |
+| 198.920380 | 43219 | 164.1 | gave up | 2 |
+
+The number of moves away before the end, the captain's target and hits
+during the move play no part. The two endings belong to the move order
+itself, so a move order given for another reason most likely ends the
+same two ways (not read).
+
 Cases in `c-SEA-4`:
 
 - Ghoul 43329 (maximum life 330) hit by the trolls: the tests at life 330,

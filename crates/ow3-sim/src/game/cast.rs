@@ -3296,10 +3296,15 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
             // random delays (c-SBH-1: 1021 .. 1024 at 4.13).
             if b.q == start {
                 let tick = s.table.now;
-                for _ in 0..4 {
-                    let o = s.table.take(tick, "flame strike: area");
-                    s.table
-                        .free_at_q(add(end, 5.0f32.to_bits()), o, "flame strike: area");
+                let area = s.table.take_n(tick, 4, "flame strike: area");
+                // Freed the last two in order, then the first two from the last
+                // (c-SEA-4: 80980, 80981, 80979, 80978 at 196.799881).
+                for k in [2, 3, 1, 0] {
+                    s.table.free_at_q(
+                        add(end, 5.0f32.to_bits()),
+                        area[k],
+                        "flame strike: area",
+                    );
                 }
                 let flames = Bounce {
                     caster: b.caster,

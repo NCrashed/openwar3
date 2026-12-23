@@ -1,5 +1,4 @@
-//! Orders of units and their                 at_order,ove            facing_step: 0,
-ent on open ground (SPEC-0018, part 1,
+//! Orders of units and their movement on open ground (SPEC-0018, part 1,
 //! and SPEC-0019).
 //!
 //! An ordered unit is updated every 6 ticks from the order on. At an

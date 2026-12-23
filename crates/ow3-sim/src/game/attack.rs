@@ -235,6 +235,17 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                 let e = f32::from_bits(u.cooldown_end);
                 e > f32::from_bits(clock) && e <= f32::from_bits(add(clock, crate::timers::TICK))
             });
+            // Held by an Ensnare it stood since its backswing's end: at the
+            // expiry it swings, turns to its target or drops it (SPEC-0050,
+            // edge cases).
+            if let Some((a, _)) = next_swing
+                && expiring
+                && held(s, h)
+                && standing(s, a.target)
+                && super::movement::held_expiry(s, h, a.target, a.order_id)
+            {
+                continue;
+            }
             if let Some((a, start)) = next_swing
                 && expiring
                 && tick < start
@@ -546,6 +557,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
         };
         if let Some(a) = resumed
             && standing(&s, a.target)
+            && !held(&s, h)
         {
             // A target in reach keeps the swing timed by the cooldown.
             let in_reach = super::movement::reaches(&s, h, a.target);
@@ -2151,7 +2163,10 @@ fn swing_walks_due(state: &State, before: Option<u32>) -> Vec<(u32, u32)> {
                 && !u.entries.early_walk
                 && !u.entries.early_goal
                 // Not a stunned unit (c-SAK-1: kobold 14 at 4619).
-                && !super::cast::stunned(state, h))
+                && !super::cast::stunned(state, h)
+                // Nor one held by an Ensnare: it stands until its cooldown
+                // ends (c-SEA-4: footman 41519 at 197.338669).
+                && !held(state, h))
             .then_some((h, u.backswing_end))
         })
         .collect()

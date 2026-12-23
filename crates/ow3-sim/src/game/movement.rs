@@ -1,4 +1,5 @@
-//! Orders of units and their                 at_order,ovement on open ground (SPEC-0018, part 1,
+//! Orders of units and their                 at_order,ove            facing_step: 0,
+ent on open ground (SPEC-0018, part 1,
 //! and SPEC-0019).
 //!
 //! An ordered unit is updated every 6 ticks from the order on. At an
@@ -728,7 +729,10 @@ fn order_given(state: &mut State, h: u32, order: Order, order_id: i32, target: [
                 .unwrap_or_else(|| relative([u.x, u.y], min)),
             velocity: [0, 0],
             since: clock,
-            facing_step: 0,
+            // The turn of its facing goes on through a new order (c-SEA-4: the
+            // Blood Mage at 193.292084, its step 0.000088 going on to
+            // 0.040088).
+            facing_step: u.movement.map_or(0, |m| m.facing_step),
             arrived: false,
             gave_up: false,
             restart: false,
@@ -9177,15 +9181,8 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
         if !in_reach
             && !reaches(state, h, target)
             && super::attack::held(state, h)
-            && let Some((a, end)) = state
-                .unit(Some(h))
-                .and_then(|u| u.attack_move.map(|a| (a, u.cooldown_end)))
+            && held_target_dropped(state, h)
         {
-            state.table_at(end);
-            super::table::hold_target_lost(state, h);
-            take_up(state, h, a);
-            attack_check_after(state, h, end);
-            state.table.now = tick;
             continue;
         }
         if in_reach && turned {
@@ -9593,6 +9590,78 @@ pub(super) fn no_renewal(state: &mut State, h: u32) {
         m.renew_at = None;
         m.renew_stands = false;
     }
+}
+
+/// Unit `h`, held by an Ensnare, lost its target out of its reach at its
+/// cooldown's end: it takes up its attack-move again, with a walk to its
+/// point, and checks 0.01 s on. Whether it had one.
+fn held_target_dropped(state: &mut State, h: u32) -> bool {
+    let Some((a, end)) = state
+        .unit(Some(h))
+        .and_then(|u| u.attack_move.map(|a| (a, u.cooldown_end)))
+    else {
+        return false;
+    };
+    let tick = state.ticks;
+    state.table_at(end);
+    super::table::hold_target_lost(state, h);
+    take_up(state, h, a);
+    attack_check_after(state, h, end);
+    state.table.now = tick;
+    true
+}
+
+/// The cooldown of unit `h`, held by an Ensnare, expires: out of reach it
+/// drops `target`; in reach but not facing it, a face movement with its
+/// walk, the swing at its end (SPEC-0050, edge cases; c-SEA-4: footman
+/// 41519 at 197.687943 and 199.219757). Whether the swing does not start.
+pub(super) fn held_expiry(state: &mut State, h: u32, target: u32, order_id: i32) -> bool {
+    let Some(end) = state.unit(Some(h)).map(|u| u.cooldown_end) else {
+        return false;
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let in_reach = reaches(state, h, target);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && !in_reach
+        && u.attack_move.is_some()
+    {
+        u.attack = None;
+        u.movement = None;
+        u.entries.cooldown_chased = end;
+        return held_target_dropped(state, h);
+    }
+    let Some(at) = position_of(state, target) else {
+        return false;
+    };
+    let attack = state.unit(Some(h)).and_then(|u| u.attack);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.attack = None;
+    }
+    chase(state, h, target, order_id, None, in_reach);
+    let faces = state.unit(Some(h)).and_then(|u| u.movement).is_none_or(|m| {
+        real_of(heading_and_turn(&m, relative(at, min)).1).abs() <= ATTACK_HALF_ANGLE
+    });
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        if in_reach && faces {
+            u.attack = attack;
+            u.movement = None;
+            return false;
+        }
+        u.entries.cooldown_chased = end;
+        if let Some(m) = u.movement.as_mut() {
+            m.target = at;
+            m.faced = true;
+            m.unlimited = true;
+            m.chase = Some(u32::MAX);
+            m.renew_at = None;
+            m.renew_stands = false;
+        }
+    }
+    let tick = state.ticks;
+    state.table_at(end);
+    super::table::walk_made_at_order(state, h);
+    state.table.now = tick;
+    true
 }
 
 /// The swing of unit `h` would start now: when it does not face its

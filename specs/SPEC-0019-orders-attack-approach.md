@@ -556,6 +556,24 @@ time to time:
   usual (SPEC-0020, step 2: straight only if the search met no
   unpassable cell). The target is moving, so it is not an obstacle for
   the search (SPEC-0021).
+- **"The target's position at that moment" is its place moved on to the
+  time of the event:** the place of its last update plus its velocity
+  times the time since (SPEC-0018), whether or not the target's own
+  update of that time has run. Read for `c-SEA-4` footman 43219 chasing
+  murloc 36720 (vector `c-SEA-4.foot43219-walks-198.89-201.62.tsv`):
+  - 200.551987, end of the backswing, 0.00998 after an update: goal
+    (2359.360, -7632.077); the target's last update left it at (2356.667,
+    -7632.092).
+  - 200.901260, end of the attack cooldown at the time of an update: goal
+    (2450.930, -7623.134), the target's place after its step of that
+    update; before that step it was at (2444.605, -7628.167).
+  - 201.380264, an arrival in the footman's own update, which comes
+    before the target's: goal (2573.494, -7603.938), again the place the
+    target has after its step of that update.
+
+  One step of the target moves the arrival: with the goal of 200.901260
+  the footman is 152.86 away at 201.350327 (reach 152), walks on, and
+  arrives at 201.380264 with 144.79.
 - **The goal follows the target at renewals, by 2 x 2 squares.** The
   chase keeps a tracked point of its target, refreshed to the target's
   current position (SPEC-0018, after the target's own update of that

@@ -459,7 +459,16 @@ walking, turning in place after a search or not. Whether the other one
 stands at that update does not matter. A worker that is not in the
 cycle state has ordinary unit cells, which carry the gathering kind,
 and cycle workers meet it like any unit (SPEC-0021: as a standing unit
-in searches, and in look-ahead checks). Read in the game, `c-SEA-2`,
+in searches, and in look-ahead checks).
+
+The look-ahead of an ordinary walking unit does not meet a cycle worker
+either (read for a moving one; a standing one follows from the kinds).
+`c-SEA-4` 199.369446 .. 199.609: ghoul 42460, on a
+`move` from its captain, walks through the cells of ghoul 42894, which
+returns to the hall with wood; no wait and no block (vector
+`c-SEA-4.lookahead-entries-170-199.tsv`).
+
+Read in the game, `c-SEA-2`,
 every look-ahead cell test near mine 700:
 
 - 11.309 .. 11.429, and 14.998 .. 15.118: peon 11119 stands at

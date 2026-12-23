@@ -39,43 +39,72 @@ position at the last moment its cells were moved, which is:
   velocity 0, counted as standing, and 900 was blocked instead of
   waiting).
 
-(The grid lists a moved unit also on the cells of its previous
-footprint until its next move, but the checks of this spec look only at
-its current footprint.)
+The grid also lists a moved unit on cells it has left, for up to about
+0.1 s, but no check of this spec sees it there.
 
-A look-ahead check visits each unit at most once: the first entry of a
-unit that the check meets, in the order of the cells and of the
-entries listed in a cell, marks that unit for the rest of the check.
-Only an entry of the current footprint closes the cell. So when a cell
-lists a unit's other entry (most likely its previous-footprint entry)
-before its current one, the unit is not seen in that cell, and not in
-the check's later cells either. Read in the game, `c-SEA-4`:
-- 166.163498: the Undead captain's agent checks (694, 541), (693, 541),
-  (694, 540). Cell (693, 541) lists ghoul 33702 (standing) twice, the
-  other entry first, so the agent walks on (no wait, no block).
-- 168.982635: the Crypt Lord's check meets the captain's agent the same
-  way at (709, 554); no wait.
-- 169.102386: (710, 556) lists only the agent's current entry; the
-  Crypt Lord is blocked (SPEC-0025, "Blocked units").
-- 162.141861 / 162.291550: footman 42667 waits for 41519, whose current
-  entries alone are in (605, 104), (605, 105); later it walks through
-  cells where 41519's other entry comes first.
+**The entries of a unit in the cells.** Corrected from the earlier
+"a check visits each unit at most once", which wrongly let a cell hide a
+unit that still covers it. When the footprint of a unit changes:
+- a cell it left gets a "gone" entry of the unit at the head of its list;
+  the unit's older "present" entry stays behind it for now;
+- a cell it newly covers gets a "present" entry at the head;
+- a cell covered before and after is not touched: it keeps its one
+  "present" entry, however long ago that was made.
+
+In each cell the first entry of a unit decides, and the unit's later
+entries in that cell are skipped. This is decided anew for each cell, not
+once per check. So a cell that lists the "gone" entry first is a cell the
+unit has left, and the unit is not there; every cell of the current
+footprint shows it. A unit that comes back to a cell before the clean-up
+puts a new "present" entry at the head and is seen (this follows from the
+rule; no such case was read).
+
+The clean-up is one pass for all units, about every 0.1 s of game time (20
+ticks apart, sometimes 21), not tied to the updates of a unit. It takes out
+every "gone" entry and the older entries of that unit behind it. In a tick
+with movement updates it was read before them (170.898651). Times read in
+`c-SEA-4`: 170.699066, 170.798859, 170.898651; 171.297821 .. 171.796783;
+182.993500 .. 183.297867; 199.194809, 199.294601, 199.394394, 199.494186,
+199.593979, 199.693771. So a left-over pair lives one to four updates,
+depending only on where the unit's step falls between two passes.
+
+For a rebuild, the current footprints with their kinds are enough: neither
+the left-over pairs nor the clean-up change a result. In the windows
+read, 1904 of 1904 entries in cells the unit covers were a single "present"
+one, and all 75 cells with a "gone" entry first were outside its footprint.
+
+Which kinds the present entry carries decides whether it closes the cell.
+`c-SEA-4` 199.369446: ghoul 42894, returning with a load, covers both cells
+that ghoul 42460's look-ahead tests, and 42460 walks on, because the cells
+of a worker in the gathering cycle carry only the kind for placing
+buildings (SPEC-0029, "Which cells a gathering worker's checks meet").
+Controls, where the blocker has ordinary cells and one present entry, also
+in cells it covered before its last step: 170.868713 (42460 waits for
+42830), 171.502396 (43213 for 42830), 171.682022 (42460 for 43213),
+183.168137 (33702 for 42830). Vector
+`c-SEA-4.lookahead-entries-170-199.tsv`.
+
+Earlier cases with a "gone" entry first, explained by this rule (their
+cells were read before it was known, and were not read again):
+- 166.163498: the Undead captain's agent walks on through (693, 541),
+  which ghoul 33702 has left.
+- 168.982635: the Crypt Lord passes (709, 554), which the captain's agent
+  has left. 169.102386: the agent is in (710, 556); the Crypt Lord is
+  blocked (SPEC-0025, "Blocked units").
+- 162.141861 / 162.291550: footman 42667 waits for 41519 at (605, 104),
+  (605, 105), and later walks through cells 41519 has left.
 - 188.961090 .. 189.050903: the Undead captain's agent (500 per second)
-  comes up behind ghoul 33702 (270, moving). Cells (721, 572), (722, 572)
-  and (720, 572) list the ghoul's other entry first: it walks on at two
-  updates. Cell (720, 571) lists only the current entry: blocked. The
-  ghoul is slower, so it is made to wait 20 updates, and the agent
-  draws its patience counter (vector
+  comes up behind ghoul 33702 (270, moving). It walks on over (721, 572),
+  (722, 572), (720, 572), which the ghoul has left; (720, 571) is still
+  covered: blocked. The ghoul is slower, so it is made to wait 20 updates,
+  and the agent draws its patience counter (vector
   `c-SEA-4.undead-home-agents-188.51-190.19.tsv`).
-In every such cell read, the other entry came first. So a cell that a
-moving unit covered before its last step and still covers does not close,
-and one it has just entered does (the general order was not read).
-The local path search treats a unit's entries the same way. `c-SEA-4`
-178.038803: ghoul 33702 (2 x 2 footprint, start node (721, 570)) steps
-north into (721, 571), which newly covers (720, 571). That cell lists
-ghoul 43329 twice, its other entry first. 43329 was placed at (10736,
-6032) at 178.023834 and stands turning. So 43329 does not close the
-cell, and the path goes straight east along row 571.
+
+The local path search reads the cells the same way. `c-SEA-4` 178.038803:
+ghoul 33702 (2 x 2 footprint, start node (721, 570)) steps north into
+(721, 571), which newly covers (720, 571). Ghoul 43329 had left that cell
+at 178.023834, when it was placed at (10736, 6032). So the cell is open,
+and the path goes straight east along row 571.
 
 At 177.919052 the same cell listed only 43329's current entry
 (standing): the step was closed. With the step east closed by 42894 at
@@ -105,9 +134,9 @@ got its move away from troll 40672 (SPEC-0027).
 - The agent went to (10736, 6032), the centre of (719, 572). Its new
   footprint is (718..719, 571..572).
 - Afterwards the cells (719, 570), (720, 570) and (720, 571) of the old
-  footprint list 43329's other entry first, then its current-kind entry
-  (see the visit-once rule above).
-- When those entries go was not read. Whether the test runs for every
+  footprint list 43329 as gone (see the rule of the entries above) until
+  the next clean-up.
+- Whether the test runs for every
   new walk or only for some orders was not read: the Crypt Lord's
   orders of 178.0 and 178.038803 (free footprint) did not move it.
 Vector: `game-data/1.27b/replays/c-SEA-4.lookahead-visits-166-169.tsv`.

@@ -532,11 +532,11 @@ vectors
   Human and the Undead captain, whatever the members: its footprint is
   the one cell of its place (floor(world / 32)), with one current
   entry (kind 01), updated at its own update. After it crosses into a
-  new cell, the cell it left keeps a pair of its entries (kind 00 then
-  01) for one to three of its updates; while it stands it keeps the
-  pair (`c-SEA-4` Undead agent: pair in (714, 561), current entry in
-  (715, 562) from 170.000519 to past 170.09). By the visit-once rule
-  of SPEC-0021 a cell whose 00 entry comes first does not show the
+  new cell, the cell it left keeps a pair of its entries (gone, then
+  present) until the next clean-up of the grid, about every 0.1 s
+  (SPEC-0021, "The entries of a unit in the cells"), also while it
+  stands (`c-SEA-4` Undead agent: pair in (714, 561), current entry in
+  (715, 562) from 170.000519 to past 170.09). The pair never shows the
   agent, so only the current cell counts. The entry carries the
   moving flag while it walks.
   - Members' look-aheads meet it like a moving unit's entry. At

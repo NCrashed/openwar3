@@ -137,7 +137,34 @@ pub struct Follow {
     ai_reassigned: bool,
     /// It walks to build (`decide`).
     build_walk: bool,
+    /// How a chase that reached a waypoint of its path goes on (`Way`).
+    way: Way,
 }
+
+/// A chase at a waypoint of its path while its next search is held
+/// (SPEC-0019, "Waypoints of the chase path").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Way {
+    /// It tests its waypoints.
+    #[default]
+    Tested,
+    /// It reached one: it stands turned to its goal until it may search.
+    Held,
+    /// It reached one at its first update, before any search: its next
+    /// high-level search goes to a waypoint that was never set.
+    Unset,
+    /// So it did at this tick; the local search along it is still held.
+    Astray(u64),
+    /// It walks along that path until this tick, then searches to its goal.
+    Back(u64),
+    /// The last waypoint is behind it: it walks to its goal.
+    Last,
+}
+
+/// The point a high-level search takes for a waypoint never set, in cells:
+/// far outside the map at the lower left (SPEC-0019).
+/// PROVISIONAL: read on one walk (c-SEA-4: the Blood Mage at 201.500015).
+const UNSET_WAYPOINT: u32 = 0xC7FA_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Next {
@@ -1191,6 +1218,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             // A new path after a melee-AI reassignment (`ai_reassigned_fresh`).
             ai_reassigned: reassigned_fresh,
             build_walk: false,
+            way: Way::Tested,
         };
         follow.take_segment(order_cells);
         follow
@@ -1420,6 +1448,7 @@ fn decide(
             }
             follow.stop_at = None;
         }
+        follow.way = Way::Tested;
         follow.waypoints = waypoints;
         follow.reached = reached;
         follow.current = 0;
@@ -1478,14 +1507,32 @@ fn decide(
             return Steer::Hold;
         }
     }
+    // A walk to cast at a unit has its own (`segment_reached`; c-SEA-4: murloc
+    // 36758 at 188.122833).
+    if let Some(chase) = walker.chase
+        && !walker.cast
+        && let Some(steer) = at_waypoint(follow, grid, walker, chase.reach, tick)
+    {
+        return steer;
+    }
     // A waypoint of a chase path is passed in range of the attack: the
     // attacker stands this update with a new path to the next one.
     let mut passed = false;
     if let Some(chase) = walker.chase
         && follow.next == Next::Walk
         && !follow.final_goal
+        && follow.way == Way::Tested
         && super::movement::in_range(walker.here, to_world(follow.goal), chase.reach)
     {
+        // Its search still held, it does not walk on along its old path
+        // (c-SEA-4: the Blood Mage at 201.110825, searching at 201.320389).
+        if tick < follow.hold_until && !walker.cast {
+            follow.take_segment(order);
+            follow.way = Way::Held;
+            follow.next = Next::Search;
+            follow.local.clear();
+            return Steer::Keep;
+        }
         follow.take_segment(order);
         follow.next = Next::Search;
         passed = true;
@@ -1493,7 +1540,8 @@ fn decide(
     // The end of a segment at a waypoint: within 0.49 blocks of it the
     // next segment is searched at once, the unit walking on (SPEC-0020,
     // step 3; c-RXD-1: creep 7 at 5215).
-    if follow.next == Next::Walk && !follow.final_goal && walker.chase.is_none() {
+    if follow.next == Next::Walk && !follow.final_goal && (walker.chase.is_none() || follow.way != Way::Tested)
+    {
         let half = |c: u32| mul(c, 0x3F00_0000);
         let (dx, dy) = (
             sub(half(at[0]), half(follow.goal[0])),
@@ -2089,6 +2137,86 @@ fn decide(
         Steer::Stand(walker.order)
     } else {
         Steer::Stand(follow.after_segment(walker))
+    }
+}
+
+/// A chase that reached a waypoint of its path with its search held, and what
+/// it does at this update; `None` when it searches or walks on as usual
+/// (SPEC-0019, "Waypoints of the chase path").
+fn at_waypoint(
+    follow: &mut Follow,
+    grid: &Grid,
+    walker: &Walker,
+    reach: u32,
+    tick: u64,
+) -> Option<Steer> {
+    let order = follow.order;
+    let at = to_cells(walker.here);
+    let search_to = |follow: &mut Follow, to: [u32; 2]| {
+        let found = path::high_level(grid, at, to, walker.class);
+        follow.reached = found.as_ref().is_some_and(|f| f.reached);
+        follow.waypoints = found.map(|f| f.points).unwrap_or_default();
+        follow.current = 0;
+        follow.take_segment(to);
+        follow.next = Next::Search;
+        follow.local.clear();
+    };
+    let held = tick < follow.hold_until;
+    match follow.way {
+        // The first update of a new walk, the search of the one before still
+        // held: a waypoint in reach and faced counts as reached
+        // (c-SEA-4: the Blood Mage at 201.470078, 0.187 off).
+        // PROVISIONAL: without a held search it searches at once.
+        Way::Tested if held && follow.new_group && !follow.final_goal => {
+            let place = to_world(follow.goal);
+            let (dx, dy) = (sub(place[0], walker.here[0]), sub(place[1], walker.here[1]));
+            let off = super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
+            if real(off).abs() > 0.2 || !super::movement::in_range(walker.here, place, reach) {
+                return None;
+            }
+            follow.way = Way::Unset;
+            Some(Steer::Keep)
+        }
+        // Allowed again, both searches go to the goal from where it stands;
+        // to another waypoint first only the local one.
+        Way::Held => {
+            if held {
+                return Some(Steer::Stand(walker.order));
+            }
+            if follow.final_goal {
+                search_to(follow, order);
+                follow.way = Way::Last;
+            } else {
+                follow.way = Way::Tested;
+            }
+            None
+        }
+        Way::Unset => {
+            // The local search allowed, both go to the goal, as after `Held`.
+            if !held {
+                search_to(follow, order);
+                follow.way = Way::Last;
+                return None;
+            }
+            search_to(follow, [UNSET_WAYPOINT; 2]);
+            follow.way = Way::Astray(tick);
+            Some(Steer::Stand(walker.order))
+        }
+        Way::Astray(since) => {
+            if held {
+                return Some(Steer::Stand(walker.order));
+            }
+            // Its local search is made in this update; the next pair waits
+            // for the later of the two times.
+            follow.way = Way::Back((since + HOLD).max(tick + HOLD));
+            None
+        }
+        Way::Back(until) if tick >= until => {
+            search_to(follow, order);
+            follow.way = Way::Last;
+            None
+        }
+        _ => None,
     }
 }
 

@@ -4428,7 +4428,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             }),
             _ => None,
         };
-        let range = super::attack::weapon_for(state, type_id, attack_target).map_or(0, |w| w.range);
+        let range = super::attack::range_for(state, h, attack_target);
         let reach = data.map_or(0, |t| add(mul(range, CELL), mul(t.collision, CELL)));
         let Some(Object::Unit(u)) = state.objects.get(&h) else {
             continue;
@@ -6419,7 +6419,7 @@ fn reaches_at_commit(state: &State, h: u32, target: u32) -> bool {
         return false;
     };
     let at = t.movement.map_or([t.x, t.y], |m| absolute(m.origin, min));
-    let range = super::attack::weapon_for(state, u.type_id, Some(target)).map_or(0, |w| w.range);
+    let range = super::attack::range_for(state, h, Some(target));
     let reach = add(
         add(mul(range, CELL), mul(collision(u), CELL)),
         mul(collision(t), CELL),
@@ -6454,10 +6454,10 @@ pub(super) fn reaches_at(state: &State, h: u32, target: u32, clock: u32) -> bool
             .and_then(|u| state.data.units.get(&u.type_id))
             .map_or(0, |t| t.collision)
     };
-    let (Some(u), Some(a), Some(b)) = (state.unit(Some(h)), at(h), at(target)) else {
+    let (Some(a), Some(b)) = (at(h), at(target)) else {
         return false;
     };
-    let range = super::attack::weapon_for(state, u.type_id, Some(target)).map_or(0, |w| w.range);
+    let range = super::attack::range_for(state, h, Some(target));
     let reach = add(
         add(mul(range, CELL), mul(collision(h), CELL)),
         mul(collision(target), CELL),
@@ -6479,7 +6479,7 @@ pub(super) fn reaches_with(state: &State, h: u32, target: u32, extra: u32) -> bo
         .unit(Some(target))
         .and_then(collision)
         .map_or(0, |c| c.1);
-    let range = super::attack::weapon_for(state, u.type_id, Some(target)).map_or(0, |w| w.range);
+    let range = super::attack::range_for(state, h, Some(target));
     let range = add(range, extra);
     let reach = add(add(mul(range, CELL), mul(own, CELL)), mul(other, CELL));
     in_range(relative([u.x, u.y], min), relative(at, min), reach)
@@ -6684,10 +6684,7 @@ pub(super) fn chase(
         return;
     }
     let (tick, min) = (state.ticks, [state.world_bounds[0], state.world_bounds[1]]);
-    let range = state
-        .unit(Some(h))
-        .and_then(|u| super::attack::weapon_for(state, u.type_id, Some(target)))
-        .map_or(0, |w| w.range);
+    let range = super::attack::range_for(state, h, Some(target));
     let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
         return;
     };
@@ -7442,13 +7439,12 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         // The goals of backswings ending before this check come first
         // (c-SAK-1: gnoll 17 at 12.929933 before the check at 12.932871).
         super::attack::after_swing_walks(state, Some(expiry));
-        // An ensnared unit takes no target while its buff lasts (SPEC-0050;
-        // c-SEA-4: ghoul 42460, no acquisition after 173.498245).
-        // PROVISIONAL: whether it attacks a unit in reach is not read.
-        if state
-            .unit(Some(h))
-            .is_some_and(|u| real_of(u.entries.ensnare_until) > real_of(state.move_clock))
-        {
+        // An ensnared unit takes a target within its weapon's range only
+        // (SPEC-0050, edge cases; c-SEA-4: footman 41519 on murloc 36720 at
+        // 196.300827).
+        // PROVISIONAL: that it looks for no better target while it has one.
+        let held = super::attack::held(state, h);
+        if held && matches!(check, Check::Attacking { .. }) {
             continue;
         }
         // A better target than the one attacked: taken at once, without a
@@ -7504,6 +7500,7 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             // and 1048702 at 32.349987 and 32.379986).
             .or_else(|| {
                 remembered()
+                    .filter(|_| !held)
                     .filter(|_| idle || matches!(check, Check::AttackMove { .. } | Check::Record))
             })
         else {
@@ -7669,8 +7666,7 @@ fn attack_checks(state: &mut State) {
         let Some(u) = state.unit(Some(h)) else {
             continue;
         };
-        let range =
-            super::attack::weapon_for(state, u.type_id, Some(target)).map_or(0, |w| w.range);
+        let range = super::attack::range_for(state, h, Some(target));
         let own = state.data.units.get(&u.type_id).map_or(0, |t| t.collision);
         let reach = add(
             mul(add(range, own), CELL),
@@ -7867,7 +7863,7 @@ fn rating(
     let (dx, dy) = (real_of(o.x) - real_of(u.x), real_of(o.y) - real_of(u.y));
     let distance = dx * dx + dy * dy;
     let range =
-        super::attack::weapon_for(state, u.type_id, Some(other)).map_or(0.0, |w| real_of(w.range));
+        real_of(super::attack::range_for(state, h, Some(other)));
     let reach = range + collision(ud) + collision(od);
     // In range by the path agents, their last commits (SPEC-0048; c-SAK-1:
     // gnoll 16, walking, took footman 2 at 4925, footman 3 162.06 from its
@@ -8111,7 +8107,11 @@ impl Targets {
         // position, never acquiring).
         // Its range set by a script counts (SPEC-0030; c-SEA-4: the camp
         // trolls at 200).
-        let acquire = u.acquire_range.unwrap_or(data.acquire);
+        let mut acquire = u.acquire_range.unwrap_or(data.acquire);
+        // One that cannot move takes targets in its weapon's range only.
+        if super::attack::held(state, h) {
+            acquire = super::attack::range_for(state, h, None);
+        }
         if data.weapon.is_none() || real_of(acquire) <= 0.0 || u.attack_removed || data.worker {
             return None;
         }
@@ -9096,8 +9096,7 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
             continue;
         };
         let data = state.data.units.get(&u.type_id);
-        let range =
-            super::attack::weapon_for(state, u.type_id, Some(target)).map_or(0, |w| w.range);
+        let range = super::attack::range_for(state, h, Some(target));
         let other = collision_of(state, target);
         let reach = add(
             mul(range, CELL),
@@ -9162,6 +9161,24 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
                 u.attack = None;
                 u.movement = None;
             }
+            continue;
+        }
+        // Held by an Ensnare it cannot chase: it drops the target and takes up
+        // its attack-move again, with a walk to its point, and checks 0.01 s on
+        // (SPEC-0050, edge cases; c-SEA-4: footman 41519 at 199.219757).
+        // PROVISIONAL: read for a member on its captain's attack to a point.
+        if !in_reach
+            && !reaches(state, h, target)
+            && super::attack::held(state, h)
+            && let Some((a, end)) = state
+                .unit(Some(h))
+                .and_then(|u| u.attack_move.map(|a| (a, u.cooldown_end)))
+        {
+            state.table_at(end);
+            super::table::hold_target_lost(state, h);
+            take_up(state, h, a);
+            attack_check_after(state, h, end);
+            state.table.now = tick;
             continue;
         }
         if in_reach && turned {

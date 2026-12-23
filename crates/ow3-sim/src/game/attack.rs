@@ -586,6 +586,33 @@ pub(super) fn weapon_for(state: &State, type_id: i32, target: Option<u32>) -> Op
     data.weapon_against(&classes).cloned()
 }
 
+/// The weapon range of a melee unit while an Ensnare holds it: the spell's
+/// `DataC` (SPEC-0050, edge cases).
+const HELD_RANGE: u32 = 0x4300_0000;
+
+/// Whether an Ensnare holds unit `h`.
+pub(super) fn held(state: &State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        f32::from_bits(u.entries.ensnare_until) > f32::from_bits(state.move_clock)
+    })
+}
+
+/// The range of the weapon unit `h` uses on `target`: its type's, or for a
+/// melee unit held by an Ensnare the net's (c-SEA-4: footman 41519 taking
+/// murloc 36720 178.9 away at 196.300827).
+pub(super) fn range_for(state: &State, h: u32, target: Option<u32>) -> u32 {
+    let weapon = state
+        .unit(Some(h))
+        .and_then(|u| weapon_for(state, u.type_id, target));
+    weapon.map_or(0, |w| {
+        if w.kind == WeaponKind::Normal && held(state, h) {
+            HELD_RANGE
+        } else {
+            w.range
+        }
+    })
+}
+
 /// The units that the area of a hit of `h` on `target` damages besides the
 /// target, in the order of their creation, with the amounts before armor
 /// (SPEC-0016, "Area damage"): by the distance from the target's centre

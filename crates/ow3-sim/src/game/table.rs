@@ -6401,6 +6401,13 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
             e.captain_tasks = parts[..3].to_vec();
             e.reaction.push(parts[4]);
             e.current = Some(parts[3]);
+            // An earlier acquisition's mark is over: this delay's end makes a walk.
+            e.walk_at_acquire = false;
+            // The walk made at a net's hit stands for its walk (c-SEA-4:
+            // footman 41519's 83935, 83934 at 196.310806).
+            if e.walk.is_empty() && e.ensnare.len() >= 16 {
+                e.walk = e.ensnare.drain(14..16).collect();
+            }
             e.walk_stops = true;
         }
         // Its update of this tick already come, at once (ours runs the checks
@@ -12323,6 +12330,19 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     if let Some(e) = entries(state, target) {
         e.ensnare_until = ow3_math::add(at, 10.0f32.to_bits());
     }
+    // The captain's attack it gives again here checks 0.01 s on, then every
+    // 0.5 s (c-SEA-4: footman 41519, hit at 189.295395, checks at q x.305389).
+    super::movement::attack_check_after(state, target, at);
+    // An attack to the group's point: its first target takes the seven records
+    // of one (c-SEA-4: 86068 .. 86074 at 196.300827).
+    let to_point = state.unit(Some(target)).is_some_and(|u| u.attack_move.is_some());
+    if to_point
+        && let Some(e) = entries(state, target)
+        && e.captain_attack
+    {
+        e.captain_point = true;
+        e.order_check = true;
+    }
     // The place its captain's attack had then (c-SEA-4: beetle 39552's
     // (11055.54, 6013.12), troll 40672's at 182.634).
     let point = captain_attack_place(state, target);
@@ -13702,10 +13722,25 @@ pub(super) fn walk_creation(state: &super::State, h: u32) -> u32 {
 pub(super) fn ensnare_ended(state: &mut super::State, h: u32) {
     let tick = state.table.now;
     let kept = state.table.take(tick, "ensnare: end order");
+    // A unit without an order takes two and keeps none (c-SEA-4: ghoul 43329
+    // at 196.245941, 86066 and 86067, freed before the buff's parts).
+    let idle = captain_key(state, h).is_none_or(|k| k < ATTACK_CAPTAIN)
+        && state.unit(Some(h)).is_some_and(|u| {
+            u.movement.is_none()
+                && u.attack.is_none()
+                && u.casting.is_none()
+                && u.entries.order.is_empty()
+                && u.entries.walk.is_empty()
+        });
+    if idle {
+        let second = state.table.take(tick, "ensnare: end order");
+        state.table.defer(second, "ensnare: end order");
+        state.table.defer(kept, "ensnare: end order");
+    }
     let buff = entries(state, h)
         .map(|e| {
             e.ensnare_until = 0;
-            e.ensnare_kept = Some(kept);
+            e.ensnare_kept = (!idle).then_some(kept);
             if e.ensnare.len() >= 3 {
                 e.ensnare.drain(..3).collect::<Vec<u32>>()
             } else {

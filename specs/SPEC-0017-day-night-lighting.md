@@ -139,11 +139,52 @@ the melee start of `(12)IceCrown` (0 -> 8, 303 units) that is the day
 trigger's event object, then 327 rate parts, 217 limit watches and 52
 objects of the kind `r` (`c-SCC-1`). The 52 equal the number of the
 map's units of the two types that have Ensnare (36 `nitt`, 16 `nmrr`),
-whose ability takes an `r` (`c-SCI-1`). Which units take the second
-rate part and the watches is open. Whether the units' objects follow
-the crossing of 6.0 / 18.0 or the firing of a trigger was not separated:
-in every test both happened together (Blizzard.j's day and night
-triggers watch these values on every map with `InitBlizzard`).
+whose ability takes an `r` (`c-SCI-1`). These objects are the change
+to day of the next section, not the work of a trigger: a sight change
+for every unit, a second change for some, and the ability watches of
+the creeps that wake up.
+
+**Day and night for the units.** The simulation has its own day/night
+state, apart from the script's events. Read in `c-SEA-4` at the first
+dusk (vector `c-SEA-4.dusk-records-200.20.tsv`):
+
+- It changes at `Dawn` + 0.01 and `Dusk` + 0.01 hours, 6.01 and 18.01.
+  From 8:00 at the start of a melee game that is 200.2 s for the first
+  dusk: the event is at world clock 200.199966 (`h` = 18.009998), in the
+  tick that brings `h` past 18.01. The script's events for 18.0 come
+  0.2 s earlier.
+- The alarms are set anew at each change. By day there are two: `h`
+  above 18.01, and `h` below 5.99 (the hour set back). After dusk there
+  is one: `h` below 17.99, which the wrap at 24:00 meets. After that
+  one waits for `h` above 6.01. (The two of the day and the 17.99 were
+  read; the one after midnight follows from the rule and was not run.)
+- If the state changed, every unit on the map gets the change in the
+  same tick, **newest unit first** (strictly descending creation
+  number). No unit is left out: buildings, unfinished buildings, gold
+  mines, shops, corpses, workers inside a mine (385 of 385 units).
+
+Each unit in its turn, at dusk:
+
+1. **Sight.** A change of the sight radius at the rate
+   (`nsight` - `sight`) / 3 per second for 3.0 s. It is made also when
+   both values are equal (rate 0: gold mines, shops, critters, `otrb`).
+   Rates read: `hfoo` -200, `hpea` and `opeo` -66.6667, `ewsp`
+   -83.3333, heroes -333.333, town halls -100.
+2. **Night regeneration.** Units with `regenType` `night` get a life
+   regeneration change of `regenHP` per second (0.5), also at full life;
+   a moon well gets a mana one of its `regenMana` (1.25). They have no
+   end time. One moon well of three (39461, the newest) got none; it was
+   probably still being built.
+3. **Hiding at night** (`earc`, `Emoo`, `nmrm`). A unit that is idle
+   and not hidden yet starts to fade: a part that grows by 0.4 per
+   second, and an alarm at 1.0. Both end 2.5 s later. A unit that is
+   attacking does not start.
+4. **Sleep** of creeps (SPEC-0030).
+
+Dawn runs through the units the same way with `sight` in place of
+`nsight`, the night regeneration ended and the creeps woken; this was
+read from the game's rules and agrees with the counts of the melee
+start above, but no running dawn was logged.
 
 At 8:00 the Lordaeron light is already
 the constant day value, almost neutral white `(246, 246, 253)`: a strong

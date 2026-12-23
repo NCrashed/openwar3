@@ -308,12 +308,42 @@ read in the running game):
 ### Sleeping
 
 Creeps whose type has `canSleep` 1 (the kobold) sleep at night: they
-fall asleep at `Dusk` (18:00) and wake up at `Dawn` (6:00) of
-`Units\MiscData.txt`, all in the same tick (test RVC, time of day
+fall asleep at `Dusk` + 0.01 (18.01) and wake up at `Dawn` + 0.01 (6.01)
+of `Units\MiscData.txt`, all in the same tick, in the pass through all
+units of SPEC-0017 "Day and night for the units" (test RVC, time of day
 running at 4 times the normal speed from 17:30: asleep from the tick at
 which the time of day was 18.011, awake from 6.0106). `UnitIsSleeping`
 is true from the start of a test at 0:00, and setting the time of day to
 6:30 woke all sleeping creeps in the same tick.
+
+**Who falls asleep.** A creep of a type that sleeps falls asleep when
+it is night, it is alive and not asleep yet, and its attack has no
+target and is not in a swing. Whether it stands or walks is not part of
+this test, so by the rule a creep that wanders or walks home at dusk
+sleeps too (read from the rule; no such case was logged). The test is
+made:
+
+- at dusk, for every creep in its turn;
+- when the creep's attack ends;
+- every 2.0 s for each creep that is idle, on a timer of its own.
+
+`c-SEA-4`, dusk at 200.199966: of 186 creeps of sleeping types 180 fell
+asleep. The other six were five dead ones and `nmrm` 36720, which was
+attacking footman 43219. It stayed awake and was killed at 202.498, so
+no creep that fell asleep later was seen up to 258. The next changes
+were wake-ups: three `nitt` in one tick at 219.892, three more at
+234.876.
+
+**What it makes and frees.** Falling asleep takes no object of the main
+record table. It makes one draw of game generator 37 (SPEC-0007) per
+creep, in the order of the creeps, and none of the script generator.
+The watches of the creep's computer-cast abilities end: for each such
+ability an alarm on mana at (cost - 0.1), and for Ensnare also the
+watch of units within 700. They are freed 0.0001 s later, in the order
+of the creeps. In `c-SEA-4` that is 180 mana alarms and 47 range
+watches (33 `nitt`, 14 `nmrr`); with the two old alarms of the time of
+day, freed first, 229. Creeps without such an ability (`nmrm`, `nfrp`)
+free nothing.
 
 A sleeping creep does not acquire: a footman walking past two sleeping
 kobolds at 300 was not attacked. A hit wakes the creep that is hit and,
@@ -418,7 +448,8 @@ script then waits with its own `Sleep`.
    facing.
 4. Whether woken creeps wake others in turn (a chain), sleeping creeps
    that are only approached (spells, `BuildingPlacementNotifyRadius`),
-   and creeps in a fight at dusk.
+   and a logged case of a creep that falls asleep after dusk (after a
+   fight, on its way home).
 5. The home of creeps placed in the map (`war3mapUnits.doo`).
 
 ## Sources
@@ -463,4 +494,7 @@ script then waits with its own `Sleep`.
 4. **Waking** (RVH): kobolds 828 and 831.5 from the kobold that a footman
    hits wake up in the tick of the damage; one 833 away sleeps on.
 5. **Dusk and dawn** (RVC): all six kobolds fall asleep in one tick at
-   18:00 and wake up in one tick at 6:00.
+   18.01 and wake up in one tick at 6.01.
+6. **Dusk in a melee game** (`c-SEA-4`, 200.199966): 462 records taken,
+   180 creeps asleep, 180 draws of game generator 37, 229 records freed
+   at 200.200058, 54 at 202.697556 and 385 at 203.200058.

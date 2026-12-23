@@ -2972,6 +2972,21 @@ impl CaptainAgent {
     }
 }
 
+/// Whether captain `key`'s agent is within its walk's reach of its goal.
+pub(super) fn agent_at_goal(state: &State, key: i32) -> bool {
+    state.captain_agents.get(&key).is_some_and(|agent| {
+        if agent.goal.is_none() || agent.done {
+            return true;
+        }
+        let at = to_cells(agent.origin);
+        agent.w + 1 >= agent.walk.len()
+            && agent.walk.last().is_some_and(|&w| {
+                let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
+                real(add(mul(dx, dx), mul(dy, dy))) <= agent.reach_squared()
+            })
+    })
+}
+
 /// The walk just given to captain `key`'s agent is its group's way home:
 /// its own reach, no event at the arrival.
 pub(super) fn agent_home(state: &mut State, key: i32) {

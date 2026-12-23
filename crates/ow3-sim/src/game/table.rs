@@ -10991,12 +10991,14 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
     state.assault_return_kept.insert(h, kept);
 }
 
-/// The inner checks of the captains on their way home, at a whole second: at
-/// home (within 500) with at least half their members, rounded down, inside
+/// The test of the captains on their way home, at a whole second (the inner
+/// checks), at a home order and at a captain's arrival (`only` it): at home
+/// (within 500) with at least half their members, rounded down, inside
 /// the inner range, the retreat ends (SPEC-0027, "The retreat state"; c-SEA-4:
 /// the Undead captain at 194.000000, the Crypt Lord inside, one of 3).
-/// PROVISIONAL: the test at the captain's arrival itself is not built.
-fn captain_retreats_end(state: &mut super::State) {
+/// PROVISIONAL: the members inside are counted where they stand, those of the
+/// last whole second not kept; no siege unit is left out of the count.
+pub(super) fn captain_retreats_end(state: &mut super::State, only: Option<i32>) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let near = |a: [u32; 2], b: [u32; 2], range: f32| {
         let (dx, dy) = (
@@ -11008,6 +11010,7 @@ fn captain_retreats_end(state: &mut super::State) {
     let ended: Vec<i32> = state
         .captains_retreating
         .iter()
+        .filter(|&(&key, _)| only.is_none_or(|k| k == key))
         .filter(|&(&key, &inner)| {
             let Some(agent) = state.captain_agents.get(&key) else {
                 return true;
@@ -11108,7 +11111,7 @@ fn captain_strays(state: &mut super::State) {
 /// PROVISIONAL: read for one captain out with its group.
 pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
     if f32::from_bits(second).fract() == 0.0 {
-        captain_retreats_end(state);
+        captain_retreats_end(state, None);
         captain_strays(state);
     }
     let keys: Vec<i32> = state.ai_attack_points.keys().copied().collect();
@@ -12591,6 +12594,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 state.captains_retreating.insert(key, inner.to_bits());
                 let near = captain_outer(state, key, inner);
                 state.captain_outer_seen.insert(key, near);
+                captain_retreats_end(state, Some(key));
             }
             // Its agent walks home too, at 500 (c-SEA-4: from 188.756516), and
             // its arrival posts no event.
@@ -13691,16 +13695,22 @@ fn held_order_resumed(state: &mut super::State, h: u32) {
     }
 }
 
-/// Whether member `h` of an attack captain on its way home, its order at its
-/// end, is outside the captain's inner range (SPEC-0027, "A member without
-/// an order", case 1).
+/// Whether member `h` of an attack captain, its order at its end, is outside
+/// the captain's inner range (SPEC-0027, "A member without an order", case
+/// 1; c-SEA-4: beetle 39552 at 193.671295 with the captain on its way home,
+/// the Blood Mage at 198.800629 with one that is not).
 /// PROVISIONAL: the other cases are not built.
 pub(super) fn captain_member_strays(state: &super::State, h: u32) -> bool {
     captain_key(state, h).is_some_and(|key| {
-        state
+        if key < ATTACK_CAPTAIN || !state.captain_agents.contains_key(&key) {
+            return false;
+        }
+        let n = state.table.captain_members.get(&key).map_or(0, |m| m.len());
+        let inner = state
             .captains_retreating
             .get(&key)
-            .is_some_and(|&r| !captain_within(state, key, f32::from_bits(r)).contains(&h))
+            .map_or(800.0 + 25.0 * n.min(7) as f32, |&r| f32::from_bits(r));
+        !captain_within(state, key, inner).contains(&h)
     })
 }
 

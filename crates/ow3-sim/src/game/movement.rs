@@ -6196,7 +6196,20 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     state.moving = still;
     // The captains' own agents update after the units (SPEC-0027).
     if state.update_now {
+        let going: Vec<i32> = state
+            .captains_retreating
+            .keys()
+            .copied()
+            .filter(|&k| !follow::agent_at_goal(state, k))
+            .collect();
         follow::agents_update(state);
+        // One that comes home in this update (SPEC-0027, "The retreat state";
+        // c-SEA-4: the Undead captain at 193.282104, none of 3 inside).
+        for k in going {
+            if follow::agent_at_goal(state, k) {
+                super::table::captain_retreats_end(state, Some(k));
+            }
+        }
     }
     // The walks given up at the updates are freed before (c-SCA-1: the
     // archer's face walk at 40.525944, before the turtle's give-up, hub #14).
@@ -6919,7 +6932,7 @@ fn attack_move_visited(state: &mut State, h: u32) {
         })
     });
     set_attack_move(state, h, None);
-    // A member far from its captain on its way home is sent to it (SPEC-0027,
+    // A member far from its attack captain is sent to it (SPEC-0027,
     // "A member without an order").
     if super::table::captain_member_strays(state, h) {
         super::table::captain_stray_ordered(state, h);

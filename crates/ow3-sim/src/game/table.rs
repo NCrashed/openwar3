@@ -5812,9 +5812,12 @@ pub(super) fn walk_dropped(state: &mut super::State, h: u32) {
     // given up there (c-RZH-1: the Mountain King's walk of 5573, update
     // 5574, his goal in 5575, freed at the update after, 5580; one in the
     // goal's own tick keeps it, c-SAK-1: 6955).
+    // Nor a dead unit's.
+    let alive = state.unit(Some(h)).is_some_and(|u| u.alive);
     let (last_update, now) = (state.last_update_tick, state.ticks);
     if let Some(e) = entries(state, h)
         && std::mem::take(&mut e.early_walk)
+        && alive
         && (last_update <= e.early_walk_at || last_update == now)
     {
         return;

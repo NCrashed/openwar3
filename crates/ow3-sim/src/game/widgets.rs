@@ -3213,6 +3213,9 @@ pub(super) fn critters_due(state: &mut State, before: Option<u32>, now: u32) {
         // The cooldowns ending before it come first (c-SEA-4: murloc 36720's chase
         // at q 194.002686 before nsea 40766's wander at q 194.003845).
         super::movement::cooldown_expiries(state, Some(at));
+        // So do the queue's timers that free objects (c-SEA-4: a Flame Strike
+        // step's 85770 .. 85772 at 195.592392 before the wander's 85856).
+        state.table.queue_before(at);
         let Some(centre) = state.unit(Some(h)).filter(|u| u.alive).map(|u| [u.x, u.y]) else {
             state.critters.remove(&h);
             continue;

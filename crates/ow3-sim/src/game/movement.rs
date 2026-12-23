@@ -4477,6 +4477,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         let start_heading = m.heading;
         let class = crate::path::size_class(data.map_or(0, |t| t.collision));
         if !alive {
+            // Its walk goes at the update it would have had next (c-SEA-4: murloc
+            // 36788, dead at 195.602280 on its way, 85731, 85730 at 195.622238).
+            super::table::walk_dropped(state, h);
             if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
                 u.movement = None;
             }

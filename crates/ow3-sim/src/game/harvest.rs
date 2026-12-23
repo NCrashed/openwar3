@@ -362,6 +362,7 @@ pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
     g.origin = None;
     g.next_hit = None;
     g.back_at = None;
+    g.retries = 0;
     g.released = state.table.ai_builder_released;
     // A melee-AI replacement starts a new paced-gathering history. The
     // first Orc peon reassigned after its automatic opening cycle therefore
@@ -393,6 +394,7 @@ pub(super) fn held_walk(state: &mut State, h: u32, tree: u32) -> bool {
     g.origin = None;
     g.next_hit = None;
     g.back_at = None;
+    g.retries = 0;
     g.released = false;
     set(state, h, Some(g));
     walk_to_work(state, h)
@@ -2348,6 +2350,10 @@ fn deliver(state: &mut State, h: u32) {
     }
     let target = back.filter(|&t| is_mine(state, t) || is_tree(state, t));
     g.target = target;
+    // A new order has no walks again left from the last work (SPEC-0029,
+    // "Arriving at the tree"; c-SEA-4: peon 33480, back from the hall and 6
+    // cells short of its tree, drops it at its first arrival, 192.708298).
+    g.retries = 0;
     set(state, h, Some(g));
     // At a delivery of gold it is placed again where it stands, off a
     // standing unit's footprint (SPEC-0029, "Placed again at a delivery

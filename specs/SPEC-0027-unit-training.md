@@ -985,6 +985,8 @@ captain also puts an order 851974 behind it.
 
 Track: `c-SEA-4.bloodmage42608-item-202.40-204.62.tsv` (reach 183 to the
 item; it stands within the reach, turns, and picks up at the next update).
+What the item does then: SPEC-0034, "Attribute tomes and other items used
+at the pick-up".
 
 The case at 178.000000: the item was the permanent item that creep 35748
 dropped at 177.569778 (vector `c-SEA-4.death-35748-177.57-records.tsv`), at (10847.2,

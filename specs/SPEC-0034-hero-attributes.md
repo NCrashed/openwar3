@@ -78,6 +78,41 @@ death knight (23 + 2.7, 12 + 1.5, 17 + 1.8) at levels 1 to 10 set with
   swing of four heroes; the ticks the swing start draws generator 3,
   SPEC-0036).
 
+### Attribute tomes and other items used at the pick-up
+
+Read in `c-SEA-4` at 204.498779: Blood Mage 42608 (level 2, STR 18, INT
+19) picks up `tin2` (class `PowerUp`, `powerup` 1, ability `AItm` = code
+`AIim`, INT +2). Vector `c-SEA-4.tome-pickup-204.498779.tsv`.
+
+- An item whose data has `powerup` 1 is used in the pick-up event itself
+  and never enters the inventory. This is decided before the test for a
+  free slot, so a hero with a full inventory uses it too (read in the
+  rule, not seen in a game). The hero must be alive and able to use
+  items; if not, the item is treated like any other one.
+- The item's abilities are put on the hero for this event only and
+  applied. If they succeed, the item dies: life 75 -> 0. If the use is
+  refused, the item keeps its life (read in the rule, not seen).
+- The dead item is not removed at once. Its own records, made at the
+  drop, are still held at 210.
+- Changes of the hero:
+
+| value | before | after |
+|---|---|---|
+| intelligence | 19 | 21 |
+| maximum mana | 285 | 315 |
+| mana | 36.885 | 41.0 |
+| mana regeneration per s | 0.95 | 1.05 |
+| damage bonus of the primary attribute | 19 | 21 |
+| life, maximum life, life regeneration, armor, experience | | no change |
+
+- **Mana keeps its fraction of the maximum, rounded to a whole number**:
+  `round(mana / old maximum * new maximum)`, half up (36.885 / 285 * 315
+  = 40.77 -> 41). `SetHeroInt` adds the difference instead (SPEC-0013).
+- The regeneration parts of mana (0.05 x INT) and of life (0.05 x STR)
+  are both made again, life with the same rate. The old two go 0.0001 s
+  later.
+- No draw of the game's main generator.
+
 ## Edge cases
 
 - `GetHeroStr(h, false)` and `GetHeroStr(h, true)` gave the same values

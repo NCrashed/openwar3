@@ -1314,6 +1314,8 @@ pub struct UnitEntries {
     pub guard_retained: Option<(u32, Vec<u32>)>,
     /// The movement of its last AI move (order 851988), by its `given`.
     pub ai_move: Option<u64>,
+    /// The same of its move to its captain's home (`captain_home_move`).
+    pub home_move: Option<u64>,
     /// The parts of a harvest order freed when the walk to the mine ends.
     pub harvest_arrive: Vec<u32>,
     /// The old walk of a boxed-in return, between its end and the order that
@@ -2913,6 +2915,78 @@ pub(super) fn time_of_day_set(state: &mut super::State, tick: u64, old: u32, new
 /// it has Ensnare (c-SCW-1, hub #15).
 /// PROVISIONAL: the attribution to these abilities is read from IceCrown's
 /// types.
+/// The running clock brings the night (SPEC-0017, "Day and night for the
+/// units"; c-SEA-4 at 200.199966, 87410 .. 87871): the clock's two alarms of
+/// the day give way to one, then each unit, the newest first, takes a change
+/// of its sight (gone 3.0 s on), one of its night regeneration (kept), and an
+/// idle one that hides at night two more (gone 2.5 s on). The watches of the
+/// creeps `asleep` go 0.0001 s later, after the clock's.
+/// PROVISIONAL: the hiding itself is not done, nor the records of a dawn.
+pub(super) fn night_fell(state: &mut super::State, asleep: &[u32]) {
+    let tick = state.table.now;
+    let now = state.timers.time();
+    let sight_end = ow3_math::add(now, 3.0f32.to_bits());
+    let hide_end = ow3_math::add(now, 2.5f32.to_bits());
+    let alarm = state.table.take(tick, "night: clock alarm");
+    // The day's are the last two of the clock's three (c-SEA-4: 41346, 41347).
+    let mut gone: Vec<u32> = Vec::new();
+    if state.table.day.len() >= 3 {
+        gone.extend(state.table.day.drain(1..3));
+    }
+    state.table.day.insert(0, alarm);
+    for h in state.units.clone().into_iter().rev() {
+        let Some(u) = state.unit(Some(h)) else {
+            continue;
+        };
+        let type_id = u.type_id;
+        let done = u.alive && u.construction.is_none();
+        let idle = done
+            && u.attack.is_none()
+            && u.casting.is_none()
+            && u.movement.is_none_or(|m| !m.ordered());
+        let regenerates = done
+            && (type_id == super::widgets::MOON_WELL
+                || state.data.units.get(&type_id).is_some_and(|t| {
+                    t.regen_type == crate::data::RegenType::Night
+                }));
+        let hides = idle && day_parts(state, type_id).0;
+        let sight = state.table.take(tick, "night: sight change");
+        state.table.day_rates.push((sight_end, h, sight));
+        let mut parts = vec![sight];
+        if regenerates {
+            parts.push(state.table.take(tick, "night: regeneration"));
+        }
+        if hides {
+            for e in state.table.take_n(tick, 2, "night: hiding") {
+                state.table.free_at_q(hide_end, e, "night: hiding");
+            }
+        }
+        state.table.day.extend(parts.iter().copied());
+        state.table.day_of.entry(h).or_default().1.extend(parts);
+    }
+    for &h in asleep {
+        let Some((own, rest)) = state.table.day_of.get_mut(&h) else {
+            continue;
+        };
+        // Its spells' mana watches and an Ensnare's range watch, not the
+        // sight change just made (the last).
+        let sight = rest.pop();
+        let mut watches = std::mem::take(own);
+        watches.append(rest);
+        rest.extend(sight);
+        watches.sort_by_key(|&e| state.table.creation_of(e));
+        if let Some(e) = entries(state, h) {
+            e.mana_watches.retain(|w| !watches.contains(&w.1));
+            e.watch_checks.retain(|w| !watches.contains(&w.0));
+        }
+        state.table.day.retain(|e| !watches.contains(e));
+        gone.extend(watches);
+    }
+    for e in gone {
+        state.table.defer(e, "night: watch");
+    }
+}
+
 /// The mana costs of unit type `type_id`'s spells that make a watch at
 /// the change to day, in the order of `day_parts`.
 fn day_watch_costs(state: &super::State, type_id: i32) -> Vec<i32> {
@@ -3960,6 +4034,13 @@ pub(super) fn hold_target_lost(state: &mut super::State, h: u32) {
             .map(|(_, o)| o),
     );
     all.extend(e.current.take());
+    // On its captain's attack the tasks of that target too; its next target
+    // is taken as the first (c-SEA-4: footman 41519's 86071 .. 86068 at
+    // 199.219757).
+    if e.captain_attack {
+        all.extend(std::mem::take(&mut e.captain_tasks));
+        e.captain_point = true;
+    }
     if std::mem::take(&mut e.own_attack) {
         all.extend(std::mem::take(&mut e.order));
     }
@@ -12659,6 +12740,15 @@ pub(super) fn cannibalize_ordered(state: &mut super::State, h: u32) {
             .chain(parts[..4].iter().copied())
             .chain([parts[5], record])
             .collect();
+    }
+}
+
+/// Unit `h`'s order ends with nothing after it: its kept records go, in the
+/// order they are stored.
+pub(super) fn order_let_go(state: &mut super::State, h: u32) {
+    let order = entries(state, h).map(|e| std::mem::take(&mut e.order));
+    for e in order.unwrap_or_default() {
+        state.table.defer(e, "order let go");
     }
 }
 

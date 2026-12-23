@@ -1861,10 +1861,15 @@ pub(super) fn ai_build_order(
     let hhou = human;
     // A Graveyard's acolyte (c-SEA-4: acolyte 33563's of 135.432404).
     // PROVISIONAL: read on this one; its walk and kept records go as an altar's.
-    let acolyte = type_id == ugrv
+    // A Ziggurat's too when no other order is kept (c-SEA-4: 33563's 70895 ..
+    // 70890 at 199.429321; not the one of 61.43).
+    let acolyte = (type_id == ugrv || type_id == uzig)
         && state
             .unit(Some(worker))
-            .is_some_and(|u| u.type_id == i32::from_be_bytes(*b"uaco"));
+            .is_some_and(|u| {
+            u.type_id == i32::from_be_bytes(*b"uaco")
+                && (type_id == ugrv || u.entries.order.is_empty())
+        });
     // And the kept records of its paid cycle still its own, the newest
     // first (c-SEA-4: 33563's 55629 .. 55624 at its Graveyard of 135.432404).
     let acolyte_cycle: Vec<u32> = state
@@ -6181,6 +6186,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 {
                     // At its AI's captain after the re-order.
                     super::table::ai_captain_arrived(state, h);
+                } else if assault_member && u.entries.home_move == Some(m.given) {
+                    // At its captain's home its order ends (c-SEA-4: the Crypt
+                    // Lord at 199.219757, 83605 .. 83600, 83598).
+                    super::table::order_let_go(state, h);
                 } else if assault_member {
                     // (Its order and walk wait for the group's re-order.)
                 } else if !u.entries.order.is_empty() && u.harvest.is_none() {
@@ -11079,6 +11088,9 @@ pub(super) fn captain_home_move(state: &mut State, h: u32, home: [u32; 2]) {
     freeze(state, h);
     if order(state, h, Order::Point, ORDER_MOVE, home) {
         set_attack_move(state, h, None);
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.entries.home_move = u.movement.map(|m| m.given);
+        }
     }
 }
 

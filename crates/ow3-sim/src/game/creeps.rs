@@ -160,18 +160,22 @@ pub(super) fn wake_checks(state: &mut State) {
     }
 }
 
-/// Dusk came (creeps that stand idle fall asleep) or dawn (all wake), in
-/// one tick (the night of SPEC-0013 turns at 18:00 and 6:00).
-pub(super) fn night_changed(state: &mut State) {
+/// Dusk came (creeps that attack nothing fall asleep) or dawn (all wake), in
+/// one tick, the newest unit first (SPEC-0030, "Who falls asleep"). With the
+/// clock having `ran` into it each that falls asleep draws game generator 37
+/// once (c-SEA-4: 180 at 200.199966). Those that fell asleep, in that order.
+/// PROVISIONAL: no draw where a script set the hour.
+pub(super) fn night_changed(state: &mut State, ran: bool) -> Vec<u32> {
     let night = state.night;
-    for i in 0..state.units.len() {
+    let mut asleep = Vec::new();
+    for i in (0..state.units.len()).rev() {
         let h = state.units[i];
         let can_sleep = match state.objects.get(&h) {
             Some(Object::Unit(u)) => {
                 u.alive
                     && u.owner == CREEPS
-                    && u.attack.is_none()
-                    && u.movement.is_none_or(|m| !m.ordered())
+                    && !u.creep.sleeping
+                    && super::table::attack_target_of(state, h).is_none()
                     && state
                         .data
                         .units
@@ -185,9 +189,16 @@ pub(super) fn night_changed(state: &mut State) {
                 u.creep.sleeping = false;
             } else if can_sleep {
                 u.creep.sleeping = true;
+                asleep.push(h);
             }
         }
     }
+    if ran {
+        for _ in &asleep {
+            state.game_random[super::widgets::SLEEP_DRAW].step();
+        }
+    }
+    asleep
 }
 
 /// Creep `h` enters a fight at queue time `at`: its guard checks start

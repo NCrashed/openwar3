@@ -38,7 +38,7 @@ const FOOD_USED: i32 = 5;
 /// The game generator the alarm of a new building draws (SPEC-0026).
 const ALARM: usize = 21;
 /// The game generator a new creep that can sleep draws (hub #15).
-const SLEEP_DRAW: usize = 37;
+pub(super) const SLEEP_DRAW: usize = 37;
 /// The game generator of a critter's wander point (hub #15).
 const WANDER: usize = 8;
 /// 0.5 as a bit pattern of a real.
@@ -209,9 +209,13 @@ pub(super) fn set_attribute(
 }
 
 /// Day turned into night or back: units whose `regenHP` applies only at
-/// night go on at their new rate.
-pub(super) fn night_changed(state: &mut State) {
-    super::creeps::night_changed(state);
+/// night go on at their new rate. `ran`: the running clock brought it, no
+/// script's setting.
+pub(super) fn night_changed(state: &mut State, ran: bool) {
+    let asleep = super::creeps::night_changed(state, ran);
+    if ran && state.night {
+        super::table::night_fell(state, &asleep);
+    }
     let night = state.night;
     for i in 0..state.units.len() {
         let h = state.units[i];
@@ -221,6 +225,13 @@ pub(super) fn night_changed(state: &mut State) {
         let Some(data) = state.data.units.get(&u.type_id) else {
             continue;
         };
+        if u.alive && u.type_id == MOON_WELL {
+            let rate = mana_rate(data, u.type_id, night);
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                u.mana.retarget(rate);
+            }
+            continue;
+        }
         if !u.alive || data.regen_type != RegenType::Night {
             continue;
         }
@@ -228,6 +239,19 @@ pub(super) fn night_changed(state: &mut State) {
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.life.retarget(rate);
         }
+    }
+}
+
+/// The Moon Well.
+pub(super) const MOON_WELL: i32 = i32::from_be_bytes(*b"emow");
+
+/// The mana regeneration of a unit of `data`: a Moon Well has its own at
+/// night only (SPEC-0017, "Night regeneration").
+fn mana_rate(data: &UnitType, type_id: i32, night: bool) -> u32 {
+    if type_id == MOON_WELL && !night {
+        0
+    } else {
+        data.mana_regen
     }
 }
 
@@ -417,7 +441,7 @@ pub(super) fn create_unit(
     // a hero's strength part (SPEC-0013). PROVISIONAL: the conditions `day`
     // and `blight` never hold yet.
     let mut life = Regenerating::full(data.hp, life_rate(&data, data.hero_life_regen, state.night));
-    let mut mana = Regenerating::full(data.max_mana, data.mana_regen);
+    let mut mana = Regenerating::full(data.max_mana, mana_rate(&data, type_id, state.night));
     mana.set(data.start_mana);
     // A hero's regeneration starts 0.0001 s after it is created.
     life.delayed = is_hero(type_id);

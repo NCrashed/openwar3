@@ -114,6 +114,9 @@ pub struct Setup {
     pub clock_base: u32,
     pub clock_time: u32,
     pub clock_start: u32,
+    /// The hour was set before the first tick, which does not move the world's
+    /// clock: the time-of-day events come one tick after the hour's.
+    pub clock_early: bool,
     /// Whether a script set the time of day (`SetFloatGameState`).
     pub clock_set: bool,
     /// The clock stands (`SuspendTimeOfDay`).
@@ -212,6 +215,7 @@ impl Setup {
             clock_base: 0.0f32.to_bits(),
             clock_time: 0,
             clock_start: 0,
+            clock_early: true,
             clock_set: false,
             clock_suspended: false,
         }
@@ -459,12 +463,17 @@ pub(super) fn game_state_events(
             _ => None,
         })
         .collect();
-    let firing: Vec<(u32, u32)> = state
+    // Each with the place of its registration.
+    let firing: Vec<(u32, u32, Option<usize>)> = state
         .borrow()
         .events
         .iter()
+        .filter(|r| matches!(r, super::widgets::Registration::GameState { .. }))
+        .enumerate()
+        .collect::<Vec<_>>()
+        .into_iter()
         .rev()
-        .filter_map(|r| match *r {
+        .filter_map(|(n, r)| match *r {
             super::widgets::Registration::GameState {
                 trigger,
                 game_state: g,
@@ -478,12 +487,26 @@ pub(super) fn game_state_events(
                 } else {
                     !holds(op, old, v) && holds(op, new, v)
                 };
-                turned.then_some((trigger, value))
+                turned.then_some((trigger, value, (op == 2).then_some(n)))
             }
             _ => None,
         })
         .collect();
-    for (trigger, value) in firing {
+    for (trigger, value, equal) in firing {
+        // An "=" registration the clock passes waits again: its second
+        // object is a new one, the old one goes 0.0001 s later, both before
+        // its trigger's event object (c-SEA-4: 41299, 87375 and 87376 at the
+        // first 18.0).
+        // PROVISIONAL: at 6.0 one more is taken (SPEC-0017), not read whose.
+        if passing && let Some(n) = equal {
+            let mut s = state.borrow_mut();
+            let now = s.table.now;
+            if let Some(old) = s.table.play_frees.0.get(n).copied().filter(|&e| e != 0) {
+                let new = s.table.take(now, "game-state event: registration");
+                s.table.play_frees.0[n] = new;
+                s.table.defer(old, "game-state event: registration");
+            }
+        }
         let kept = state
             .borrow()
             .setup
@@ -1062,6 +1085,7 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
                 let value = real(&args[1]);
                 let state_rc = state;
                 let mut state = state.borrow_mut();
+                let early = state.ticks == 0;
                 let setup = &mut state.setup;
                 // The time of day before the call: as set, or 0.05 an hour
                 // per second from the start (hub #14: 0.05 at 1.0 s).
@@ -1075,6 +1099,7 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
                     setup.clock_set = true;
                     setup.clock_base = value;
                     setup.clock_start = setup.clock_time;
+                    setup.clock_early = early;
                 }
                 drop(state);
                 // Its events whose condition turns true, inside the call, then

@@ -1435,6 +1435,8 @@ pub struct State {
     /// The unit events being dispatched, with the object each took once
     /// one of its registrations fired (SPEC-0024, "Event objects").
     event_objects: Vec<Option<u32>>,
+    /// The hours before and after the clock's last step.
+    clock_step: Option<(u32, u32)>,
     /// Events fired now took their objects already (`table::call_answered`).
     quiet_events: bool,
     /// Units whose acquisition in this tick only recorded a target.
@@ -1854,6 +1856,7 @@ impl State {
             switch_checks: BTreeSet::new(),
             table: table::ObjectTable::default(),
             event_objects: Vec::new(),
+            clock_step: None,
             quiet_events: false,
             record_only: Vec::new(),
             action_codes: BTreeSet::new(),
@@ -2906,17 +2909,25 @@ impl<'a> Game<'a> {
             setup
                 .float_game_states
                 .insert(GAME_STATE_TIME_OF_DAY, hours);
-            clock_step = before.map(|b| (b, hours));
+            // The events see the world's clock, which the first tick does not
+            // move: with an hour set before it they come one tick later
+            // (c-SEA-4: 18.0 at world clock 200.000000, after the captains'
+            // checks of that second).
+            let step = before.map(|b| (b, hours));
+            let last = std::mem::replace(&mut state.clock_step, step);
+            clock_step = if setup.clock_early { last } else { step };
             // Night for the `night` regeneration type (SPEC-0013): from the
             // first hour above 18.01 to one tick after the hour passes
             // 6.01. PROVISIONAL: jumps of a suspended clock are decided by
             // the same rule (open question 4).
             let hour = f32::from_bits(hours);
             let night = hour > 18.01 || hour <= 6.01 || state.last_hour <= 6.01;
+            // Whether the clock ran there, not set by a script.
+            let ran = (0.0..0.05).contains(&(hour - state.last_hour));
             state.last_hour = hour;
             if night != state.night {
                 state.night = night;
-                widgets::night_changed(state);
+                widgets::night_changed(state, ran);
             }
             // Life and mana regenerate every tick (SPEC-0013), read at the
             // clock this tick will have (SPEC-0018), changes of the last

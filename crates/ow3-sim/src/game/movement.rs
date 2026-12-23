@@ -1765,7 +1765,7 @@ pub(super) fn ai_build_order(
         (
             // A second Ziggurat by the distance rule (c-SEA-4: accepted at
             // 61.429455, started at 66.776512 at (8224, 4704)).
-            // PROVISIONAL: the site of this one only.
+            // PROVISIONAL: the fallback site; the search gives it.
             u64::MAX / 2,
             [
                 add(hall.x, (-544.0f32).to_bits()),
@@ -1786,8 +1786,7 @@ pub(super) fn ai_build_order(
     } else if type_id == ugrv {
         // The Graveyard (c-SEA-4: accepted at 135.432404, site (8064, 4096)
         // from the Necropolis at (8768, 4800), started at 140.032837).
-        // PROVISIONAL: the site of this one only; the search gives it, with
-        // the blight and the reach tests not made here.
+        // PROVISIONAL: the fallback site; the search gives it.
         (
             u64::MAX / 2,
             [
@@ -1799,18 +1798,13 @@ pub(super) fn ai_build_order(
         return Vec::new();
     };
     // The site by the AI's search (SPEC-0026, "Buildings ordered by a
-    // computer player"); an Undead building keeps its site as read, the
-    // blight of its placement test not being made.
-    // PROVISIONAL: Undead sites are those of c-SEA-1 and c-SEA-2.
-    let undead = state
-        .data
-        .units
-        .get(&type_id)
-        .is_some_and(|t| t.race == "undead");
+    // computer player").
+    // PROVISIONAL: the blight an Undead building needs is not tested; it
+    // refused no site of c-SEA-4.
     // The Hunter's Hall keeps its site as read too: ours searches (9408,
     // -6784) where the game took (8512, -7104).
     // PROVISIONAL: why the search differs is not read.
-    let site = if undead || type_id == edob {
+    let site = if type_id == edob {
         site
     } else {
         ai_site(state, owner, type_id, hall_unit).unwrap_or(site)
@@ -7841,7 +7835,8 @@ pub(super) fn switch_target(state: &mut State, h: u32, better: u32) -> bool {
     // A unit standing when it switches starts a new movement, as at a new
     // order: a stop commit now, its first update at the next update batch
     // (SPEC-0018; c-RZJ-1: the Ogre Lord switched at 2352, turned at
-    // 2353).
+    // 2353), this tick's when that is still to come (c-SEA-4: the Blood Mage
+    // at 199.010193).
     let standing = state
         .unit(Some(h))
         .is_some_and(|u| u.movement.is_none_or(|m| !m.walking));
@@ -7870,9 +7865,6 @@ pub(super) fn switch_target(state: &mut State, h: u32, better: u32) -> bool {
         && let Some(m) = u.movement.as_mut()
     {
         m.goal_taken = true;
-        if standing {
-            m.next_update = state.ticks + 1;
-        }
         if let Some(r) = renew {
             m.renew_at = Some(r);
             m.renew_stands = true;
@@ -10238,7 +10230,7 @@ pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Opt
         .units
         .iter()
         .filter_map(|&m| state.unit(Some(m)).map(|u| (m, u)))
-        .filter(|(_, u)| u.alive && u.type_id.to_be_bytes() == *b"ngol")
+        .filter(|(_, u)| u.alive && matches!(&u.type_id.to_be_bytes(), b"ngol" | b"ugol"))
         .min_by(|a, b| {
             let d = |u: &super::Unit| {
                 let (dx, dy) = (real_of(u.x) - hx, real_of(u.y) - hy);
@@ -10335,8 +10327,9 @@ pub(super) fn ai_site(state: &State, owner: i32, type_id: i32, hall: u32) -> Opt
     let snap = |v: f32| v.signum() * ((v.abs() / 64.0).floor() * 64.0 + o);
     // The reach test: a high-level path from the centre to the site, at
     // most 15 removals (SPEC-0026, "The reach test"; c-SEA-4: the Night Elf
-    // Moon Well of 173.598038, all 331 queries of ours alike).
-    // PROVISIONAL: searched as a unit of size class 2; the class is not read.
+    // Moon Well of 173.598038, all 763 queries alike; the Undead's of
+    // 61.429455 and 135.432404, 419 alike, distances included). The
+    // class 2 of `path` is the one that does so.
     let to_cells = |x: f32, y: f32| {
         [
             ((x - min[0]) / 32.0).to_bits(),

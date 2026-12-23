@@ -2247,6 +2247,15 @@ fn boxed_return_over(state: &mut State, h: u32) -> bool {
     super::table::boxed_return_ended(state, h);
     if walk_back(state, h) {
         super::table::boxed_return_again(state, h);
+        // This order has no target (852660): with its load delivered it is
+        // idle (SPEC-0029, "A job for a worker that carries a load"; c-SEA-4:
+        // peon 43345 from 200.691696 to its AI's next pass at 202.098770,
+        // 86609 .. 86602 freed).
+        let kept = match state.unit(Some(h)) {
+            Some(u) => u.entries.order.clone(),
+            None => Vec::new(),
+        };
+        no_delivery(state, h, kept);
     }
     true
 }

@@ -10425,6 +10425,13 @@ pub(super) fn human_work_steps_due(state: &mut super::State, at_visit: Option<u3
 /// PROVISIONAL: the range as 800 + 25 per member is read on the
 /// Human captain's 825 and 850 alone.
 
+/// Member `h` of attack captain `key`, whatever it does, is called to the
+/// captain: its attack or move away ends.
+fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32) {
+    super::movement::attack_given_up(state, h);
+    captain_member_called(state, key, h, at);
+}
+
 /// Idle member `h` of attack captain `key` is called to the captain by the
 /// captain's event at whole second `at` (SPEC-0027; c-SEA-4: ghoul 43329 at
 /// 182.998489, 81115 .. 81130): the AI move (851988) to the captain's
@@ -10447,9 +10454,38 @@ fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32) {
     let first = state.table.take(tick, "captain call: task action");
     let kept = state.table.take_n(tick, 5, "captain call: kept");
     let transient = state.table.take_n(tick, 6, "captain call");
+    // What it did before: a move away's record goes first, the rest from the
+    // last after the call's task action (c-SEA-4: 85558, 86310, 85548 ..
+    // 85541; 86326, 86189 .. 86166 at 197.0).
+    let (record, old) = entries(state, h)
+        .map(|e| {
+            let mut old = std::mem::take(&mut e.order);
+            let record = if std::mem::take(&mut e.flee_order) {
+                old.pop()
+            } else {
+                None
+            };
+            old.extend(std::mem::take(&mut e.captain_tasks));
+            old.extend(std::mem::take(&mut e.captain_cleanup));
+            old.extend(std::mem::take(&mut e.reaction));
+            old.extend(e.current.take());
+            e.flee_resume = None;
+            e.captain_attack = false;
+            e.captain_point = false;
+            (record, old)
+        })
+        .unwrap_or_default();
+    let mut old = old;
+    old.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
     super::movement::captain_reordered(state, h, at, place);
     walk_made_at_order(state, h);
+    if let Some(r) = record {
+        state.table.defer(r, "captain call: old order");
+    }
     state.table.defer(first, "captain call: task action");
+    for e in old {
+        state.table.defer(e, "captain call: old order");
+    }
     if let Some(e) = entries(state, h) {
         e.group_point = None;
     }
@@ -10517,6 +10553,7 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             state.table.captain_range.insert(owner, range.to_bits()) != Some(range.to_bits());
         let mut all = true;
         let mut newly = false;
+        let mut left = Vec::new();
         for &h in &members {
             let inside = state.unit(Some(h)).is_some_and(|u| {
                 let (dx, dy) = (
@@ -10531,8 +10568,8 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             }
             if inside {
                 state.table.captain_in_range.insert(h);
-            } else {
-                state.table.captain_in_range.remove(&h);
+            } else if state.table.captain_in_range.remove(&h) {
+                left.push(h);
             }
             all &= state.table.captain_counted.contains(&h);
         }
@@ -10548,6 +10585,17 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             .attack_targets
             .get(&owner)
             .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        // A member that left the inner range while the captain has a target it
+        // does not attack itself is called to the captain (SPEC-0027; c-SEA-4:
+        // footman 42667 and the Blood Mage at 197.0).
+        if targeted && owner >= ATTACK_CAPTAIN && !state.captains_retreating.contains_key(&owner) {
+            let target = state.table.attack_targets.get(&owner).copied();
+            for h in left {
+                if attack_target_of(state, h) != target {
+                    captain_member_recalled(state, owner, h, second.to_bits());
+                }
+            }
+        }
         if all && newly && !targeted {
             let at = second.to_bits();
             for &h in &members {

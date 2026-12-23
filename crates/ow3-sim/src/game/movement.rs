@@ -9813,6 +9813,14 @@ pub(super) fn on_captain_move(state: &State, h: u32, target: [u32; 2]) -> bool {
     })
 }
 
+/// Unit `h`'s attack and attack-move end for another order.
+pub(super) fn attack_given_up(state: &mut State, h: u32) {
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.attack = None;
+        u.attack_move = None;
+    }
+}
+
 /// The melee AI orders unit `h` to its captain's place `target` again at
 /// queue time `at`, between the unit's updates: it moves on by its velocity
 /// to `at`, stops there and searches at its next update; its order shown is

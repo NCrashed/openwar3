@@ -892,6 +892,18 @@ Measured in replay `c-SEA-1`:
 Cells are numbered from the map's lower left corner (world =
 `32 * cell - 12288` on this map).
 
+**A return walk that is boxed in.** Peon 43345 (`c-SEA-4`, vector
+`c-SEA-4.peons-42626-43345-196.90-197.90.tsv`) had its full load at
+196.92 and stood at (8179.09, 9091.01) with no way out: each local
+search ended after 4 cells. Its walk to the hall (852017) was blocked
+from 196.939499; the search throttle allowed searches only at some
+updates, and only an update with a search counts as blocked. At the 7th
+block (197.658005) the patience counter ran out (SPEC-0025, `P` = 7), and
+the walk ended at 197.687943 where the peon stood. It was not at the
+hall, so nothing was delivered: in the same update it got a new return
+order (852660, no target) with a new walk to the same hall, whose first
+block (197.717880) drew a new patience counter.
+
 ### New orders while carrying
 
 A peasant that carries gold and is ordered elsewhere (`move`) keeps the

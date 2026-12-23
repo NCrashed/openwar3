@@ -578,6 +578,31 @@ vectors
     then freed at its cluster step, because 43329's new acquisition
     walk replaces it. The group is freed at the next cycle, 179.540680
     (queue 179.543228).
+- **Chasing its target.** With a unit as target the agent walks by the
+  chase rule of SPEC-0019, "Chasing a moving target", like any
+  attacker. Read in `c-SEA-4`, Human attack captain on murloc 36720,
+  188.45 .. 200.10 (vectors
+  `c-SEA-4.human-captain-agent-188.45-200.10.tsv`,
+  `c-SEA-4.human-captain-agent-goals-188.45-200.10.tsv`).
+  - The renewal comes every 17 updates from the first update of the
+    walk, whether the agent stands or walks. It takes the target's place
+    after the target's step of that update; in another 64 square than
+    the goal it is the new goal. Neither a stop at the target nor a start
+    makes a new walk: the walk of 191.630539 was the same one up to
+    199.788574.
+  - Its reach is 200 plus the target's collision size (231 here),
+    measured to the goal and not to the target's present place. A new
+    goal within reach: it only turns (192.648422, 194.180237,
+    195.712051). A new goal out of reach: both searches in that update
+    and a start (196.220993, 318.42 away). So a target that walks out of
+    the reach between two renewals leaves the agent standing up to the
+    renewal: it stood at (2819.41, -8237.25) from 196.580246 (229.83 from
+    its goal) to 196.729935.
+  - While it walks, a new goal means new searches in the same update; it
+    stands and turns for one or more updates if the new aim is not
+    within its start window of 0.1.
+  - A captain order on a target (190.0, 190.248413, 191.241348,
+    191.600601) makes a new walk with its own count of 17 updates.
 - **Members.** Each member makes its own searches to its own point of
   the group order (for example 41519 to (7591.52, -9118.77) at
   157.790909). They do not follow the captain's agent.
@@ -841,7 +866,7 @@ the captain's agent as the target:
   The follow range 300 of SPEC-0019 does not apply here.
 - **The captain's agent in the search.** The local search ends as a
   chase search does, at the first expanded cell from which a step test
-  touches the agent's 2 x 2 footprint. The three searches of 42608,
+  touches the agent's one cell (size class 0, above). The three searches of 42608,
   42667 and 42460 whose goal was the captain's place at the order fit
   this, and so do the two of 197.538254. When the segment goal is a
   high-level point before the captain, the path ends at that point.

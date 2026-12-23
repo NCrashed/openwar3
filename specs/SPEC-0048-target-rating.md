@@ -126,6 +126,15 @@ the range test; a current target out of range does not get it.
   which 35748 attacks), so they kept it. The Crypt Lord's keys have
   part 22 in place of part 20.
 
+- `c-SEA-4` 192.588547, footman 43219 (Human computer player), told by
+  the call of the Blood Mage, whom murloc 36758 has just hit: 36758, out
+  of range, against its current target 36788, in range and attacking
+  the footman. 36758 has part 14 (it attacks an allied hero); 36788 has
+  16, 33, 35 and 36. Part 14 ranks first, so the footman leaves a target
+  in range for one out of range. For the same reason it keeps 36758 at
+  its own check 192.608505 and when 36788 hits it at 192.828049 (vector
+  `c-SEA-4.foot43219-targets-191.54-193.38.tsv`).
+
 - `c-RZJ-1` 1019, gnoll 13 (level 1): the Water Elemental and the
   Paladin, both out of range, both attacking a creep. They are equal up
   to part 34. The elemental is slower (220 against 270), so it wins.

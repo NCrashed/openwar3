@@ -384,6 +384,31 @@ three peasants were refused although the local table stood at 299 of
 the 2000 / 300 table was back at 0 and the other three searched (6,
 13, 16), while the local table was not reset (299 -> 689), as above.
 
+**Windows of the high-level tables.** The 5000 / 800 table is set to 0
+every fourth update cycle, the 2000 / 300 and 400 / 900 tables every
+third, the local 700 / 1100 table every second. Read in the game for the
+Human player of `c-SEA-4`, 193.28 .. 194.36
+(`c-SEA-4.human-path-budgets-193.28-194.36.tsv`): 5000 / 800 at
+193.341980, 193.461731, 193.581482, 193.701233, ... 194.060486 (the game's
+cycle counter is 1 modulo 4 there); 2000 / 300 and 400 / 900 at
+193.341980, 193.431793, ... 193.611420, 193.701233 (2 modulo 3); local at
+the odd counts. The reset comes at the start of the cycle, before its
+searches. (`c-RYP-1` had its 2000 / 300 reset at cycle 52, 1 modulo 3, so
+do not take the phase of the threes from the cycle number alone.)
+
+A unit whose high-level search is refused stands: no local search, no
+turn, its heading stays as it was. It is tried again at every update,
+and the first update with a reset table serves it. A failed search costs
+5001 in this table, so one unit with an unreachable goal can stop the
+next one of the same player for up to three updates. `c-SEA-4`:
+- 193.641357: Blood Mage 42608 costs 2, footman 43219 costs 5001,
+  footman 42667 is refused there and at 193.671295; it searches at
+  193.701233.
+- 193.970673: 42667 costs 5001, 42608 is refused there, at 194.000610 and
+  at 194.030548; it searches at 194.060486.
+- 194.299988: 42608 is first and costs 2, then 42667 costs 5001; nobody is
+  refused.
+
 **Searches that need no high-level search.** A high-level search
 first maps its start and its goal to high-level blocks and nodes.
 - Start and goal in the same block, or in the same node: the call ends
@@ -475,8 +500,9 @@ tested: the check is free and nobody waits.
 
 ## Open questions
 
-1. The high-level budgets: which search uses which table, when each
-   is reset (the 2000 / 300 one was reset between cycles 51 and 52),
+1. The high-level budgets: which search uses which table, the phase of
+   the resets (the period is known, see "Windows of the high-level
+   tables"; the 2000 / 300 one was reset between cycles 51 and 52),
    and how one high-level search can cost 2516 with a limit of 2000.
 2. When exactly a group cluster moves its members' cells (after its
    last member's update, or later in the tick), and the cells of a unit

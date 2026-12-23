@@ -604,6 +604,26 @@ time to time:
   (Footman behind a wall: the waypoint was taken over at 134.8 from it,
   not at 142.9 one update before.) This holds for the waypoints before
   the goal only; the last point of the chase path is walked to its end.
+  Read for `c-SEA-4` Blood Mage 42608 chasing murloc 36720 (reach 600 +
+  32 + 31 = 663, vector `c-SEA-4.bloodmage42608-chase-201.05-202.10.tsv`):
+  - 201.110825: 660.7 from the waypoint (2704, -7664), turned to it: it
+    stands. Its last search was at 201.021011, so the throttle of
+    SPEC-0020 holds the next one until 201.320389, 10 cycles later; it
+    stands turned to the target's goal point until then.
+  - 201.460098: a new walk at the end of the attack cooldown.
+    201.470078, its first update: the first waypoint, (2704, -7664)
+    again, is 619.4 away and it is turned to it (0.187), so it counts as
+    reached before the walk has searched at all. It stands.
+  - 201.500015: the local search is refused (6 cycles after the last).
+    The high-level search that goes to the old waypoint in that case
+    (SPEC-0020) goes here to a point far outside the map, at the lower
+    left; most likely the old waypoint of a walk that never searched is
+    not set. Its path leads away from the target.
+  - 201.619766: the local search is allowed and follows that path, to
+    (2576, -8944). The high-level search is not made again: it is only 4
+    cycles old. The Blood Mage turns round and walks away from the
+    murloc from 201.739517 on.
+  - 201.919144, 10 cycles later: both searches, now to the goal again.
 - **Arrival at the member's place.** At each member step (also for a
   single unit, which is a cluster of one) the unit counts as arrived
   when both hold: the distance from the position it reaches with this
@@ -732,6 +752,11 @@ time to time:
   farther than the static limit: from 178 to 218 behind a target
   walking away at 150 (start distances 200 to 650, 9 tests), 214 at
   180, 239 at 210, 251 at 240 (static limit 152).
+  - The target's own place within range is not enough at an update. The
+    same Blood Mage stood at (2741.693, -8282.208) from 201.460098 to
+    201.739517, up to 201.589828 turned to within 0.04 of the murloc,
+    which came within 663 at 201.559891 (662.6, then 657.1). No swing
+    started: the goal point of its walk was 682.4 away.
 - **A started swing always hits:** the damage comes `dmgpt1` after the
   swing started, however far the target walked meanwhile (up to 374
   between the centres at the damage).

@@ -225,7 +225,10 @@ both at least 10 cluster update cycles old; otherwise it keeps its path
 and its old place. The two times are the path's search-throttle stamps:
 the local one of SPEC-0020 step 4 and one of the same kind kept for
 the high-level search (0 when not set). Both were 0 in all the steps
-read. A change of the cluster's goal serial
+read. The high-level time fits one later case (`c-SEA-4` Blood Mage
+42608, SPEC-0019 "Waypoints of the chase path"): a high-level search at
+201.500015 that ran to a point it could not reach, a local search
+without a new high-level one at 201.619766, both again at 201.919144. A change of the cluster's goal serial
 (a new goal for the cluster) makes the member search whatever the
 squares are.
 

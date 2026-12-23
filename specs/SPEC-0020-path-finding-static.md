@@ -460,8 +460,9 @@ the high-level search from its position to the order point. Then:
      the unit to the target is at most `0.49 * 0.49` (engine
      arithmetic): if the target is not the last point of the local
      path, the target becomes the farthest later point that can be
-     **seen** from the unit's position (below; it is the next point if
-     none farther can be seen). If it is the last point and the segment
+     **seen** from the position tested (the next position above, not the
+     position the unit has at the start of the update; "Seeing a point"
+     below; it is the next point if none farther can be seen). If it is the last point and the segment
      goal is a waypoint, the end of the segment above normally comes
      first; this older reading (the unit **stands still for this
      update** and searches at the next) is kept only for the case that
@@ -525,7 +526,8 @@ the high-level search from its position to the order point. Then:
 
 **Seeing a point.** A point `p` can be seen from position `s` if the
 following walk finds no step that is not allowed for the unit's size
-class. Let `d` be the vector from `s` to `p` in cells and `len` its
+class. For the farthest-point rule `s` is the position tested in step 3
+(the unit's next position). Let `d` be the vector from `s` to `p` in cells and `len` its
 length; the direction is `d / len` (or `d` itself if `len` is at most
 1). Sample the points `s + t * direction` for `t = 1, 2, ...` while `t <
 len`. Whenever the cell of a sample differs from the cell of the
@@ -547,6 +549,22 @@ target (8944, 3952): (8944, 3984) was taken untested; seen were
 diagonal step to (660, 513), whose corner footprint at (661, 513)
 covers a cell of acolyte 11537 standing at the gold mine. New target:
 (8848, 4144).
+
+Where the walk starts decides the new target in three of the five cuts
+of ghoul 42460 between 195.89 and 197.36 (`c-SEA-4`, vector
+`c-SEA-4.ghoul42460-track-192.62-197.36.tsv`; the other two fit both
+starts). In cells:
+
+| Time | Position at the start | Next position | Target from the first | Target from the second | Game |
+|---|---|---|---|---|---|
+| 196.280869 | (687.0065, 535.5073) | (686.7538, 535.5034) | (685.5, 535.5) | (679.5, 531.5) | (679.5, 531.5) |
+| 196.430557 | (686.0413, 535.3762) | (685.7950, 535.4324) | (679.5, 531.5) | (679.5, 530.5) | (679.5, 530.5) |
+| 197.328690 | (680.0812, 531.4923) | (679.8286, 531.4958) | (679.5, 524.5) | (679.5, 523.5) | (679.5, 523.5) |
+
+At 196.430557 the walk from the next position to (679.5, 530.5) checks
+the cells (685, 534), (684, 534), (683, 533), (682, 532), (681, 532),
+(681, 531), (680, 531), all free. From the position at the start its
+last step goes to (679, 530) and covers the closed cell (680, 529).
 
 ## Edge cases
 

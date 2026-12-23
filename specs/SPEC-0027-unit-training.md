@@ -468,6 +468,25 @@ vectors
 - **Each group order moves it.** Its target is the order's point. For a
   defense or attack order that is the captain's home, often its own
   place. For `AttackMoveKill` (SPEC-0030) it is the target unit's place.
+- **`AttackMoveKill` can put it next to a member first.** Read twice for
+  the Undead attack captain (`c-SEA-4` 162.431259 and 201.430161):
+  - The centre is the mean of the members' places at the call. A walking
+    member counts at its order-time cut place (its place moved on to the
+    call).
+  - The member with the smallest distance to the centre is picked; on
+    equal distances the earlier member in member order stays.
+  - The agent is put on a free cell centre next to that member, with
+    velocity 0, and its walk starts from there in the next update.
+  - 162.431259: centre (8845.01, 4848.56), ghoul 43414 at (8988.97,
+    4774.38), agent to (9008, 4752).
+  - 201.430161: centre (9335.42, 5192.14), ghoul 42460 at (9196.03,
+    5104.25), agent from (9093.96, 5261.54) to (9200, 5136). The centre
+    and the pick are computed here from the recorded places (vector
+    `c-SEA-4.undead-group-tracks-193.60-202.30.tsv`); at 162.431259 they
+    were read directly.
+  - Which free cell is taken when several touch the member was not read.
+  - The Human call of 157.765961 left the agent at its own place. What
+    decides between the two was not read.
 - **Group search first.** In the order's tick, the walk pair's update
   makes a high-level search with limit 5000 from the captain's point to
   the target (`c-SEA-4` 134.000381: cost 5001, the limit hit). That

@@ -451,6 +451,34 @@ alarm check one more at 38.052303 (SPEC-0026, "First alarm check").
 
 ### Buildings ordered by a computer player
 
+**When the call comes.** The melee AI's build thread goes through its
+list of wanted things (a type and a total count each) once per pass, a
+pass every 2.0 s. A pass starts from the player's gold and lumber at
+that moment and handles the entries in order:
+
+- An entry whose count is already reached is skipped. The count
+  includes units in training and buildings ordered but not started.
+- Otherwise, if what is left of the gold or the lumber does not pay for
+  one, the pass ends here; later entries are not looked at.
+- Otherwise its cost (for all that are missing) is taken off what is
+  left for this pass, and `SetProduce` is called. A false result ends
+  the pass too.
+- An upgrade that cannot be paid or started does not end the pass.
+
+`c-SEA-4`, Human, Blacksmith (`hbla`, 140 gold, 60 lumber; table
+`c-SEA-4.human-build-passes-185-201.tsv`): the passes of 185.762741 and
+187.763580 ask for a footman (135) first and have too little left. The
+passes of 189.764420 .. 195.761948 end at the Blacksmith with 60, 70, 96
+and 123 gold. The pass of 197.762787 has 143 gold and 443 lumber and
+gives the order. At 199.763626 the Blacksmith, not started yet, counts
+as 1.
+
+**The builder.** Again the player's most recently created worker (see
+above): peasant 42660, at 197.762787. It is taken in the middle of its
+tree work with 7 lumber, though not the nearest; it keeps the 7 lumber.
+Whether a hidden or an already building worker is passed over was not
+seen here.
+
 A computer player's `SetProduce` of a building (melee AI) picks its
 site by itself. The site is chosen in the call; the order then goes to
 the builder, which walks and starts as above.

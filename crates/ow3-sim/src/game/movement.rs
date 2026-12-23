@@ -10003,8 +10003,15 @@ pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: u
         [u.x, u.y] = absolute(m.origin, min);
         u.rel = Some(m.origin);
     }
+    // The target's place at the order's time (SPEC-0019, "Chasing a moving
+    // target"; c-SEA-4: murloc 36720 at (2472.270, -7607.583) at 201.0).
+    let moving = state
+        .unit(Some(target))
+        .and_then(|t| t.movement)
+        .filter(|m| m.velocity != [0, 0])
+        .map(|m| absolute(m.position(at), min));
     state.ai_path_priority.insert(h);
-    let Some(point) = position_of(state, target) else {
+    let Some(point) = moving.or_else(|| position_of(state, target)) else {
         return;
     };
     order(state, h, Order::Attack { target }, ORDER_ATTACK, point);

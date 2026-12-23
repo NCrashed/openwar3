@@ -13314,7 +13314,7 @@ pub(super) fn poison_of(state: &super::State, h: u32) -> Option<crate::data::Abi
 /// poison's damage over time taking two records, before the move-away
 /// test.
 /// A hit on a unit still poisoned takes none (SPEC-0052).
-/// PROVISIONAL: the records' free and the poison's duration (the ability's) are not read.
+/// PROVISIONAL: the records' free is not read.
 pub(super) fn poison_hit(state: &mut super::State, target: u32, attacker: u32) {
     let Some(a) = state.unit(Some(attacker)) else {
         return;
@@ -13334,17 +13334,20 @@ pub(super) fn poison_hit(state: &mut super::State, target: u32, attacker: u32) {
         return;
     };
     let clock = state.move_clock;
-    if state
+    let poisoned = state
         .poisoned
         .get(&target)
-        .is_some_and(|&until| f32::from_bits(until) > f32::from_bits(clock))
-    {
-        return;
-    }
+        .is_some_and(|&until| f32::from_bits(until) > f32::from_bits(clock));
     let hero = state.unit(Some(target)).is_some_and(|t| crate::data::is_hero(t.type_id));
     let duration = if hero { level.hero_duration } else { level.duration };
     let until = ow3_math::add(clock, duration);
     state.poisoned.insert(target, until);
+    // A hit on one still poisoned starts the duration again: no records, the
+    // ticks go on (c-SEA-4: the Blood Mage, poisoned at 184.430511 for 10 s and
+    // hit again to 188.901215, still poisoned for murloc 36720 at 194.609344).
+    if poisoned {
+        return;
+    }
     // Its ticks: 0.01 s after the hit, then every 1.0 s of the queue, DataA
     // each, three quarters of it on a hero (SPEC-0052; c-SEA-4: footman
     // 41519 2.0 from 181.743149, the Blood Mage 1.5 from 184.443039).

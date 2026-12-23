@@ -7964,7 +7964,14 @@ fn rating(
     key[10] = level;
     // Ties go to the nearer by the path agents too (c-SBJ-1: ogre 4 took
     // the fleeing Death Knight at 12.918833, 260.3 from it by his agent).
-    let tie = ax * ax + ay * ay;
+    // The rater itself is where it is now (c-SEA-4: murloc 36788 at 194.609344,
+    // walking, 153.67522 squared cells from the Blood Mage, 153.74380 from
+    // footman 43219).
+    let (tx, ty) = (
+        real_of(o_at[0]) - real_of(u.x),
+        real_of(o_at[1]) - real_of(u.y),
+    );
+    let tie = tx * tx + ty * ty;
     Some((key, tie))
 }
 

@@ -1352,7 +1352,7 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         // 0 .. 30 s, none of 750).
         // A hurt computer ghoul with a corpse near orders itself to
         // Cannibalize first (SPEC-0051; c-SEA-4: ghoul 42830 at 187.134888).
-        let eat = super::cast::cannibalize_corpse(&state.borrow(), m.target);
+        let eat = super::cast::cannibalize_corpse(&state.borrow(), m.target, false);
         if let Some((ability, corpse)) = eat {
             super::cast::cannibalize(&mut state.borrow_mut(), m.target, ability, corpse);
         }
@@ -1816,7 +1816,7 @@ pub(super) fn spell_hit(
             // the buff (SPEC-0019, "Retaliation and call for help"; c-SEA-4:
             // footmen 43219 and 41519 taking murloc 36758 at 189.295395).
             super::movement::retaliate(&mut s, target, h, None);
-            let eats = super::cast::cannibalize_corpse(&s, target).is_some();
+            let eats = super::cast::cannibalize_corpse(&s, target, false).is_some();
             super::table::ensnared(&mut s, target, &objects, at);
             super::movement::stop(&mut s, target);
             // One that ordered itself to Cannibalize has that stopped and its

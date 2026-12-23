@@ -1233,6 +1233,9 @@ pub struct State {
     /// The automatic Carrion Beetles checks of heroes, by hero: the queue
     /// time of the next (`cast::beetle_checks_due`).
     beetle_checks: BTreeMap<u32, u32>,
+    /// The timer checks of Cannibalize of the computer players' ghouls, by
+    /// ghoul: the queue time of the next (`cast::cannibalize_checks_due`).
+    cannibalize_checks: BTreeMap<u32, u32>,
     /// The units poisoned by an Envenomed Weapons hit, to the clock its
     /// poison ends (SPEC-0027; c-SEA-4: footman 41519 at 181.731125).
     poisoned: BTreeMap<u32, u32>,
@@ -1776,6 +1779,7 @@ impl State {
             picked_up: Vec::new(),
             picked_events: Vec::new(),
             beetle_checks: BTreeMap::new(),
+            cannibalize_checks: BTreeMap::new(),
             poisoned: BTreeMap::new(),
             poison_ticks: BTreeMap::new(),
             cast_tests_from: BTreeMap::new(),
@@ -3118,6 +3122,7 @@ impl<'a> Game<'a> {
             }
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(at));
             cast::beetle_checks_due(&mut self.state.borrow_mut(), Some(at));
+            cast::cannibalize_checks_due(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
         table::captain_agent_arrivals(&mut self.state.borrow_mut());
@@ -3219,6 +3224,7 @@ impl<'a> Game<'a> {
         }
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
+        cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
         widgets::blight_checks_before(&mut self.state.borrow_mut(), None);
         // The after-swing walks due before the first of those wanders come
         // first (c-SEA-4: ghoul 33702's at 174.113510 before nsea 40942's

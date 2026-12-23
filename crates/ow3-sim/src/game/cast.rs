@@ -4555,16 +4555,12 @@ pub(super) fn first_step_q(s: &State) -> Option<u32> {
         .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
 }
 
-/// The corpse search area of Cannibalize's autocast (SPEC-0051, "When the
-/// ghoul orders itself"). PROVISIONAL: read as at least about 320.
-const CANNIBALIZE_AREA: f32 = 500.0;
+/// The research that makes Cannibalize available.
+const RUAC: i32 = i32::from_be_bytes(*b"Ruac");
 
-/// The corpse a computer player's unit with Cannibalize (`Acan`) orders
-/// itself to eat when a missile reaches it: below its maximum life, the
-/// nearest corpse in the search area (SPEC-0051; c-SEA-4: ghoul 43329 at
-/// 186.246735, troll 40672's corpse about 320 away).
-/// PROVISIONAL: the choice among corpses and the exact area are not read.
-pub(super) fn cannibalize_corpse(state: &State, h: u32) -> Option<(i32, u32)> {
+/// The ability of unit `h` that is a Cannibalize (`Acan`), of a computer
+/// player's living unit.
+fn cannibalize_of(state: &State, h: u32) -> Option<i32> {
     let u = state.unit(Some(h)).filter(|u| u.alive)?;
     let computer = state
         .setup
@@ -4572,25 +4568,100 @@ pub(super) fn cannibalize_corpse(state: &State, h: u32) -> Option<(i32, u32)> {
         .get(u.owner as usize)
         .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER);
     let acan = i32::from_be_bytes(*b"Acan");
-    let ability = state.data.units.get(&u.type_id).and_then(|t| {
-        t.abilities
-            .iter()
-            .copied()
-            .find(|a| state.data.abilities.get(a).is_some_and(|d| d.code == acan))
-    })?;
-    let hurt = f32::from_bits(u.life.value()) < f32::from_bits(u.life.max);
-    let busy = u.casting.is_some_and(|c| c.order_id == CANNIBALIZE_ORDER);
-    if !(computer && hurt) || busy {
+    state
+        .data
+        .units
+        .get(&u.type_id)
+        .filter(|_| computer)?
+        .abilities
+        .iter()
+        .copied()
+        .find(|a| state.data.abilities.get(a).is_some_and(|d| d.code == acan))
+}
+
+/// Unit `h` was made: a computer player's ghoul checks its Cannibalize
+/// every 2.0 s from then on (SPEC-0051, "The check").
+pub(super) fn cannibalize_armed(state: &mut State, h: u32) {
+    if cannibalize_of(state, h).is_some() {
+        let first = add(state.move_clock, 2.0f32.to_bits());
+        state.cannibalize_checks.insert(h, first);
+    }
+}
+
+/// The ghouls' timer checks of Cannibalize due before `before` (all of this
+/// tick without it), in the order of their times (SPEC-0051; c-SEA-4:
+/// 43329, made at 97.429665, on 40642's corpse at 197.428482).
+pub(super) fn cannibalize_checks_due(state: &mut State, before: Option<u32>) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    let mut due: Vec<(u32, u32)> = state
+        .cannibalize_checks
+        .iter()
+        .filter(|&(_, &q)| {
+            f32::from_bits(q) <= f32::from_bits(end)
+                && before.is_none_or(|b| f32::from_bits(q) < f32::from_bits(b))
+        })
+        .map(|(&h, &q)| (q, h))
+        .collect();
+    due.sort_by(|a, b| f32::from_bits(a.0).total_cmp(&f32::from_bits(b.0)));
+    for (q, h) in due {
+        if !state.unit(Some(h)).is_some_and(|u| u.alive) {
+            state.cannibalize_checks.remove(&h);
+            continue;
+        }
+        state.cannibalize_checks.insert(h, add(q, 2.0f32.to_bits()));
+        if let Some((ability, corpse)) = cannibalize_corpse(state, h, true) {
+            state.table_at(q);
+            cannibalize(state, h, ability, corpse);
+            state.table.now = state.ticks;
+        }
+    }
+}
+
+/// The corpse a computer player's unit with Cannibalize (`Acan`) orders
+/// itself to eat at a hit or, with `timer`, at its own timer (SPEC-0051,
+/// "The check"): the research done, no move nor Cannibalize under way, at
+/// most half of its life left, at the timer no attack target unless at most
+/// a quarter is left, and the nearest usable corpse within `DataB`, for a
+/// held unit within its cast range.
+/// PROVISIONAL: the preference before the distance is not identified.
+pub(super) fn cannibalize_corpse(state: &State, h: u32, timer: bool) -> Option<(i32, u32)> {
+    let ability = cannibalize_of(state, h)?;
+    let u = state.unit(Some(h))?;
+    if state
+        .upgrade_levels
+        .get(&(u.owner, RUAC))
+        .copied()
+        .unwrap_or(0)
+        <= 0
+    {
         return None;
     }
-    corpse_for(state, h, CANNIBALIZE_AREA.to_bits(), true).map(|c| (ability, c))
+    let busy = u.casting.is_some_and(|c| c.order_id == CANNIBALIZE_ORDER);
+    // PROVISIONAL: the AI move (851988) counts as a move here.
+    if busy || u.movement.is_some_and(|m| m.order_id() == movement::ORDER_MOVE) {
+        return None;
+    }
+    let (life, max) = (f32::from_bits(u.life.value()), f32::from_bits(u.life.max));
+    if life > max * 0.5 {
+        return None;
+    }
+    if timer && life > max * 0.25 && super::table::attack_target_of(state, h).is_some() {
+        return None;
+    }
+    let n = numbers(state, ability, 1);
+    let area = if super::attack::held(state, h) {
+        n.range
+    } else {
+        n.data[1]
+    };
+    corpse_for(state, h, area, true).map(|c| (ability, c))
 }
 
 /// The order of Cannibalize (`cannibalize`).
 pub(super) const CANNIBALIZE_ORDER: i32 = 852_188;
 
-/// Unit `h` orders itself to Cannibalize `corpse` with `ability` when a
-/// missile reaches it (SPEC-0051, "Order"; c-SEA-4: ghoul 42830 at
+/// Unit `h` orders itself to Cannibalize `corpse` with `ability` at a hit or
+/// its timer (SPEC-0051, "Order"; c-SEA-4: ghoul 42830 at
 /// 187.134888): its order ends, the walk to the corpse starts.
 pub(super) fn cannibalize(state: &mut State, h: u32, ability: i32, corpse: u32) {
     let casting = Casting {

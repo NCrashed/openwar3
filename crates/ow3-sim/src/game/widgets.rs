@@ -614,6 +614,7 @@ pub(super) fn create_unit(
     }
     // It sees at once (SPEC-0032).
     super::fog::born(state, h);
+    super::cast::cannibalize_armed(state, h);
     Some(h)
 }
 

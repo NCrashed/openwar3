@@ -11282,7 +11282,7 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
 
 /// Whom unit `h` attacks: its attack's target, else that of its attack
 /// order.
-fn attack_target_of(state: &super::State, h: u32) -> Option<u32> {
+pub(super) fn attack_target_of(state: &super::State, h: u32) -> Option<u32> {
     let u = state.unit(Some(h))?;
     u.attack.map(|a| a.target).or(match u.movement.map(|m| m.order) {
         Some(super::movement::Order::Attack { target }) => Some(target),
@@ -12309,7 +12309,7 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
             .table
             .free_at_q(ow3_math::add(at, 5.0f32.to_bits()), e, "missile");
     }
-    if super::cast::cannibalize_corpse(state, target).is_some() {
+    if super::cast::cannibalize_corpse(state, target, false).is_some() {
         ensnared_cannibalizing(state, target, at);
         return;
     }

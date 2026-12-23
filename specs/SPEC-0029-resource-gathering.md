@@ -479,6 +479,17 @@ every look-ahead cell test near mine 700:
   - What returns it to the cycle state, and why it came out without
     a load, was not read.
 
+Ghouls on a tree order of the AI follow the same rule from the first
+update of the order. `c-SEA-4` (`c-SEA-4.ghoul42460-track-190.09-192.62.tsv`):
+the order of 190.098724 takes five ghouls out of a captain's group; at
+that update ghoul 42460 already checks with the gathering kind only, and
+it passes ghoul 33702 from 190.338226 on, 42894 and 43414 later (the
+cells of all three read as cycle-only at 192.378983 .. 192.498734). It
+also passes Crypt Lord 43213, who walks for his captain (191.989792,
+192.019730): his cells carry the ground kind but not the gathering kind.
+So a unit that is no worker does not close cells for a gathering check
+here; whether that holds for every such unit was not read.
+
 A lumber worker's cells change with its stay at the tree. From its
 arrival at the tree (the update that takes its records for the tree) its
 cells are ordinary unit cells, gathering kind included. This lasts

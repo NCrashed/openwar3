@@ -1043,6 +1043,13 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
                 // search (c-SEA-4: the Human list's slot 0, tree 9755, after
                 // slot 7).
                 if let Some(tree) = super::ai_wood_tree(s, h) {
+                    // It is the tree it remembers from here (c-SEA-4: peon
+                    // 42019 back at it after its delivery of 183.14).
+                    if let Some(mut g) = get(s, h) {
+                        g.origin = None;
+                        g.home = None;
+                        set(s, h, Some(g));
+                    }
                     take_tree(s, h, tree);
                 }
                 super::table::tree_switched_at_once(s, h);
@@ -2332,7 +2339,16 @@ fn deliver(state: &mut State, h: u32) {
         }
         return;
     }
+    // While the tree it remembers is a felled one, the search for another is
+    // made anew from it at every delivery, though the last one still stands
+    // (SPEC-0029, "When the tree is gone"; c-SEA-4: peasant 33135 at
+    // 190.971909, from (8000, -10176), felled at 171.79, to (8064, -10304)
+    // past its last, (7936, -10304)).
+    let felled = g.origin.filter(|&t| {
+        matches!(state.objects.get(&t), Some(Object::Destructable(_))) && !is_tree(state, t)
+    });
     let back = g.home.take().or(g.target);
+    let back = felled.or(back);
     if let Some(t) = back
         && matches!(state.objects.get(&t), Some(Object::Destructable(_)))
         && !is_tree(state, t)

@@ -363,6 +363,10 @@ pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
     g.next_hit = None;
     g.back_at = None;
     g.retries = 0;
+    // On its way to the tree again, its cells the cycle's (SPEC-0029, "Which
+    // cells a gathering worker's checks meet"; c-SEA-4: ghoul 42894, taken from
+    // its captain at 190.098724, passed by ghoul 42460 at 192.438858).
+    g.at_tree = false;
     g.released = state.table.ai_builder_released;
     // A melee-AI replacement starts a new paced-gathering history. The
     // first Orc peon reassigned after its automatic opening cycle therefore
@@ -395,6 +399,7 @@ pub(super) fn held_walk(state: &mut State, h: u32, tree: u32) -> bool {
     g.next_hit = None;
     g.back_at = None;
     g.retries = 0;
+    g.at_tree = false;
     g.released = false;
     set(state, h, Some(g));
     walk_to_work(state, h)

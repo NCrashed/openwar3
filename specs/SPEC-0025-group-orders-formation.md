@@ -439,7 +439,11 @@ exactly like "stand and search again": only a second consecutive block
      to an enclosed tree failed at the closest node (365, 387) cells,
      squared distance 188.31: 7 or 8, although the tree's point was
      6.7 cells away; peasant 4 at 1225, path ending at its tree's point,
-     20.13: 2 (both clusters of one, read in the game);
+     20.13: 2 (both clusters of one, read in the game). `c-SEA-4`:
+     Crypt Lord 43213 at 192.588547, stopped by a static object 3.7
+     cells from its goal, and peon 33480 at 192.648422, at the end of a
+     partial local path 6.2 cells from its goal: 2 for both, no draw
+     (clusters of one, read in the game);
    - otherwise `P = 7 + ((r >> 22) AND 1)` (7 or 8), with `r` one output
      of the **script generator** (SPEC-0007). (The game takes the
      integer part of `(x - 1) * 2` with `x = (r AND 0x7FFFFF) OR

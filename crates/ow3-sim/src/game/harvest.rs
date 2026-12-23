@@ -613,11 +613,14 @@ pub(super) fn standing_at_work(state: &State, h: u32) -> bool {
 /// in peasant 43733's search of 117.203796; with its tree felled, peon
 /// (8258.56, 9004.65) in peon 43345's search of 166.582626), also of a
 /// swing on a tree felled under them (c-SEA-4: the peasant at (8370.12,
-/// -10302.44) in peasant 41372's search of 149.363434).
+/// -10302.44) in peasant 41372's search of 149.363434). One sent home from
+/// its tree with part of a load walks as any worker of the cycle (c-SEA-4:
+/// ghoul 42894, home for an assault, passed by 42460 at 199.369446).
 pub(super) fn at_work_on_trees(state: &State) -> impl Iterator<Item = u32> + '_ {
     state.units.iter().copied().filter(move |&h| {
         get(state, h).is_some_and(|g| {
-            ((g.next_hit.is_some() || g.back_at.is_some())
+            let sent_home = || g.back_at.is_none() && returning(state, h);
+            ((g.next_hit.is_some() && !sent_home() || g.back_at.is_some())
                 && (g.target.is_some_and(|t| is_tree(state, t)) || g.at_tree))
                 || (g.swing_end.is_some() && g.at_tree)
         })

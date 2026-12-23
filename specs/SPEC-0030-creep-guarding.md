@@ -398,8 +398,7 @@ likely as by a hit. A structure can also carry a mark that makes the
 check skip it; when the mark is set is not known. No separate test of
 "under construction" or of sight was seen; test 5 may contain one. No
 creep of `c-SEA-4` that passes test 2 had a structure to try from 200.15
-to 220.0, so tests
-4 to 7 have no example there.
+to 220.0, so tests 4 to 7 have no example there.
 
 ### The melee AI's creep targets
 

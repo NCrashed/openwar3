@@ -866,6 +866,8 @@ peasant). Let `gap = d - c_f - c_l`, the distance between the centres
 less the collision sizes of the follower and the leader (31 for the
 footman, 16 for the peasant).
 
+- (An AI captain as the target gives its own range, SPEC-0027, "The
+  walk to the captain unit".)
 - **Follow range** 300. The follower walks towards the leader and
   stops at the first of its updates at which `gap <= 300` (the range
   test above with range 300). With the leader standing still and start

@@ -815,6 +815,40 @@ other way round. The captain handles each report alone:
   were not, with one ghoul found at 36 over. Most likely the unit's size
   counts; the exact rule was not read.
 
+**The walk to the captain unit** (851988 or `move` with the captain unit
+as target; vector `c-SEA-4.captain-walks-197.0-199.1.tsv`, 197.0 ..
+199.1). It is the chase of SPEC-0019, "Chasing a moving target", with
+the captain's agent as the target:
+
+- **Goal.** The captain's place at the order. The first update of the
+  walk and every 17th update after it compare the captain's place (after
+  its own step of that update) with the goal by 64 squares; in another
+  square it becomes the new goal and the high-level path is searched
+  again. Called at 197.0, 42608 and 42667 keep the first goal at 197.029312
+  (same square) and take new ones at 197.538254, 198.052185, 198.561127
+  and 199.070068 (42608 left this walk at 198.141998). If the segment
+  goal taken from the new high-level path is the same point as before,
+  the member keeps its own path: 42667 at 198.561127.
+- **Reach.** The captain gives each member its own range:
+  `0.6 * rangeN1 + 70`, for a hero at least 600; 300 for a unit
+  without an attack; 50 for a unit with timed life (and for one more kind
+  of unit, not identified). The walk's reach is
+  this range plus the member's collision size, and the captain adds none.
+  Read in the game: footman 42667 and ghoul 42460 124 + 31 = 155, Blood
+  Mage 42608 600 + 32 = 632 (0.6 * 600 + 70 would be 430). The values
+  300 and 50 were read, with no case seen. In some captain state 200 is
+  added to the range (what sets it was not read; not set in 182 .. 210).
+  The follow range 300 of SPEC-0019 does not apply here.
+- **The captain's agent in the search.** The local search ends as a
+  chase search does, at the first expanded cell from which a step test
+  touches the agent's 2 x 2 footprint. The three searches of 42608,
+  42667 and 42460 whose goal was the captain's place at the order fit
+  this, and so do the two of 197.538254. When the segment goal is a
+  high-level point before the captain, the path ends at that point.
+- No walk was seen to arrive, and no look-ahead check met the agent, so
+  the end at the reach and the agent as a blocker of these walks are
+  most likely as in SPEC-0019 and SPEC-0021, not confirmed here.
+
 Open: the home with several mines.
 
 #### Heroes take items

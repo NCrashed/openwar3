@@ -1099,6 +1099,8 @@ pub struct UnitEntries {
     pub ensnare_until: u32,
     /// The record its Ensnare's end keeps (`ensnare_ended`).
     pub ensnare_kept: Option<u32>,
+    /// The point of the attack-move it was given at that hit (`ensnared`).
+    pub ensnare_point: Option<[u32; 2]>,
     /// The point of the captain's group attack order it was last given
     /// (`ai_attack_move_kill`; `table::captain_target_died`).
     pub group_point: Option<[u32; 2]>,
@@ -12273,7 +12275,11 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     if let Some(e) = entries(state, target) {
         e.ensnare_until = ow3_math::add(at, 10.0f32.to_bits());
     }
+    // The place its captain's attack had then (c-SEA-4: beetle 39552's
+    // (11055.54, 6013.12), troll 40672's at 182.634).
+    let point = captain_attack_place(state, target);
     if let Some(e) = entries(state, target) {
+        e.ensnare_point = point;
         e.ensnare = buff
             .into_iter()
             .chain(images[4..].iter().copied())
@@ -13638,6 +13644,109 @@ pub(super) fn ensnare_ended(state: &mut super::State, h: u32) {
         .unwrap_or_default();
     for &e in buff.iter().rev() {
         state.table.defer(e, "ensnare: buff end");
+    }
+    held_order_resumed(state, h);
+}
+
+/// Member `h` of an attack captain on its way home, released from an
+/// Ensnare, goes on with the attack-move to the group's point it was given
+/// at the hit, with the walk made then (SPEC-0050, "The buff"; c-SEA-4:
+/// beetle 39552 from 192.633453 to (11055.54, 6013.12), its walk 80976,
+/// 80977 kept to 193.701233).
+/// PROVISIONAL: built for a captain on its way home; a member of a group
+/// with a target gets its order from the group's next one.
+fn held_order_resumed(state: &mut super::State, h: u32) {
+    if !captain_key(state, h).is_some_and(|k| state.captains_retreating.contains_key(&k)) {
+        return;
+    }
+    let Some(u) = state.unit(Some(h)) else {
+        return;
+    };
+    if !u.alive
+        || u.movement.is_some()
+        || u.attack.is_some()
+        || u.casting.is_some()
+        || u.entries.ensnare.len() < 13
+    {
+        return;
+    }
+    let Some(point) = u.entries.ensnare_point else {
+        return;
+    };
+    if !super::movement::captain_attack_point(state, h, point) {
+        return;
+    }
+    // The path first, as any walk's.
+    let walk: Vec<u32> = entries(state, h)
+        .map(|e| {
+            e.walk = e.ensnare.drain(11..13).rev().collect();
+            e.walk_ready = true;
+            e.walk.clone()
+        })
+        .unwrap_or_default();
+    if let Some(given) = state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.given) {
+        for w in walk {
+            state.table.walk_key.insert(w, given);
+        }
+    }
+}
+
+/// Whether member `h` of an attack captain on its way home, its order at its
+/// end, is outside the captain's inner range (SPEC-0027, "A member without
+/// an order", case 1).
+/// PROVISIONAL: the other cases are not built.
+pub(super) fn captain_member_strays(state: &super::State, h: u32) -> bool {
+    captain_key(state, h).is_some_and(|key| {
+        state
+            .captains_retreating
+            .get(&key)
+            .is_some_and(|&r| !captain_within(state, key, f32::from_bits(r)).contains(&h))
+    })
+}
+
+/// That member gets `move` to the captain's agent (c-SEA-4: beetle 39552 at
+/// 193.671295, 85369 .. 85385): 14 records and its walk. At the end of the
+/// tick go its old order's (a held one's from the last), the record of its
+/// Ensnare's end, the new order's first, the captain's old one, then the six
+/// transients from the last.
+pub(super) fn captain_stray_ordered(state: &mut super::State, h: u32) {
+    let Some(key) = captain_key(state, h) else {
+        return;
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(place) = state
+        .captain_agents
+        .get(&key)
+        .map(|a| super::movement::absolute(a.origin, min))
+    else {
+        return;
+    };
+    let tick = state.table.now;
+    let parts = state.table.take_n(tick, 14, "captain: stray's move");
+    super::movement::captain_home_move(state, h, place);
+    if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+        let reach = super::training::captain_reach(state, type_id);
+        state.captain_walkers.insert(h, reach);
+    }
+    walk_made_at_order(state, h);
+    let old = entries(state, h)
+        .map(|e| {
+            let mut old: Vec<u32> = Vec::new();
+            if e.ensnare.len() >= 11 {
+                old.extend(e.ensnare.drain(6..11).rev());
+            }
+            old.extend(std::mem::take(&mut e.order));
+            old.extend(e.ensnare_kept.take());
+            old.push(parts[0]);
+            old.extend(std::mem::take(&mut e.captain_cleanup));
+            e.captain_attack = false;
+            e.captain_point = false;
+            e.order = parts[1..8].iter().rev().copied().collect();
+            old
+        })
+        .unwrap_or_default();
+    for e in old.into_iter().chain(parts[8..].iter().rev().copied()) {
+        state.table.defer(e, "captain: stray's move");
     }
 }
 

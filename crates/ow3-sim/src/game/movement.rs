@@ -6919,6 +6919,12 @@ fn attack_move_visited(state: &mut State, h: u32) {
         })
     });
     set_attack_move(state, h, None);
+    // A member far from its captain on its way home is sent to it (SPEC-0027,
+    // "A member without an order").
+    if super::table::captain_member_strays(state, h) {
+        super::table::captain_stray_ordered(state, h);
+        return;
+    }
     super::table::attack_move_arrived(state, h, short);
 }
 

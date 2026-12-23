@@ -710,7 +710,14 @@ fn order_given(state: &mut State, h: u32, order: Order, order_id: i32, target: [
             // At the next update batch: the batches drift against a fixed
             // phase (c-RXD-1: creep 7, an order at 7081, its first update
             // at 7082).
-            next_update: tick + 1,
+            // Given before this tick's batch it takes part in it (c-SEA-4:
+            // peasant 42087's tree order of its AI at 190.098724, its velocity
+            // set in the update of that tick).
+            next_update: if state.updates_started == tick {
+                tick + 1
+            } else {
+                tick
+            },
             ai_worker_produced: false,
             walking: false,
             // From the finer position its movement left, while it still holds

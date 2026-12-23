@@ -2220,6 +2220,37 @@ fn place_from_world(state: &mut State, h: u32) {
     }
 }
 
+/// Worker `h`, boxed in on its walk back, has the mark of reach short of its
+/// drop-off (`follow`) and is turned to it: its walk ends where it stands,
+/// nothing is delivered, and it is ordered back again (SPEC-0029, "A return
+/// walk that is boxed in"; c-SEA-4: peon 43345 at 197.687943).
+fn boxed_return_over(state: &mut State, h: u32) -> bool {
+    let Some(m) = state.unit(Some(h)).and_then(|u| u.movement) else {
+        return false;
+    };
+    let movement::Order::Return { building } = m.order else {
+        return false;
+    };
+    if m.next_update > state.ticks || !super::follow::boxed_in(state, h) {
+        return false;
+    }
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let here = m.position(state.move_clock);
+    let Some(centre) = position(state, building).map(|at| relative(at, min)) else {
+        return false;
+    };
+    let to = movement::angle(sub(centre[0], here[0]), sub(centre[1], here[1]));
+    let off = super::facing::angle_difference(to, m.heading);
+    if f32::from_bits(off).abs() > 0.2 || reached(state, h, here, building) {
+        return false;
+    }
+    super::table::boxed_return_ended(state, h);
+    if walk_back(state, h) {
+        super::table::boxed_return_again(state, h);
+    }
+    true
+}
+
 fn deliver(state: &mut State, h: u32) {
     place_from_world(state, h);
     let Some(mut g) = get(state, h) else {
@@ -2668,6 +2699,9 @@ pub(super) fn at_update(state: &mut State, h: u32) -> bool {
             state.objects_change_in(tick + 2 * UPDATE);
         }
         deliver(state, h);
+        return true;
+    }
+    if state.update_now && boxed_return_over(state, h) {
         return true;
     }
     if !state.update_now

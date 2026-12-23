@@ -1659,7 +1659,17 @@ fn decide(
                     follow.touching = true;
                     return Steer::Stand(walker.order);
                 }
-                // So does one whose walk's first search found no node closer
+                // So does a walk back to a drop-off (SPEC-0029, "A return walk that is
+                // boxed in"; c-SEA-4: peon 43345 at 197.658005).
+                if follow.patience == 1
+                    && walker.building.is_some()
+                    && walker.arrive.is_some()
+                    && !walker.mine
+                {
+                    follow.touching = true;
+                    return Steer::Stand(walker.order);
+                }
+                // So does one to a tree whose walk's first search found no node closer
                 // than its start: it stands at that one-point path's end with
                 // the mark (c-SEA-4: peasant 33135's search of 161.423355,
                 // its reach passing at 161.453293 at 4.23 cells).
@@ -2044,6 +2054,15 @@ fn decide(
 /// at 4603 and 4609); the code path behind it was not read.
 fn member_place(follow: &Follow, otherwise: [u32; 2]) -> [u32; 2] {
     follow.stop_at.map_or(otherwise, to_world)
+}
+
+/// Whether unit `h`'s walk gave up at its last block, the mark of reach
+/// given at the end of its patience (SPEC-0025, "Blocked units").
+pub(super) fn boxed_in(state: &State, h: u32) -> bool {
+    state
+        .paths
+        .get(&h)
+        .is_some_and(|f| f.touching && f.patience == 1 && f.final_goal)
 }
 
 /// Whether unit `h`'s walk has the mark of reach from touching its target
@@ -2638,9 +2657,11 @@ pub(super) fn agents_update(state: &mut State) {
 }
 
 /// The renewal of `agent`'s goal from its captain's target, every 102
-/// ticks; standing, it searches again when the target's place is out of
-/// its walk's reach (c-SEA-4: the Undead agent at 181.551498).
-/// PROVISIONAL: a renewal while it walks is not read (none is made).
+/// ticks, whether it stands or walks: the target's place after its step, if
+/// it is in another 64 square. Within its reach the agent only turns to it,
+/// else it searches in this update (SPEC-0027, "Chasing its target"; c-SEA-4:
+/// the Undead agent at 181.551498, the Human one at 194.180237 and
+/// 196.220993).
 fn agent_renewal(state: &State, key: i32, agent: &mut CaptainAgent) {
     let tick = state.ticks;
     if agent.renew_at == 0 {
@@ -2667,25 +2688,44 @@ fn agent_renewal(state: &State, key: i32, agent: &mut CaptainAgent) {
     else {
         return;
     };
-    if agent.velocity != [0, 0] || !(agent.done || agent.arrived) {
+    if agent
+        .goal
+        .is_some_and(|g| super::movement::grid64(g) == super::movement::grid64(place))
+    {
         return;
     }
     let (at, to) = (to_cells(agent.origin), to_cells(place));
     let (dx, dy) = (sub(to[0], at[0]), sub(to[1], at[1]));
-    if real(add(mul(dx, dx), mul(dy, dy))) <= agent.reach_squared() {
-        return;
-    }
+    let near = real(add(mul(dx, dx), mul(dy, dy))) <= agent.reach_squared();
     agent.goal = Some(place);
     agent.renewed = true;
     agent.ready = false;
-    agent.searched = false;
+    agent.searched = near;
     agent.reblocked = false;
-    agent.arrived = false;
+    agent.arrived = near;
     agent.local.clear();
     agent.walk.clear();
+    if near {
+        agent.walk.push(to);
+    }
     agent.w = 0;
     agent.advance = false;
     agent.done = false;
+}
+
+/// The heading of `agent`, moving at `velocity` so far, after an update that
+/// only turns it to `target`.
+fn agent_turn(agent: &CaptainAgent, velocity: [u32; 2], target: [u32; 2]) -> u32 {
+    let (_, heading) = super::movement::agent_motion(
+        agent.origin,
+        velocity,
+        agent.heading,
+        target,
+        0,
+        AGENT_TURN.to_bits(),
+        AGENT_PROP_WINDOW.to_bits(),
+    );
+    heading
 }
 
 fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32; 2], again: bool) {
@@ -2788,26 +2828,22 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     if let Some(&w) = agent.walk.get(agent.w) {
         let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
         if real(add(mul(dx, dx), mul(dy, dy))) <= agent.reach_squared() {
+            // To its goal itself at the last W (c-SEA-4: the Human agent at
+            // 194.180237, heading 403417ed).
             let w_world = to_world(w);
             let dir = super::movement::angle(
                 sub(w_world[0], agent.origin[0]),
                 sub(w_world[1], agent.origin[1]),
             );
             let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
-            agent.velocity = [0, 0];
+            let velocity = std::mem::take(&mut agent.velocity);
             // Its arrival event came before this step (`agent_arrivals_due`).
             if d.abs() <= 0.2 {
                 agent.advance = true;
                 agent.ready = true;
                 return;
             }
-            agent.heading = if d.abs() <= AGENT_TURN {
-                dir
-            } else if d > 0.0 {
-                add(agent.heading, AGENT_TURN.to_bits())
-            } else {
-                sub(agent.heading, AGENT_TURN.to_bits())
-            };
+            agent.heading = agent_turn(agent, velocity, w_world);
             agent.ready = false;
             return;
         }
@@ -2861,13 +2897,17 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         super::movement::angle(sub(toward[0], agent.origin[0]), sub(toward[1], agent.origin[1]));
     let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
     let turned = d.abs() <= AGENT_TURN;
-    agent.heading = if turned {
-        dir
-    } else if d > 0.0 {
-        add(agent.heading, AGENT_TURN.to_bits())
-    } else {
-        sub(agent.heading, AGENT_TURN.to_bits())
-    };
+    let velocity_before = agent.velocity;
+    let (velocity, heading) = super::movement::agent_motion(
+        agent.origin,
+        velocity_before,
+        heading_before,
+        toward,
+        agent.speed,
+        AGENT_TURN.to_bits(),
+        AGENT_PROP_WINDOW.to_bits(),
+    );
+    agent.heading = heading;
     if waiting {
         agent.wait -= 1;
         agent.velocity = [0, 0];
@@ -2968,18 +3008,8 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             } else if agent.patience > 1 {
                 agent.patience -= 1;
             }
-            let dir = super::movement::angle(
-                sub(toward[0], agent.origin[0]),
-                sub(toward[1], agent.origin[1]),
-            );
-            let d = f32::from_bits(super::facing::angle_difference(dir, heading_before));
-            agent.heading = if d.abs() <= AGENT_TURN {
-                dir
-            } else if d > 0.0 {
-                add(heading_before, AGENT_TURN.to_bits())
-            } else {
-                sub(heading_before, AGENT_TURN.to_bits())
-            };
+            agent.heading = heading_before;
+            agent.heading = agent_turn(agent, velocity_before, toward);
             agent.velocity = [0, 0];
             agent.ready = false;
             agent.searched = false;
@@ -2991,11 +3021,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     }
     if walk {
         agent.waited = false;
-        use ow3_math::natives::{cos, sin};
-        agent.velocity = [
-            mul(agent.speed, cos(agent.heading)),
-            mul(agent.speed, sin(agent.heading)),
-        ];
+        agent.velocity = velocity;
     } else {
         agent.velocity = [0, 0];
     }
@@ -3033,6 +3059,20 @@ pub(super) fn agent_home(state: &mut State, key: i32) {
     agent_quiet(state, key);
     if let Some(agent) = state.captain_agents.get_mut(&key) {
         agent.reach = AGENT_HOME_REACH;
+    }
+}
+
+/// Captain `key`'s agent, sent to `target` itself, reaches it within 200 plus
+/// its collision (SPEC-0027, "Chasing its target"; c-SEA-4: 231 of murloc
+/// 36720, the Human agent stopping at 196.580246).
+pub(super) fn agent_chases(state: &mut State, key: i32, target: u32) {
+    let collision = state
+        .unit(Some(target))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .map_or(0.0, |t| f32::from_bits(t.collision));
+    let cells = (200.0 + collision) / 32.0;
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.reach = cells * cells;
     }
 }
 

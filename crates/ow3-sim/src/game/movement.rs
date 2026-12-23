@@ -510,19 +510,67 @@ pub(super) fn angle(x: u32, y: u32) -> u32 {
 /// The heading of a unit at an update, and the turn `d` towards `target`
 /// (SPEC-0018, steps 1 and 2).
 fn heading_and_turn(m: &Moving, target: [u32; 2]) -> (u32, u32) {
-    let [vx, vy] = m.velocity;
+    heading_and_turn_from(m.origin, m.velocity, m.heading, target)
+}
+
+/// The same of a place, a velocity and a stored heading.
+fn heading_and_turn_from(
+    origin: [u32; 2],
+    velocity: [u32; 2],
+    heading: u32,
+    target: [u32; 2],
+) -> (u32, u32) {
+    let [vx, vy] = velocity;
     let speed = sqrt(add(mul(vx, vx), mul(vy, vy)));
     let h = if real_of(speed) < real_of(STILL) {
-        m.heading
+        heading
     } else {
         angle(vx, vy)
     };
-    let a = angle(sub(target[0], m.origin[0]), sub(target[1], m.origin[1]));
+    let a = angle(sub(target[0], origin[0]), sub(target[1], origin[1]));
     let mut d = super::facing::angle_difference(a, h);
     if real_of(d).abs() < real_of(NO_TURN) {
         d = 0;
     }
     (h, d)
+}
+
+/// An update of a captain's agent towards `target`, as a unit's (`motion`):
+/// its new velocity and heading. The turn is added to the heading it had
+/// (c-SEA-4: the Human agent standing at 171.891586 and 171.921524, headings
+/// 4032a4ec and 4032a482).
+pub(super) fn agent_motion(
+    origin: [u32; 2],
+    velocity: [u32; 2],
+    heading: u32,
+    target: [u32; 2],
+    speed: u32,
+    turn_rate: u32,
+    window: u32,
+) -> ([u32; 2], u32) {
+    let (h, d) = heading_and_turn_from(origin, velocity, heading, target);
+    let moves = real_of(d).abs() < real_of(window) && real_of(speed) > 0.0;
+    let h = if real_of(d).abs() <= real_of(turn_rate) {
+        add(h, d)
+    } else if real_of(d) > 0.0 {
+        add(h, turn_rate)
+    } else {
+        add(h, turn_rate ^ SIGN)
+    };
+    if !moves {
+        return ([0, 0], wrapped(h));
+    }
+    let [vx, vy] = velocity;
+    let w = [mul(speed, cos(h)), mul(speed, sin(h))];
+    let [vx, vy] = [add(vx, sub(w[0], vx)), add(vy, sub(w[1], vy))];
+    let len = sqrt(add(mul(vx, vx), mul(vy, vy)));
+    let v = if real_of(len) > real_of(speed) {
+        let k = mul(speed, div(ONE, len));
+        [mul(vx, k), mul(vy, k)]
+    } else {
+        [vx, vy]
+    };
+    (v, angle(v[0], v[1]))
 }
 
 /// An update of a unit's motion towards `target` (SPEC-0018, steps 1 to
@@ -6359,7 +6407,7 @@ pub(super) fn within_reach(a: [u32; 2], b: [u32; 2], reach: u32) -> bool {
 
 /// The cell of the 64 x 64 grid of the high-level search (SPEC-0020)
 /// that holds point `p`, relative to the world corner.
-fn grid64(p: [u32; 2]) -> [i32; 2] {
+pub(super) fn grid64(p: [u32; 2]) -> [i32; 2] {
     p.map(|v| (real_of(v) / 64.0).floor() as i32)
 }
 
@@ -9645,6 +9693,8 @@ pub(super) fn held_expiry(state: &mut State, h: u32, target: u32, order_id: i32)
     let attack = state.unit(Some(h)).and_then(|u| u.attack);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.attack = None;
+        // Its walk is made below, once it is known not to face the target.
+        u.entries.early_goal = in_reach;
     }
     chase(state, h, target, order_id, None, in_reach);
     let faces = state.unit(Some(h)).and_then(|u| u.movement).is_none_or(|m| {

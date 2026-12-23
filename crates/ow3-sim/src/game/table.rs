@@ -1315,6 +1315,9 @@ pub struct UnitEntries {
     pub guard_retained: Option<(u32, Vec<u32>)>,
     /// The parts of a harvest order freed when the walk to the mine ends.
     pub harvest_arrive: Vec<u32>,
+    /// The old walk of a boxed-in return, between its end and the order that
+    /// follows (`boxed_return_ended`).
+    pub boxed_return: Vec<u32>,
     /// A melee-AI assignment's retained order layout, released when that
     /// worker first leaves the mine with its gold.
     pub ai_harvest_cycle: Vec<u32>,
@@ -5292,6 +5295,73 @@ pub(super) fn tree_arrived(state: &mut super::State, h: u32) {
         e.tree_arrival = Some((parts[0], next));
     }
     walk_made_at_order(state, h);
+}
+
+/// The walk back of worker `h`, boxed in, ends with nothing delivered
+/// (`harvest::boxed_return_over`; c-SEA-4: peon 43345 at 197.687943): three
+/// records, two more and a short walk, then four records of the order that
+/// follows. All of them but the last go in this tick, with the old order's.
+pub(super) fn boxed_return_ended(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let old = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
+    // Its old walk goes at its visit after the short one (86307, 86306 after
+    // 86479, 86478 at 197.717880).
+    let old_walk = entries(state, h)
+        .map(|e| std::mem::take(&mut e.walk))
+        .unwrap_or_default();
+    let ended = state.table.take_n(tick, 3, "boxed return: end");
+    let part = state.table.take(tick, "boxed return: end");
+    let task = state.table.take(tick, "boxed return: end");
+    walk_made(state, h);
+    let next = state.table.take_n(tick, 4, "boxed return: order again");
+    let mut old = old.into_iter();
+    let freed: Vec<u32> = old
+        .next()
+        .into_iter()
+        .chain(ended.into_iter().rev())
+        .chain([task, next[1], part])
+        .chain(old)
+        .chain([next[2], next[0]])
+        .collect();
+    if let Some(e) = entries(state, h) {
+        e.order = freed;
+        e.order.push(next[3]);
+        e.boxed_return = old_walk;
+    }
+}
+
+/// The new return order of that worker: its object, 11 parts and the walk;
+/// the last 5 parts go 0.0001 s later, the rest are kept to the delivery.
+pub(super) fn boxed_return_again(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let old_walk = entries(state, h)
+        .map(|e| std::mem::take(&mut e.boxed_return))
+        .unwrap_or_default();
+    let order = state.table.take(tick, "harvest: return order");
+    let parts = state.table.take_n(tick, 11, "harvest: return order start");
+    walk_made_at_order(state, h);
+    let mut old = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
+    let record = old.pop();
+    for e in old {
+        state.table.defer(e, "boxed return: end");
+    }
+    for &e in parts[6..].iter().rev() {
+        state.table.defer(e, "harvest: return order start");
+    }
+    if let Some(e) = entries(state, h) {
+        e.stale.extend(old_walk.into_iter().map(|w| (tick, w)));
+        e.order = parts[..6]
+            .iter()
+            .rev()
+            .copied()
+            .chain([order])
+            .chain(record)
+            .collect();
+    }
 }
 
 /// Worker `h` turns back from its tree with a full load (c-RYP-1: peasant
@@ -11567,6 +11637,7 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
         // record).
         // PROVISIONAL: the reason is a guess.
         super::follow::agent_quiet(state, key);
+        super::follow::agent_chases(state, key, new);
     }
     let helper = state.table.take(tick, "walk: search helper");
     let walk = state.table.take_n(tick, 2, "captain: agent walk");

@@ -11388,7 +11388,7 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
             let transient = state.table.take_n(tick, 6, "captain: full order");
             // A walking one stops at the order (c-SEA-4: footman 43219 at
             // 183.352753, no step at its update of 183.382690).
-            let clock = state.move_clock;
+            let clock = state.captain_second.unwrap_or(state.move_clock);
             super::movement::halt_at(state, h, clock);
             super::movement::captain_attack_point(state, h, point);
             if Some(h) == last_full {

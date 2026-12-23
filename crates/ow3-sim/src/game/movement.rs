@@ -611,6 +611,21 @@ pub(super) fn position_of(state: &State, widget: u32) -> Option<[u32; 2]> {
     }
 }
 
+/// The place of `widget` at the captain's order under way: at a whole
+/// second's check a walking unit's at the second itself (c-SEA-4: murloc
+/// 36720 at (2564.553, -8412.701) at 181.0).
+pub(super) fn position_at_order(state: &State, widget: u32) -> Option<[u32; 2]> {
+    if let (Some(second), Some(m)) = (
+        state.captain_second,
+        state.unit(Some(widget)).and_then(|u| u.movement),
+    ) && m.velocity != [0, 0]
+    {
+        let min = [state.world_bounds[0], state.world_bounds[1]];
+        return Some(absolute(m.position(second), min));
+    }
+    position_of(state, widget)
+}
+
 /// The key of the movement unit `h` stores now: the one its after-swing
 /// movement took at the backswing's end, else the next.
 pub(super) fn next_given(state: &mut State, h: u32) -> u64 {
@@ -4585,21 +4600,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             // The agent's place now, moved on from its last update, the agents
             // updating after the units (c-SEA-4: ghoul 43414 at 162.950180 to
             // (9111.527, 4769.916)).
-            let dt = sub(state.move_clock, agent.since);
-            let now = [
-                add(agent.origin[0], mul(agent.velocity[0], dt)),
-                add(agent.origin[1], mul(agent.velocity[1], dt)),
-            ];
-            let refreshed = absolute(now, min);
-            // A walker whose target point moved searches again at once,
-            // keeping its walk (c-SEA-4: ghoul 42894 at 162.950201, its path
-            // to the agent's new place, no record taken).
-            if refreshed != m.target && state.paths.remove(&h).is_some() {
+            // In another square of the 64 grid it is the new goal, its high-level
+            // path searched again; the walk stays (SPEC-0027, "The walk to the
+            // captain unit"; c-SEA-4: ghoul 42894 at 162.950201, no record taken).
+            let now = agent.place_at(state.move_clock);
+            if grid64(now) != grid64(relative(m.target, min)) {
+                m.target = absolute(now, min);
                 if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
                     u.entries.walk_ready = true;
                 }
             }
-            m.target = refreshed;
         }
         let Some(Object::Unit(u)) = state.objects.get(&h) else {
             continue;

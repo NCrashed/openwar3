@@ -10442,10 +10442,12 @@ fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32) 
 /// (183.108353), not built.
 fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
+    // Its agent's place at the call (c-SEA-4: (2822.268, -8172.485) at
+    // 197.0).
     let Some(place) = state
         .captain_agents
         .get(&key)
-        .map(|a| super::movement::absolute(a.origin, min))
+        .map(|a| super::movement::absolute(a.place_at(at), min))
     else {
         return;
     };
@@ -10478,6 +10480,12 @@ fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32) {
     let mut old = old;
     old.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
     super::movement::captain_reordered(state, h, at, place);
+    // It walks to the captain's agent as a chase does (SPEC-0027, "The walk to
+    // the captain unit").
+    if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+        let reach = super::training::captain_reach(state, type_id);
+        state.captain_walkers.insert(h, reach);
+    }
     walk_made_at_order(state, h);
     if let Some(r) = record {
         state.table.defer(r, "captain call: old order");
@@ -11421,7 +11429,7 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
     let Some(new) = state.table.attack_targets.get(&key).copied() else {
         return;
     };
-    let Some(point) = super::movement::position_of(state, new) else {
+    let Some(point) = super::movement::position_at_order(state, new) else {
         return;
     };
     let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
@@ -11580,7 +11588,7 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
 fn captain_group_step(state: &mut super::State, key: i32, end_frees: &mut Vec<u32>) {
     let tick = state.table.now;
     if let Some(t) = state.table.attack_targets.get(&key).copied()
-        && let Some(at) = super::movement::position_of(state, t)
+        && let Some(at) = super::movement::position_at_order(state, t)
         && let Some(agent) = state.captain_agents.get(&key)
     {
         let min = [state.world_bounds[0], state.world_bounds[1]];

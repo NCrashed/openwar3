@@ -1367,7 +1367,9 @@ fn decide(
     let order = to_cells(walker.order);
     // A chase with a new goal: a new chase path; the attacker's own path
     // stays when its waypoint does (SPEC-0019).
-    if walker.chase.is_some() && order != follow.order {
+    // So too a walk to its captain's agent (SPEC-0027; c-SEA-4: footman 42667
+    // keeping its path at 198.561127).
+    if (walker.chase.is_some() || !shared.captain.is_empty()) && order != follow.order {
         let (waypoints, reached) = path::high_level(grid, at, order, class).map_or_else(
             || (Vec::new(), false),
             |found| (found.points, found.reached),
@@ -2327,6 +2329,15 @@ pub struct CaptainAgent {
 }
 
 impl CaptainAgent {
+    /// Its place (relative world) at movement clock `clock`.
+    pub(super) fn place_at(&self, clock: u32) -> [u32; 2] {
+        let dt = sub(clock, self.since);
+        [
+            add(self.origin[0], mul(self.velocity[0], dt)),
+            add(self.origin[1], mul(self.velocity[1], dt)),
+        ]
+    }
+
     /// The reach of its walk, squared cells.
     fn reach_squared(&self) -> f32 {
         if self.reach > 0.0 { self.reach } else { AGENT_REACH }
@@ -2386,7 +2397,9 @@ pub(super) fn agent_order(
         });
     // A walking agent stops at the order time (c-SEA-4: the Undead agent at
     // 163.000076, 0.01996 s after its update, then searching at 163.010056).
-    let at = state.move_clock;
+    // At a whole second that is the second itself (c-SEA-4: the Human agent
+    // at 181.0, 0.017319 s after its update of 180.982681).
+    let at = state.captain_second.unwrap_or(state.move_clock);
     if agent.velocity != [0, 0] {
         let dt = sub(at, agent.since);
         agent.origin = [

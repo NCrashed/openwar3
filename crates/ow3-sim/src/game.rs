@@ -1655,6 +1655,10 @@ pub struct State {
     /// Per attack captain, the items its small range check found at its
     /// last run (`table::captain_small_checks`).
     captain_small_items: BTreeMap<i32, std::collections::BTreeSet<u32>>,
+    /// Those its outer check found, and the captains whose next outer check
+    /// hands every item in range (`table::captain_outer_items`).
+    captain_outer_items: BTreeMap<i32, std::collections::BTreeSet<u32>>,
+    captain_items_again: std::collections::BTreeSet<i32>,
     /// The captains whose group is on its way home, with the inner range each
     /// had then (`CaptainRetreating`; SPEC-0027, "The retreat state").
     captains_retreating: BTreeMap<i32, u32>,
@@ -1936,6 +1940,8 @@ impl State {
             units_flee: std::collections::BTreeSet::new(),
             heroes_flee: std::collections::BTreeSet::new(),
             captain_small_items: BTreeMap::new(),
+            captain_outer_items: BTreeMap::new(),
+            captain_items_again: std::collections::BTreeSet::new(),
             captains_retreating: BTreeMap::new(),
             captain_outer_seen: BTreeMap::new(),
             ensnared_wood: BTreeSet::new(),

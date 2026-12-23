@@ -4558,6 +4558,9 @@ fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLe
         super::table::summon_taken_up(s, h, beetle);
     }
     super::table::beetles_corpse_removed(s, h, corpse);
+    // It is a unit no more (c-SEA-4: 35748 of 181.531631 has no sight change at
+    // the dusk of 200.199966).
+    s.units.retain(|&u| u != corpse);
     // Its check comes again 0.02 s after the cooldown's end, the pending one
     // cancelled (c-SEA-4: 187.529068 + 0.02).
     s.beetle_checks

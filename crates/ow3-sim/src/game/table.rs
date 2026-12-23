@@ -1095,9 +1095,10 @@ pub struct UnitEntries {
     pub captain_point: bool,
     /// Its order is a move away from its attacker (`ai_flee_walk`).
     pub flee_order: bool,
-    /// Its captain's pick-up order: the order target and the captain's
-    /// record, freed at the pick-up (`captain_item_picked`).
-    pub captain_item: Option<(u32, u32)>,
+    /// Its captain's pick-up order: the order target, and what waits behind
+    /// it (the order 851974; given again, the order target of the waiting one
+    /// before it), freed at the pick-up (`captain_item_picked`).
+    pub captain_item: Option<(u32, Vec<u32>)>,
     /// The records of an Ensnare buff on it (`ensnared`).
     pub ensnare: Vec<u32>,
     /// The end of that buff (movement clock).
@@ -2960,6 +2961,13 @@ pub(super) fn night_fell(state: &mut super::State, asleep: &[u32]) {
             for e in state.table.take_n(tick, 2, "night: hiding") {
                 state.table.free_at_q(hide_end, e, "night: hiding");
             }
+        }
+        // The gold mine a haunted one holds is a unit of its own, made just
+        // before it (c-SEA-4: 42747 in 42760, 87531 after 87530).
+        if type_id == i32::from_be_bytes(*b"ugol") {
+            let held = state.table.take(tick, "night: sight change");
+            state.table.day_rates.push((sight_end, h, held));
+            parts.push(held);
         }
         state.table.day.extend(parts.iter().copied());
         state.table.day_of.entry(h).or_default().1.extend(parts);
@@ -8344,12 +8352,23 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     // The parts its unit state took at the last change to day (the rate
     // part has gone 3 s after it) go first of its own (c-SEA-4: troll 35748's
     // Ensnare watch 41751 and its other part 41752 at 177.569870).
-    let day: Vec<u32> = state
+    let mut day: Vec<u32> = state
         .table
         .day_of
         .remove(&h)
         .map(|(own, rest)| own.into_iter().chain(rest).collect())
         .unwrap_or_default();
+    // The part that goes 3 s after the change stays to its time (c-SEA-4:
+    // murloc 36720's 87733 of 200.199966, at 203.200058).
+    let timed: Vec<u32> = day
+        .iter()
+        .copied()
+        .filter(|e| state.table.day_rates.iter().any(|r| r.1 == h && r.2 == *e))
+        .collect();
+    if !timed.is_empty() {
+        day.retain(|e| !timed.contains(e));
+        state.table.day_of.insert(h, (Vec::new(), timed));
+    }
     let held = entries(state, h).map(|e| {
         let death = std::mem::take(&mut e.death);
         // The last two of a creep's (its pair) before its order, the
@@ -11454,9 +11473,11 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
             })
             .collect();
         let old_items = state.captain_small_items.insert(key, items.clone()).unwrap_or_default();
-        for item in items.difference(&old_items).copied().collect::<Vec<_>>() {
-            captain_item_handed(state, key, item);
+        let fresh_items: Vec<u32> = items.difference(&old_items).copied().collect();
+        for &item in &fresh_items {
+            captain_item_handed(state, key, item, false);
         }
+        captain_outer_items(state, key, n, centre, second, !fresh_items.is_empty());
         let fresh: Vec<u32> = found
             .iter()
             .copied()
@@ -12927,7 +12948,15 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                     // A resumed order's kept records after its tasks (c-SEA-4: the
                     // Crypt Lord's 80925 .. 80921).
                     let order = std::mem::take(&mut e.order);
-                    let old: Vec<u32> = e.current.take().into_iter().chain(tasks).collect();
+                    // The order kept with an Ensnare that has ended goes after
+                    // its tasks, from the last (c-SEA-4: footman 41519's 83927 ..
+                    // 83923 of 189.295395, at 202.418198).
+                    let netted: Vec<u32> = if e.ensnare.len() == 11 {
+                        e.ensnare.drain(6..11).rev().collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let old: Vec<u32> = e.current.take().into_iter().chain(tasks).chain(netted).collect();
                     e.captain_cleanup = parts[..6].to_vec();
                     // Its walks from here are its own (c-SEA-4: 42894's walk of
                     // 177.849197 freed at 177.948990).
@@ -13043,10 +13072,9 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             for &h in &members {
                 // Not one casting, nor a summon (c-SEA-4: ghoul 42830 on
                 // Cannibalize, beetle 39552).
-                // One moving away from a hit goes on with it, with no record
-                // (Blood Mage 42608 at 202.418106).
-                // PROVISIONAL: what its order does after the move away is not
-                // read.
+                // One moving away from a hit goes on with it, with no record: a
+                // move to a point it has already (SPEC-0027, "Orders a member
+                // already has"; Blood Mage 42608 at 202.418106).
                 let goes = state.unit(Some(h)).is_some_and(|u| {
                     let away = u.entries.flee_order && u.movement.is_some();
                     u.alive && !away && u.casting.is_none() && !super::cast::is_summon_type(state, u.type_id)
@@ -13358,6 +13386,51 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
     }
 }
 
+/// Captain `key`'s outer check of items, at a whole second: those new in its
+/// range are handed, and all in range when this check at its last run or the
+/// small one since handed any (SPEC-0027, "Which checks, and why the order
+/// repeats"; c-SEA-4: item 41736 to the Blood Mage at 203.0 and 204.0).
+fn captain_outer_items(
+    state: &mut super::State,
+    key: i32,
+    members: usize,
+    centre: [u32; 2],
+    second: u32,
+    small_handed: bool,
+) {
+    if small_handed {
+        state.captain_items_again.insert(key);
+    }
+    if f32::from_bits(second).fract() != 0.0 {
+        return;
+    }
+    let range = 1000.0 + 25.0 * members.min(7) as f32;
+    let found: std::collections::BTreeSet<u32> = state
+        .objects
+        .iter()
+        .filter_map(|(&o, obj)| match obj {
+            super::Object::Item(i) if i.carried_by.is_none() => {
+                let (dx, dy) = (
+                    f32::from_bits(i.x) - f32::from_bits(centre[0]),
+                    f32::from_bits(i.y) - f32::from_bits(centre[1]),
+                );
+                (dx * dx + dy * dy <= range * range).then_some(o)
+            }
+            _ => None,
+        })
+        .collect();
+    let again = state.captain_items_again.remove(&key);
+    let seen = state.captain_outer_items.insert(key, found.clone()).unwrap_or_default();
+    let handed: Vec<u32> =
+        found.into_iter().filter(|o| again || !seen.contains(o)).collect();
+    if !handed.is_empty() {
+        state.captain_items_again.insert(key);
+    }
+    for item in handed {
+        captain_item_handed(state, key, item, true);
+    }
+}
+
 /// Unit `h` is on Cannibalize.
 fn cannibalizes(state: &super::State, h: u32) -> bool {
     state
@@ -13374,7 +13447,7 @@ fn cannibalizes(state: &super::State, h: u32) -> bool {
 /// the order and the parts' last five.
 /// PROVISIONAL: the full-inventory swap and items of AI priority below 30
 /// while the captain has a target are not built (the latter: skipped).
-pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32) {
+pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32, outer: bool) {
     let player = key - ATTACK_CAPTAIN;
     if !state.heroes_take_items.contains(&player) {
         return;
@@ -13390,6 +13463,10 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32)
         .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
     let prio = state.data.item_prio.get(&type_id).copied().unwrap_or(0);
     if has_target && prio < 30 {
+        return;
+    }
+    // The outer check gives the order only with no target at all.
+    if outer && (has_target || state.table.attack_next.contains_key(&key)) {
         return;
     }
     let members = state
@@ -13417,6 +13494,24 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32)
     };
     let tick = state.table.now;
     let target = state.table.take(tick, "captain: item order target");
+    // On its way to one it goes on; the orders waiting behind it make place for
+    // the new one (c-SEA-4: the Blood Mage at 203.000000, 88631, 88632 for
+    // 88515).
+    if state
+        .unit(Some(hero))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| matches!(m.order, super::movement::Order::PickUp { .. }))
+    {
+        let behind = state.table.take(tick, "captain: member record");
+        let old = entries(state, hero)
+            .and_then(|e| e.captain_item.as_mut())
+            .map(|c| std::mem::replace(&mut c.1, vec![target, behind]))
+            .unwrap_or_default();
+        for e in old {
+            state.table.defer(e, "captain: item order waiting");
+        }
+        return;
+    }
     let order = state.table.take(tick, "captain: item order");
     let parts = state.table.take_n(tick, 10, "item order: start");
     if !super::movement::captain_item_order(state, hero, item) {
@@ -13430,11 +13525,21 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32)
             let cleanup = std::mem::take(&mut e.captain_cleanup);
             let first = cleanup.first().copied();
             let parts: Vec<u32> = cleanup.into_iter().skip(1).rev().collect();
+            // A move away ends, the order waiting behind it first (c-SEA-4: the
+            // Blood Mage's 88238, 88228 .. 88221 at 202.500092).
+            let mut away: Vec<u32> = if std::mem::take(&mut e.flee_order) {
+                std::mem::take(&mut e.order).into_iter().rev().collect()
+            } else {
+                Vec::new()
+            };
+            let behind = (!away.is_empty()).then(|| away.remove(0));
             first
                 .into_iter()
+                .chain(behind)
                 .chain([order])
                 .chain(tasks)
                 .chain(parts)
+                .chain(away)
                 .collect::<Vec<u32>>()
         })
         .unwrap_or_default();
@@ -13446,7 +13551,7 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32)
     }
     if let Some(e) = entries(state, hero) {
         e.order = parts[..5].iter().rev().copied().collect();
-        e.captain_item = Some((target, record));
+        e.captain_item = Some((target, vec![record]));
         e.captain_attack = false;
         e.group_walk = false;
     }
@@ -13459,7 +13564,7 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32)
 /// the end of the tick the order target, that task, the captain's record
 /// and the six go.
 pub(super) fn captain_item_picked(state: &mut super::State, h: u32, point: [u32; 2]) {
-    let Some((target, record)) = entries(state, h).and_then(|e| e.captain_item.take()) else {
+    let Some((target, waiting)) = entries(state, h).and_then(|e| e.captain_item.take()) else {
         return;
     };
     let tick = state.table.now;
@@ -13473,7 +13578,9 @@ pub(super) fn captain_item_picked(state: &mut super::State, h: u32, point: [u32;
     walk_dropped(state, h);
     state.table.defer(target, "captain: item order target");
     state.table.defer(last, "item order: last task");
-    state.table.defer(record, "captain: member record");
+    for e in waiting {
+        state.table.defer(e, "captain: member record");
+    }
     let order_target = state.table.take(tick, "captain: order target");
     let kept = state.table.take_n(tick, 5, "captain: attack order");
     let transient = state.table.take_n(tick, 6, "captain: attack order");

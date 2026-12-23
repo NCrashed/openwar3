@@ -1395,6 +1395,31 @@ fn decide(
             |found| (found.points, found.reached),
         );
         let (old_goal, old_final) = (follow.goal, follow.final_goal);
+        // On its way to its captain the walk's own waypoint W is taken anew
+        // from the new list: the same point keeps the unit's path, another
+        // one asks for a search to it, which the throttle may hold (SPEC-0027,
+        // "Waypoints on the way"; c-SEA-4: the Blood Mage at 200.542007, from
+        // the captain's place to (2768, -7728), searched at 200.781509).
+        if walker.chase.is_none() {
+            let (j, w) = next_segment(&waypoints, 0);
+            let old_w = follow.stop_at.unwrap_or(follow.order);
+            follow.cluster = waypoints.clone();
+            follow.w = j.unwrap_or(0);
+            follow.order = order;
+            if let Some(w) = w {
+                if w != old_w {
+                    follow.stop_at = Some(w);
+                    let found = path::high_level(grid, at, w, class);
+                    follow.reached = found.as_ref().is_some_and(|f| f.reached);
+                    follow.waypoints = found.map(|f| f.points).unwrap_or_default();
+                    follow.current = 0;
+                    follow.take_segment(order);
+                    follow.next = Next::Search;
+                }
+                return decide(follow, grid, others, shared, walker, tick, limit);
+            }
+            follow.stop_at = None;
+        }
         follow.waypoints = waypoints;
         follow.reached = reached;
         follow.current = 0;

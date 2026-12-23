@@ -10687,9 +10687,20 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
     // members to it (c-SEA-4: the Undead attack captain's ghoul 43329,
     // idle since its move away, at queue 183.000000; the members on their
     // attacks not called).
+    // A captain without a target that is where it was sent calls no one
+    // (SPEC-0027, "A member without an order", case 4; c-SEA-4: the Crypt
+    // Lord, idle at the home at 201.0).
     // PROVISIONAL: the event's tests are not read beyond this case.
     let keys: Vec<i32> = state.captain_agents.keys().copied().collect();
     for key in keys {
+        let targeted = state
+            .table
+            .attack_targets
+            .get(&key)
+            .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        if !targeted {
+            continue;
+        }
         let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
         for h in members {
             let now = state.timers.time();

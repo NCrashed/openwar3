@@ -1362,6 +1362,10 @@ pub struct State {
     pub(super) kept_agents: BTreeMap<u32, (u64, u64)>,
     /// The AI captains' group orders (`movement::updates`).
     pub(super) ai_group_orders: BTreeSet<u64>,
+    /// The world time of the whole or half second whose captain checks run:
+    /// a commit made by them is at that time (SPEC-0019; c-SEA-4: footman
+    /// 43219 at 190.000000, inside the tick from 189.998932).
+    pub(super) captain_second: Option<u32>,
     /// Whether every AddAssault since a player's InitAssault was met.
     pub(super) ai_assault_full: BTreeMap<i32, bool>,
     /// Group members sent to their waypoint, their place being on a
@@ -1820,6 +1824,7 @@ impl State {
             ai_path_priority: BTreeSet::new(),
             kept_agents: BTreeMap::new(),
             ai_group_orders: BTreeSet::new(),
+            captain_second: None,
             ai_assault_full: BTreeMap::new(),
             members_at_waypoint: BTreeSet::new(),
             walking_arrivals: BTreeSet::new(),
@@ -2933,7 +2938,10 @@ impl<'a> Game<'a> {
             // 180.500000).
             let half = (f32::from_bits(next) * 2.0).floor();
             if half > f32::from_bits(now) * 2.0 {
-                table::captain_small_checks(state, (half * 0.5).to_bits());
+                let second = (half * 0.5).to_bits();
+                state.captain_second = Some(second);
+                table::captain_small_checks(state, second);
+                state.captain_second = None;
             }
             // At each half second the creeps' Ensnare range events (SPEC-0050).
             if (f32::from_bits(next) * 2.0).floor() > f32::from_bits(now) * 2.0 {

@@ -3412,7 +3412,7 @@ pub(super) fn freeze_now(state: &mut State, h: u32) {
 }
 
 fn freeze(state: &mut State, h: u32) {
-    let (clock, later) = (state.move_clock, state.player_orders);
+    let (clock, later) = (state.captain_second.unwrap_or(state.move_clock), state.player_orders);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()
         && m.walking
@@ -8987,7 +8987,7 @@ pub(super) fn resumes_before(state: &mut State, at: u32) {
 /// The earliest cooldown expiry of this tick that `cooldown_expiries`
 /// would take a chase from.
 pub(super) fn next_cooldown_expiry(state: &State) -> Option<u32> {
-    let start = real_of(state.cooldowns_done.unwrap_or(state.move_clock));
+    let start = real_of(state.move_clock).max(state.cooldowns_done.map_or(0.0, real_of));
     let end = real_of(add(state.move_clock, crate::timers::TICK));
     state
         .units
@@ -9017,16 +9017,20 @@ pub(super) fn next_cooldown_expiry(state: &State) -> Option<u32> {
         .min_by(|a, b| real_of(*a).total_cmp(&real_of(*b)))
 }
 
-fn cooldown_expiries(state: &mut State, until: Option<u32>) {
-    let done = state.cooldowns_done.unwrap_or(state.move_clock);
+pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
+    // Done once in a tick, up to a time or to its end.
+    let done = state
+        .cooldowns_done
+        .filter(|&d| real_of(d) > real_of(state.move_clock))
+        .unwrap_or(state.move_clock);
     if let Some(u) = until
         && real_of(u) <= real_of(done)
     {
         return;
     }
-    state.cooldowns_done = until;
-    let start = real_of(done);
-    let end = until.map_or(real_of(add(state.move_clock, crate::timers::TICK)), real_of);
+    let end = until.unwrap_or_else(|| add(state.move_clock, crate::timers::TICK));
+    state.cooldowns_done = Some(end);
+    let (start, end) = (real_of(done), real_of(end));
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let due: Vec<(u32, u32, i32)> = state
         .units
@@ -10443,10 +10447,11 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
     if let Some(t) = target
         && let Some(point) = position_of(state, t)
     {
+        let clock = state.captain_second.unwrap_or(state.move_clock);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
             && let Some(m) = u.movement.as_mut()
         {
-            m.commit(state.move_clock);
+            m.commit(clock);
             [u.x, u.y] = absolute(m.origin, min);
             u.rel = Some(m.origin);
         }

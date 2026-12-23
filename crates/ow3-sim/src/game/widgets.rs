@@ -3210,6 +3210,9 @@ pub(super) fn critters_due(state: &mut State, before: Option<u32>, now: u32) {
         .collect();
     due.sort_by(|a, b| f32::from_bits(a.0).total_cmp(&f32::from_bits(b.0)));
     for (at, h) in due {
+        // The cooldowns ending before it come first (c-SEA-4: murloc 36720's chase
+        // at q 194.002686 before nsea 40766's wander at q 194.003845).
+        super::movement::cooldown_expiries(state, Some(at));
         let Some(centre) = state.unit(Some(h)).filter(|u| u.alive).map(|u| [u.x, u.y]) else {
             state.critters.remove(&h);
             continue;

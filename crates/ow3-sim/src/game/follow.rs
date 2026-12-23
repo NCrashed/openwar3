@@ -50,8 +50,8 @@ const LONG_SEARCH: u32 = 64;
 const HOLD: u64 = 60;
 /// Iterations of local searches per window (SPEC-0021).
 const BUDGET: u32 = 1100;
-/// Iterations of the first high-level searches of new paths per update
-/// cycle (SPEC-0021, "High-level budgets": the 2000 / 300 table).
+/// Iterations of the first high-level searches of the gathering walks' new
+/// paths (SPEC-0021, "High-level budgets": the 2000 / 300 table).
 const HIGH_BUDGET: u32 = 300;
 /// The budget and the limit of the high-level table of critters' wander
 /// moves (SPEC-0021, "High-level budgets"; SPEC-0020, "Local search").
@@ -172,29 +172,37 @@ pub struct Budget {
     /// each has its own table (c-SBJ-1: kobold 5's search of 13.679911
     /// not held by the heroes' long searches; analyst 11-15 02:05).
     used: [u32; 16],
-    /// The iterations of high-level searches this update cycle, by the
-    /// same field as `used`: each player has its own table (c-SEA-1 at
+    /// The iterations of the gathering walks' high-level searches (the
+    /// 2000 / 300 table), by the same field as `used`: each player has its own table (c-SEA-1 at
     /// 0.12: the Orc peons search after a wisp's failed search).
     high: [u32; 16],
     /// Those of the high-level searches of critters' wander moves, which
     /// keep a table of their own (limit 400, budget 900; SPEC-0021,
     /// "High-level budgets").
     high_wander: u32,
-    /// The same first high-level searches by the window, for the melee AI
-    /// captains' own agents (`captain_search_waits`).
+    /// Those of the other walks' first high-level searches (the 5000 / 800
+    /// table), the melee AI captains' own agents' too
+    /// (`captain_search_waits`).
     window_high: [u32; 16],
 }
 
 impl Budget {
-    /// The count starts again before every second update cycle, those
-    /// with an odd number (SPEC-0021, "The window is two update cycles").
+    /// The local count starts again before every second update cycle, those
+    /// with an odd number (SPEC-0021, "The window is two update cycles"), the
+    /// high-level ones before every third and fourth ("Windows of the
+    /// high-level tables"; c-SEA-4: 5000 / 800 at 193.341980, cycle 6445,
+    /// 2000 / 300 there too; c-RYP-1: 2000 / 300 at cycle 52).
     pub(super) fn cycle(&mut self, number: u64) {
-        self.high = [0; 16];
-        self.high_wander = 0;
+        if number % 3 == 1 {
+            self.high = [0; 16];
+            self.high_wander = 0;
+        }
+        if number % 4 == 1 {
+            self.window_high = [0; 16];
+        }
         if number % 2 == 1 {
             self.window = number;
             self.used = [0; 16];
-            self.window_high = [0; 16];
         }
     }
 }
@@ -228,8 +236,7 @@ pub(super) fn captain_group_search(state: &mut State, h: u32, to: [u32; 2]) {
     state.budget.window_high[kind] += cost;
 }
 
-/// The budget of the window's first high-level searches for a captain's
-/// own agent.
+/// The budget of the 5000 / 800 table.
 const CAPTAIN_BUDGET: u32 = 800;
 
 pub(super) fn to_cells(p: [u32; 2]) -> [u32; 2] {
@@ -966,15 +973,34 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     let fresh = !state.paths.contains_key(&walker.handle);
     let priority = state.ai_path_priority.remove(&walker.handle);
     // A new path finding the high-level budget used up is refused for
-    // the tick (SPEC-0021, "High-level budgets").
+    // the update (SPEC-0021, "High-level budgets").
     let wander = state
         .critters
         .get(&walker.handle)
         .is_some_and(|&(_, walking)| walking);
+    // A gathering walk's cluster search counts in the 2000 / 300 table, the
+    // others' in the 5000 / 800 one (SPEC-0021; c-SEA-1 at 0.12: the builders
+    // and the workers; c-SEA-4: footman 42667 and the Blood Mage refused in
+    // turn from 193.641357 on).
+    // PROVISIONAL: what chooses the table is not read.
+    let gathering = state
+        .unit(Some(walker.handle))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| {
+            matches!(
+                m.order,
+                super::movement::Order::Gather { .. }
+                    | super::movement::Order::Work { .. }
+                    | super::movement::Order::Return { .. }
+            )
+        });
+    let player = usize::from(move_kind(state, walker.handle) & 0xF);
     let high_used = if wander {
         state.budget.high_wander > WANDER_HIGH_BUDGET
+    } else if gathering {
+        state.budget.high[player] > HIGH_BUDGET
     } else {
-        state.budget.high[usize::from(move_kind(state, walker.handle) & 0xF)] > HIGH_BUDGET
+        state.budget.window_high[player] > CAPTAIN_BUDGET
     };
     // Not one whose start and goal share a block or a node: that call
     // runs no search (SPEC-0021, "Searches that need no high-level
@@ -1088,9 +1114,10 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         };
         if wander {
             state.budget.high_wander += cost;
+        } else if gathering {
+            state.budget.high[player] += cost;
         } else {
-            state.budget.high[usize::from(move_kind(state, walker.handle) & 0xF)] += cost;
-            state.budget.window_high[usize::from(move_kind(state, walker.handle) & 0xF)] += cost;
+            state.budget.window_high[player] += cost;
         }
         found
     });

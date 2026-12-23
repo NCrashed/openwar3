@@ -843,6 +843,11 @@ impl ObjectTable {
         self.deferred.len()
     }
 
+    /// How many frees wait for a queue time.
+    pub fn timed_count(&self) -> usize {
+        self.timed_q.len()
+    }
+
     /// Frees now the 0.0001 s frees given up since `from` that are due by
     /// tick `tick`, in their order.
     pub fn flush_due_since(&mut self, from: usize, tick: u64) {
@@ -12318,6 +12323,11 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     // The place its captain's attack had then (c-SEA-4: beetle 39552's
     // (11055.54, 6013.12), troll 40672's at 182.634).
     let point = captain_attack_place(state, target);
+    // That walk's place among the updates, by its creation (`held_order_resumed`).
+    state.orders_given += 1;
+    for &w in &walk {
+        state.table.walk_key.insert(w, state.orders_given);
+    }
     if let Some(e) = entries(state, target) {
         e.ensnare_point = point;
         e.ensnare = buff
@@ -13461,6 +13471,20 @@ pub(super) fn captain_attack_regiven(state: &mut super::State, h: u32, q: u32) {
     }
 }
 
+/// The records of hero `h`'s cast order given up since `from` stay for the
+/// move away that replaces it in this tick (`ai_flee_walk`): the AI's order
+/// record first, then the order's from the last (c-SEA-4: the Blood Mage's
+/// 84789, 84778 .. 84773 at 193.292175).
+pub(super) fn cast_order_kept(state: &mut super::State, h: u32, from: usize) {
+    let mut given: Vec<u32> = state.table.timed_q.drain(from..).map(|(_, e, _)| e).collect();
+    let record = given.pop();
+    if let Some(e) = entries(state, h) {
+        e.captain_cleanup = record.into_iter().collect();
+        given.reverse();
+        e.order = given;
+    }
+}
+
 /// Where the attack of member `h`'s attack captain goes: its target's place,
 /// else its point.
 pub(super) fn captain_attack_place(state: &super::State, h: u32) -> Option<[u32; 2]> {
@@ -13725,7 +13749,15 @@ fn held_order_resumed(state: &mut super::State, h: u32) {
             e.walk.clone()
         })
         .unwrap_or_default();
-    if let Some(given) = state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.given) {
+    // Its place among the updates is the kept walk's (c-SEA-4: beetle 39552
+    // after peasant 41459, whose 84476 goes before the Undead agent's 83545 at
+    // 193.312042).
+    let kept = walk.iter().find_map(|w| state.table.walk_key.get(w).copied());
+    if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        let given = kept.unwrap_or(m.given);
+        m.given = given;
         for w in walk {
             state.table.walk_key.insert(w, given);
         }

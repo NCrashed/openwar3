@@ -6207,6 +6207,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // c-SEA-4: the Undead captain at 193.282104, none of 3 inside).
         for k in going {
             if follow::agent_at_goal(state, k) {
+                // Its walk goes at the next update (c-SEA-4: 83545, 83544 at
+                // 193.312042).
+                if let Some(walk) = state.table.agent_walks.remove(&k) {
+                    state.table.agent_walks_gone.push((k, walk));
+                }
                 super::table::captain_retreats_end(state, Some(k));
             }
         }
@@ -10535,6 +10540,24 @@ pub(super) fn captain_check_after(state: &mut State, h: u32) {
     }
 }
 
+/// Whether a computer player lets its unit `h` move away when hit
+/// (`SetHeroesFlee`, `SetUnitsFlee`; SPEC-0027).
+pub(super) fn may_flee(state: &State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        let set = if crate::data::is_hero(u.type_id) {
+            &state.heroes_flee
+        } else {
+            &state.units_flee
+        };
+        set.contains(&u.owner)
+            && state
+                .setup
+                .slots
+                .get(u.owner as usize)
+                .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER)
+    })
+}
+
 /// Unit `h` took damage from `attacker`: a computer player's unit may be
 /// ordered to move away from it (SPEC-0027, "Computer units moving away
 /// when hit"; c-SEA-4: ghoul 43329 at life 145 from troll 40672's hit at
@@ -10592,6 +10615,14 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     if real_of(data.speed) < 100.0 || ad.weapon.is_none() {
         return;
     }
+    // Not from an ally that attacks it (SPEC-0027).
+    let theirs = a.attack.map(|t| t.target).or(match a.movement.map(|m| m.order) {
+        Some(Order::Attack { target }) => Some(target),
+        _ => None,
+    });
+    if ally_hit && theirs == Some(h) {
+        return;
+    }
     // Hit by an allied hero's area spell it moves away from the enemy it
     // attacks, as from that enemy's hit, having no attack against the
     // spell's source (c-SEA-4: footmen 41519 and 43219 in the Blood Mage's
@@ -10599,7 +10630,6 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // 43219 at 182.788925 from 36818, on the strike's point); else from the
     // caster, also when an enemy damaged it before (41519, moving away, at
     // 184.111176: 700 from the Blood Mage).
-    // PROVISIONAL: the test of this case is not read: it always moves away.
     let ally = !enemies(state, u.owner, a.owner);
     let own_target = u.attack.map(|t| t.target).or(match u.movement.map(|m| m.order) {
         Some(Order::Attack { target }) => Some(target),
@@ -10660,6 +10690,8 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
             let st = state.unit(Some(s)).map_or(0, |s| s.type_id);
             super::attack::weapon_for(state, st, Some(h)).map_or(0.0, |w| real_of(w.range)) + 100.0
         }
+        // A hero at low life, hit by an enemy (constant read, no case seen).
+        Some(_) if hero && !ally && (life < 200.0 || life < max / 3.0) => 1200.0,
         Some(_) => ra + 100.0,
         None => 200.0,
     };
@@ -10682,14 +10714,23 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // flipping its first turn).
     let (dx, dy) = (sub(up[0], from[0]), sub(up[1], from[1]));
     let len = ow3_math::natives::sqrt(add(mul(dx, dx), mul(dy, dy)));
-    if real_of(len) <= 0.0 {
-        return;
-    }
     let d = d.to_bits();
-    let point = [
-        add(up[0], mul(ow3_math::div(dx, len), d)),
-        add(up[1], mul(ow3_math::div(dy, len), d)),
-    ];
+    // Away from itself it goes where it faces (SPEC-0027, "Damage from an
+    // ally or from itself"; c-SEA-4: the Blood Mage at 193.292084, facing
+    // 0x4064553f, 700 off).
+    let point = if source == Some(h) || real_of(len) <= 0.0 {
+        let facing = u.facing;
+        let k = ow3_math::div(d, FLEE.to_bits());
+        [
+            add(up[0], mul(mul(FLEE.to_bits(), ow3_math::natives::cos(facing)), k)),
+            add(up[1], mul(mul(FLEE.to_bits(), ow3_math::natives::sin(facing)), k)),
+        ]
+    } else {
+        [
+            add(up[0], mul(ow3_math::div(dx, len), d)),
+            add(up[1], mul(ow3_math::div(dy, len), d)),
+        ]
+    };
     // The order commits a walking unit at the hit (SPEC-0027).
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()

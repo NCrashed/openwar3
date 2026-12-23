@@ -1457,9 +1457,21 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 }
             }
             if c.effect_at.is_some() && tick >= c.end_at && !early_ends.contains(&h) {
+                // Its own area's hits come first: a computer player's hero
+                // they send away keeps its cast order for the move to replace
+                // (SPEC-0027, "Damage from an ally or from itself"; c-SEA-4:
+                // the Blood Mage at 193.292084).
+                let burned = deferred.iter().any(|d| {
+                    matches!(d, Deferred::Damage { caster, target, .. }
+                        if *caster == h && *target == h)
+                }) && movement::may_flee(s, h);
+                let from = s.table.timed_count();
                 cast_ended(s, h, &c, tick);
-                if s.ai_spell_casters.remove(&h) {
-                    let q = cast_end_q(&c, tick);
+                if burned {
+                    super::table::cast_order_kept(s, h, from);
+                    s.ai_spell_casters.remove(&h);
+                } else if s.ai_spell_casters.remove(&h) {
+                    let q = cast_end_q(s, &c, tick);
                     deferred.push(Deferred::AttackRegiven { caster: h, q });
                 }
             }
@@ -1674,7 +1686,7 @@ fn cast_ended(s: &mut State, h: u32, c: &Casting, tick: u64) {
     // ticks after it; the unit's check comes 0.01 s after that
     // time (c-RZJ-1: the Ogre Lord, end 4.247710, check
     // 4.257710).
-    let end_q = cast_end_q(c, tick);
+    let end_q = cast_end_q(s, c, tick);
     movement::end_cast_at(s, h, end_q);
     s.table_at(end_q);
     // A spell without a missile kept its order's sixth for an
@@ -1730,7 +1742,11 @@ fn cast_ended(s: &mut State, h: u32, c: &Casting, tick: u64) {
 
 /// The queue time of the end of cast `c` in tick `tick`: the effect's
 /// plus the ticks after it (SPEC-0024).
-fn cast_end_q(c: &Casting, tick: u64) -> u32 {
+fn cast_end_q(s: &State, c: &Casting, tick: u64) -> u32 {
+    // A Flame Strike's is its landing's.
+    if base_code(s, c.ability) == i32::from_be_bytes(*b"AHfs") {
+        return add(c.effect_q, numbers(s, c.ability, c.level).cast);
+    }
     let after = (tick - c.effect_at.unwrap_or(tick)) as f32 * 0.005;
     add(c.effect_q, after.to_bits())
 }
@@ -3179,6 +3195,13 @@ fn flame_strike(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLeve
     super::table::clap_effect(s, h, n.cost);
     let q = add(c.effect_q, n.cast);
     let at = tick_of(s, q);
+    // Its cast ends by its timer at the landing (SPEC-0039; c-SEA-4: the Blood
+    // Mage at 193.292084, the landing a tick after the 266 of the time).
+    if let Some(Object::Unit(u)) = s.objects.get_mut(&h)
+        && let Some(k) = u.casting.as_mut()
+    {
+        k.end_at = at;
+    }
     s.bounces.push(Bounce {
         caster: h,
         owner,
@@ -3339,9 +3362,11 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
             let kept = add(b.q, ow3_math::sub(b.factor, 0.01f32.to_bits()));
             deferred.push(Deferred::DamageFrom { at: Some(b.point) });
             for o in movement::call_order(s, hit) {
+                // It goes with a unit the hit kills (c-SEA-4: murloc 36818's
+                // 85151 at 193.292175).
                 deferred.push(Deferred::Kept {
                     end: kept,
-                    target: None,
+                    target: Some(o),
                 });
                 deferred.push(Deferred::Damage {
                     caster: b.caster,

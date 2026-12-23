@@ -533,16 +533,26 @@ first-in first-out queue; a point is queued at most once. When a point
    before). Then the site's point is marked done.
 
 **The reach test.** "The builder can reach the site" is a high-level
-path query from the square's centre point (the hall-mine midpoint) to
-the site, with the high-level search of SPEC-0020. A site for which the
-query finds no distance is rejected. Read in `c-SEA-4` at 173.598038
-(Night Elf Moon Well, centre (8800, -5984), 5440 points taken out of
-the queue): 763 queries, 715 with no result. All free sites before the
-answer were rejected this way, (9568, -6368) among them. The answer
-(8864, -7200) got distance 38, and the passing zone sites 4 .. 28 (vector
-`c-SEA-4.emow-site-173.598-queries.tsv`). Why a query finds nothing
-was not read: failures are not only the far sites (for example
-(8544, -5728) failed and (8544, -5600) passed).
+path query (SPEC-0020) from the square's centre point (the hall-mine
+midpoint, not the builder's place) to the site:
+
+- its iteration limit is **15**: the goal must come out of the heap
+  within the first 15 removals. Otherwise the query finds nothing and the
+  site is rejected;
+- size class 1; the footprints of the player's town hall and of the gold
+  mine do not close anything for it;
+- the result is a distance, 0 when the site lies in the centre point's
+  own square of the high level. Only "found or not" is used.
+
+So the test is not one of connection: a site a short way behind a
+building or a line of trees fails, a farther one over open ground (few
+large squares) passes, and a site can start to pass when the buildings
+around change. (9568, 4448) fails at 61.43 and passes at 199.43. The
+limit was read at each of 470 queries of `c-SEA-4` (vector
+`c-SEA-4.undead-sites-61-135-199.tsv`): 238 found, 232 not found. The
+Night Elf search at 173.598038 (763 queries, 715 not found, answer
+(8864, -7200); vector `c-SEA-4.emow-site-173.598-queries.tsv`) goes
+through the same test.
 
 When the queue is empty and no free site was found, the answer is
 fallback 3, else 2, then 1, then 0. If there is none, the call finds no
@@ -572,12 +582,69 @@ out of the queue includes the last):
 | 47.762 | Human | farm (`hhou`) | (8704, -10560) | 1739 |
 
 In the Undead altar's search the free sites taken before
-(9312, 5152), the first at (9568, 3936), fail the full placement
-test (most likely they are off the blight; not checked). In all the
+(9312, 5152), the first at (9568, 3936), are rejected, most likely by
+the reach test (the same site fails it in `c-SEA-4`; not checked here). In all the
 other searches the first free site passes. The classes of every point
 for the farm of 47.762 are in
 `game-data/1.27b/replays/c-SEA-2.buildsite-47.762-classes.tsv`.
 
+
+**Undead sites and blight** (`c-SEA-4`, player 2, hall (8768, 4800),
+mine (9088, 4096), centre (8928, 4448)):
+
+| time | building | site | points | free sites tested |
+|---|---|---|---|---|
+| 61.429455 | ziggurat (`uzig`) | (8224, 4704) | 1864 | 29 |
+| 135.432404 | graveyard (`ugrv`) | (8064, 4096) | 2622 | 31 |
+| 199.429321 | ziggurat (`uzig`) | (8160, 5280) | 2500 | 22 |
+
+- The classes of the points do not know blight: points off the blight
+  are *free*.
+- The need for blight (`requirePlace` `blighted` in
+  `Units\UnitBalance.slk`) belongs to the full placement test, which runs
+  only after the reach test has passed. In the three searches it refused
+  nothing: every site that passed the reach test lay wholly on blight,
+  and the free sites before the answer all failed the reach test. The
+  answer is the first free site that is reached.
+- The three answers have all cells of their footprint blighted (36, 144
+  and 36). That all of them must be blighted is the likely rule; no
+  refusal was seen to prove it.
+
+**How blight grows.** Blight is set on terrain vertices (128 apart). A
+blighted vertex blights the four terrain tiles around it, that is the
+8 x 8 cells from -128 to +128 around it.
+
+- The centre is the building's position rounded to the nearest vertex:
+  Ziggurat (8224, 4704) -> (8192, 4736), (9312, 4576) -> (9344, 4608).
+- Growth runs in steps `k = 1, 2, ...`, the first at the building's
+  completion, then one every 0.08 s (16 ticks), with the radius `64 k`.
+  A ziggurat, crypt, altar or another building with the small growth
+  makes 12 steps (radius 768); the Necropolis and the haunted mine make
+  16 (radius 1024) from 0.0 of the game. At 0.0 the mine also sets
+  a circle of `n = 6` round (8960, 4352) at once.
+- Step `k` sets the circle of size `n = floor((k + 1) / 2)`. Half width
+  in vertices for the rows 0, 1, 2, ... above and below the centre:
+
+| n | half widths |
+|---|---|
+| 1 | 0 |
+| 2 | 2, 1, 0 |
+| 3 | 3, 3, 2, 1 |
+| 4 | 4, 4, 3, 3, 1 |
+| 5 | 5, 5, 5, 4, 3, 2 |
+| 6 | 6, 6, 6, 5, 4, 3, 2 |
+| 7 | 7, 7, 7, 6, 6, 5, 4, 2 |
+| 8 | 8, 8, 8, 7, 7, 6, 5, 4, 2 |
+
+- The buildings of the other races clear blight with the same circles
+  and steps: 16 steps for a town hall, 12 for the others.
+- Check: these circles, in the order of their times, give the blight of
+  the Undead base cell for cell at 2.5, 61.40, 135.40 and 199.40 (5888,
+  6000, 6944 and 6944 cells; none missing, none extra).
+- Growth starts of player 2: 0.0 (Necropolis, mine), 56.239788
+  (Ziggurat), 61.349998 (Crypt), 97.587555 (altar), 116.776512
+  (Ziggurat). The Ziggurat search at 61.43 runs while the Crypt's circle
+  still grows.
 
 **Units on the site are moved away.** When a builder gets the order to
 build at a site (read for a computer player's `SetProduce`; the order
@@ -656,7 +723,7 @@ standing on the site to points just outside it, with a move order
    player"): the cells a path texture with open corners stamps, the
    reachability test, which buildings in the square are stamped (only
    the player's own were present), and the `buffer` zone's other radii
-   (5 and 15).
+   (5 and 15). A site refused for missing blight.
 3. Placement beyond the four rules above (map bounds, visibility,
    blight, the exact limit of rule 4), what happens when the place
    becomes blocked while the worker walks, not enough resources, and

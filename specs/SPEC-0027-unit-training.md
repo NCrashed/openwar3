@@ -870,6 +870,28 @@ the captain's agent as the target:
   42667 and 42460 whose goal was the captain's place at the order fit
   this, and so do the two of 197.538254. When the segment goal is a
   high-level point before the captain, the path ends at that point.
+- **Waypoints on the way, and a renewal held by the throttle.** The reach
+  counts for the waypoints of the walk too (SPEC-0020, "End of a walk
+  within its reach distance"), so with 632 the Blood Mage stands for one
+  update long before each of them. Read for 42608, called at 200.0
+  (vector `c-SEA-4.bloodmage42608-walk-199.86-201.08.tsv`):
+  - 200.028076: first update and search, waypoint (2768, -7856).
+  - 200.452194: 629.4 from it (638.3 one update before): stands.
+    200.482132: searches, 87 iterations, local path to the high-level
+    point (2768, -7728); the walk's own waypoint is now the captain's
+    place, (2559.185, -7689.283).
+  - 200.542007, the 17th update after the first: the captain's place is
+    in another 64 square and becomes the goal, and the walk's waypoint
+    goes from the captain to (2768, -7728). That is another point than
+    before, so a new local path is due, although the old local path
+    already leads to that same point. The throttle holds the search, the
+    unit walks on along the old path, and the search runs at 200.781509,
+    10 cycles after the last one (72 iterations). The step of that
+    update is made as usual.
+  - 200.931198: 625.4 from (2768, -7728): stands. 200.961136: the search
+    is refused, 6 cycles after the last one; it stands and turns.
+  - The walk stays the same walk through all of this: it takes no new
+    records at a stand, a search or the renewal.
 - No walk was seen to arrive, and no look-ahead check met the agent, so
   the end at the reach and the agent as a blocker of these walks are
   most likely as in SPEC-0019 and SPEC-0021, not confirmed here.

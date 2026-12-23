@@ -740,6 +740,17 @@ time to time:
     that update makes no step, so the first step comes one update
     later.
   So a walk re-made between updates costs the unit a part of a step.
+  The time since the update is the event's own time on the world clock
+  minus that of the update, also when the event falls inside a tick.
+  An order given at a whole second has the time of that second exactly,
+  not the time of the tick before it: `c-SEA-4` footman 43219, captain
+  order of 190.000000, last update 189.978973, velocity (-3.5995,
+  -7.6310) cells/s: elapsed 0.021027, place 468.771667, 122.992744 ->
+  468.695953, 122.832283. With the tick's 189.998932 the place would be
+  0.0090 cells off. `add(x, mul(vx, e))` with `e = sub(T1, T0)`
+  (SPEC-0004) gives the game's bits here and at 189.295395 and
+  191.460892; the queue clock's times do not
+  (`c-SEA-4.foot43219-track-189.20-191.64.tsv`).
   This is an extra commit between updates (SPEC-0018). `c-SEA-4` ghoul
   42830 chasing troll 40672 (`c-SEA-4.ghoul42830-177.92-178.25.tsv`):
   - update 177.919052 at 10783.994, velocity 269.995;

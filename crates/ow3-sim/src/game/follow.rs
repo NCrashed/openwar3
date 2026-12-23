@@ -298,6 +298,26 @@ pub fn segment_goals(grid: &Grid, from: [u32; 2], order: [u32; 2], class: u8) ->
 }
 
 impl Follow {
+    /// Where a unit blocked on its way turns to, in world units: the goal of
+    /// the segment after the one it walks, or the end of its path (c-SEA-4:
+    /// ghoul 42460 at 196.310806 and 197.179001, walking to (679.5, 523.5)
+    /// and turned to (671.5, 521.5), the end of its high-level list).
+    /// PROVISIONAL: read on this walk to a tree, where the two are one point.
+    fn after_segment(&self, walker: &Walker) -> [u32; 2] {
+        if self.final_goal {
+            return to_world(self.goal);
+        }
+        let order = self.stop_at.map_or(walker.order, to_world);
+        match (next_segment(&self.waypoints, self.current).1, walker.tree) {
+            (Some(goal), _) => to_world(goal),
+            (None, Some(_)) => self
+                .waypoints
+                .last()
+                .map_or(order, |&p| to_world(path::blocks_to_cells(p))),
+            (None, None) => order,
+        }
+    }
+
     /// Step 1: the first waypoint from the current one at which the legs
     /// add up to 10 blocks, else the order point.
     fn take_segment(&mut self, order: [u32; 2]) {
@@ -2043,7 +2063,7 @@ fn decide(
     if walker.cluster > 1 {
         Steer::Stand(walker.order)
     } else {
-        Steer::Stand(segment_goal)
+        Steer::Stand(follow.after_segment(walker))
     }
 }
 

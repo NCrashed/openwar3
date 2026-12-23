@@ -6161,7 +6161,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     // footman 41519's re-given attack walk of 187.519089 kept
                     // to 187.758591).
                     super::table::walk_dropped(state, h);
-                    super::table::flee_arrived(state, h);
+                    super::table::flee_arrived(state, h, m.gave_up);
                 } else if !attack_move && u.entries.game_order {
                     // A creep's walk home, its end after the walks freed at
                     // the updates (c-SAK-1: 9786).
@@ -9977,6 +9977,7 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
     order(state, h, Order::Point, ORDER_MOVE, target);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((851_988, state.ticks));
+        u.entries.ai_move = u.movement.map(|m| m.given);
     }
     // A standing member takes it at this tick's update (c-SEA-2: the
     // footman 11951 searching at 119.002808).
@@ -10767,7 +10768,12 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     let ally_hit = state
         .unit(Some(attacker))
         .is_some_and(|a| !enemies(state, u.owner, a.owner));
-    if !allowed || (!ally_hit && u.movement.is_some_and(|m| m.order_id == ORDER_MOVE)) {
+    // Not one on the AI's move to its captain (order 851988; c-SEA-4: the
+    // Blood Mage at 198.141998).
+    let moving = u.movement.is_some_and(|m| {
+        m.order_id == ORDER_MOVE && u.entries.ai_move != Some(m.given)
+    });
+    if !allowed || (!ally_hit && moving) {
         return;
     }
     // Not one on Cannibalize (c-SEA-4: ghoul 42830 at life 147, hit at

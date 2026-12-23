@@ -4926,6 +4926,14 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
                 .unit(Some(h))
                 .is_some_and(|u| u.owner == player && u.alive && !u.hidden)
         })
+        // Nor one on Cannibalize (c-SEA-4: ghoul 43329 at 198.431396, not in
+        // the group at 201.095856 either).
+        .filter(|&h| {
+            !state.unit(Some(h)).is_some_and(|u| {
+                u.casting
+                    .is_some_and(|c| c.order_id == cast::CANNIBALIZE_ORDER)
+            })
+        })
         .collect();
     // The newest first; one carrying a load is sent home with it and joins
     // later (c-SEA-4: the Undead AddAssault(6, ugho) of 159.432495, two

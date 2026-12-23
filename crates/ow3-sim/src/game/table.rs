@@ -11572,7 +11572,6 @@ fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
     if !state.table.attack_offered.insert((key, enemy)) {
         return;
     }
-    let tick = state.table.now;
     let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
     let attacked = state.unit(Some(enemy)).and_then(|u| {
         u.attack
@@ -11602,20 +11601,7 @@ fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
         if !takes {
             continue;
         }
-        let kept = state.table.take(tick, "captain: offer task target");
-        let transient = state.table.take(tick, "captain: offer task target");
-        let old = entries(state, h).and_then(|e| {
-            let old = e
-                .current
-                .take()
-                .or_else(|| (e.captain_tasks.len() == 3).then(|| e.captain_tasks.pop()).flatten());
-            e.captain_tasks.push(kept);
-            old
-        });
-        end_frees.extend(old);
-        end_frees.push(transient);
-        super::movement::captain_target_retaken(state, h, at, Some(enemy));
-        walk_made_at_order(state, h);
+        end_frees.extend(captain_member_switched(state, h, enemy, at));
     }
     // A hero member on another target than the captain's gives it its own.
     let target = state.table.attack_targets.get(&key).copied();
@@ -11646,6 +11632,57 @@ fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
         for e in end_frees {
             state.table.defer(e, "captain: offer");
         }
+    }
+}
+
+/// Member `h` of an attack captain's group takes `enemy`, at `at`, as its
+/// attack target: two task targets and a walk; the records that go at the
+/// end of the tick, its old target's and the second one.
+fn captain_member_switched(state: &mut super::State, h: u32, enemy: u32, at: [u32; 2]) -> Vec<u32> {
+    let tick = state.table.now;
+    let kept = state.table.take(tick, "captain: offer task target");
+    let transient = state.table.take(tick, "captain: offer task target");
+    let old = entries(state, h).and_then(|e| {
+        let old = e
+            .current
+            .take()
+            .or_else(|| (e.captain_tasks.len() == 3).then(|| e.captain_tasks.pop()).flatten());
+        e.captain_tasks.push(kept);
+        old
+    });
+    super::movement::captain_target_retaken(state, h, at, Some(enemy));
+    walk_made_at_order(state, h);
+    old.into_iter().chain([transient]).collect()
+}
+
+/// Whether member `h` of an attack captain's group, on the captain's attack
+/// with a target, leaves it for `enemy` that a call for help offers it, by
+/// its rating, also in its backswing (SPEC-0048; c-SEA-4: footman 43219 at
+/// 192.588547, from murloc 36788 in range to 36758, which hit the Blood
+/// Mage, 0.34 s after its own hit).
+pub(super) fn captain_member_call_takes(state: &super::State, h: u32, enemy: u32) -> bool {
+    captain_key(state, h).is_some_and(|key| {
+        state.table.attack_members.get(&key).is_some_and(|m| m.contains(&h))
+    }) && state.unit(Some(h)).is_some_and(|u| {
+        u.alive
+            && u.casting.is_none()
+            && !u.paused
+            && u.stunned_until.is_none_or(|t| state.ticks >= t)
+            && f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(state.move_clock)
+    }) && attack_target_of(state, h).is_some_and(|c| {
+        c != enemy
+            && state.unit(Some(c)).is_some_and(|t| t.alive)
+            && super::movement::notice_takes(state, h, c, enemy)
+    })
+}
+
+/// That member takes it (c-SEA-4: 84925 .. 84929; 84790 and 84926 go).
+pub(super) fn captain_member_call_answered(state: &mut super::State, h: u32, enemy: u32) {
+    let Some(at) = super::movement::position_of(state, enemy) else {
+        return;
+    };
+    for e in captain_member_switched(state, h, enemy, at) {
+        state.table.defer(e, "captain: call answered");
     }
 }
 

@@ -8523,6 +8523,8 @@ pub(super) fn retaliate(
     };
     let mut responders = vec![victim];
     let mut reached = vec![victim];
+    // The units the victim's own call reaches.
+    let mut called = Vec::new();
     let mut next = 0;
     while next < responders.len() {
         if !calls {
@@ -8539,16 +8541,23 @@ pub(super) fn retaliate(
             break;
         }
         // Every unit the call reaches remembers the attacker.
-        reached.extend(state.units.iter().copied().filter(|&h| {
-            let Some(Object::Unit(u)) = state.objects.get(&h) else {
-                return false;
-            };
-            let (dx, dy) = (real_of(u.x) - cx, real_of(u.y) - cy);
-            u.alive
-                && h != attacker
-                && dx * dx + dy * dy <= reach_of(u, first) * reach_of(u, first)
-                && state.setup.helps(u.owner, owner)
-        }));
+        let told: Vec<u32> = state
+            .units
+            .iter()
+            .copied()
+            .filter(|&h| {
+                let Some(Object::Unit(u)) = state.objects.get(&h) else {
+                    return false;
+                };
+                let (dx, dy) = (real_of(u.x) - cx, real_of(u.y) - cy);
+                u.alive
+                    && h != attacker
+                    && dx * dx + dy * dy <= reach_of(u, first) * reach_of(u, first)
+                    && state.setup.helps(u.owner, owner)
+            })
+            .collect();
+        reached.extend(&told);
+        called = told;
         let near: Vec<u32> = state
             .units
             .iter()
@@ -8741,6 +8750,14 @@ pub(super) fn retaliate(
     }
     if impact.is_none() {
         super::creeps::restart_return(state, victim, when);
+    }
+    // The members of an attack captain's group reached, after its own step
+    // with the attacker; one it gave the attacker has it already.
+    // PROVISIONAL: before the other units' answers, no case of both read.
+    for h in call_order(state, called) {
+        if !responders.contains(&h) && super::table::captain_member_call_takes(state, h, attacker) {
+            super::table::captain_member_call_answered(state, h, attacker);
+        }
     }
     for h in responders {
         // A unit on hold position answers but takes nothing out of its

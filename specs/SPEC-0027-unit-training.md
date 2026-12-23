@@ -774,6 +774,47 @@ order follows:
    (Blood Mage 204.498779);
 4. inside, no target, the captain there: nothing.
 
+**A member leaves or enters the inner range while the captain has a
+target** (vector `c-SEA-4.captain-calls-182-210.tsv`, both attack
+captains, 182 .. 210). The inner check (1.0 s, whole seconds) reports a
+member that it found at its previous run and does not find now, and the
+other way round. The captain handles each report alone:
+
+- **Leaves the inner range:** the captain has a target and the member's
+  current attack target is not that target: the AI move (851988) on the
+  captain unit, to this member only. A member attacking the captain's
+  own target gets nothing (rule read, no case seen). A captain without a
+  target gives no order here, which covers a captain walking home.
+- What the member is doing does not matter: a move away (footman 42667,
+  197.0), an attack on another enemy (Blood Mage 42608 on 36758, 197.0)
+  and an attack order that had no attack target yet (42608, 200.0) were
+  all replaced. Read, not seen: a member that already has the same order
+  on the captain unit is skipped, one boarding a transport too, and one
+  busy with some orders (`smart`, `attackonce`) or in some busy state
+  gets the new order behind its current one.
+- **Leaves the outer range** (rule read, no case seen with a target):
+  the same test, but with `move` (851986) in place of 851988.
+- **Enters the inner range** with the captain having a target and not
+  walking home: the captain's target is offered to the member as attack
+  target, and a member that is not attacking first gets the attack order
+  (851983) at the target's place. Seen: 39552 at 182.0, 42608 at 199.0
+  and 201.0, 42667 at 200.0. A member with a life of 100 or less gets
+  neither. This fits ghoul 43329, handed at 182.0 on its move away with
+  a life of about 97 (120 before the troll's hit at 180.024673): it kept
+  its move. The other six members (ghouls, Crypt Lord) handed then had their
+  attacks and kept them.
+- A member that stays outside is not called again at the next seconds
+  (42667 and 42608 at 198.0).
+- Reports of one check come one after another in the check's list order;
+  42667 was handled before 42608, and the count of members inside went
+  4 -> 3 -> 2.
+- Distances are centre to centre from the captain's agent. At 197.0 with
+  range 900: 42667 671.5 -> 1010.2, 42608 661.7 -> 993.1 (left); 43219
+  654.8 and 41519 361.7 (stayed). The edge is a little beyond the range:
+  members at up to 27 over it were found, members at 35 to 56 over it
+  were not, with one ghoul found at 36 over. Most likely the unit's size
+  counts; the exact rule was not read.
+
 Open: the home with several mines.
 
 #### Heroes take items

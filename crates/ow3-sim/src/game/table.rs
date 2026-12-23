@@ -4210,6 +4210,30 @@ pub(super) fn item_picked(state: &mut super::State, h: u32, item: u32) {
     }
 }
 
+/// Hero `h` uses an item as it picks it up (SPEC-0034; c-SEA-4: 88978 .. 88981
+/// at 204.498779): the item's ability and a watch, both for the event only, and
+/// the parts of its attributes (mana and life regeneration) made anew. At the
+/// end of the tick go the first of its order's kept parts, the old parts, the
+/// watch and the ability.
+pub(super) fn powerup_used(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let ability = state.table.take(tick, "item ability");
+    let watch = state.table.take(tick, "item: limit watch");
+    let level = state.table.take_n(tick, 2, "hero level");
+    let (first, mut old) = entries(state, h)
+        .map(|e| {
+            (
+                (!e.order.is_empty()).then(|| e.order.remove(0)),
+                std::mem::replace(&mut e.level, level),
+            )
+        })
+        .unwrap_or_default();
+    old.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+    for e in first.into_iter().chain(old).chain([watch, ability]) {
+        state.table.defer(e, "item used at the pick-up");
+    }
+}
+
 /// An item comes into a hero's inventory: its ability object, and for an
 /// item with charges a limit watch on them, kept (c-SBQ-1: the potion's
 /// 1242; c-SEA-1: the Blademaster's Town Portal scroll, AItp 27215 and
@@ -11462,7 +11486,7 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
             .objects
             .iter()
             .filter_map(|(&o, obj)| match obj {
-                super::Object::Item(i) if i.carried_by.is_none() => {
+                super::Object::Item(i) if i.carried_by.is_none() && i.life != 0 => {
                     let (dx, dy) = (
                         f32::from_bits(i.x) - f32::from_bits(centre[0]),
                         f32::from_bits(i.y) - f32::from_bits(centre[1]),
@@ -13409,7 +13433,7 @@ fn captain_outer_items(
         .objects
         .iter()
         .filter_map(|(&o, obj)| match obj {
-            super::Object::Item(i) if i.carried_by.is_none() => {
+            super::Object::Item(i) if i.carried_by.is_none() && i.life != 0 => {
                 let (dx, dy) = (
                     f32::from_bits(i.x) - f32::from_bits(centre[0]),
                     f32::from_bits(i.y) - f32::from_bits(centre[1]),
@@ -13453,7 +13477,7 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32,
         return;
     }
     let type_id = match state.objects.get(&item) {
-        Some(super::Object::Item(i)) if i.carried_by.is_none() => i.type_id,
+        Some(super::Object::Item(i)) if i.carried_by.is_none() && i.life != 0 => i.type_id,
         _ => return,
     };
     let has_target = state
@@ -13507,8 +13531,9 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32,
             .and_then(|e| e.captain_item.as_mut())
             .map(|c| std::mem::replace(&mut c.1, vec![target, behind]))
             .unwrap_or_default();
+        // Before the walks that go in this tick (c-SEA-4: 88515, then 88521).
         for e in old {
-            state.table.defer(e, "captain: item order waiting");
+            state.table.free(tick, e, "captain: item order waiting");
         }
         return;
     }
@@ -13555,6 +13580,66 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32,
         e.captain_attack = false;
         e.group_walk = false;
     }
+}
+
+/// Hero `h` picked up the item its captain sent it to, the captain on its way
+/// home (SPEC-0027, "What the hero does with the order"; c-SEA-4: the Blood Mage
+/// at 204.498779, 88982 .. 89010): a waiting order on the item starts and ends,
+/// the one behind it too, and it gets `move` on the captain as a member
+/// without an order. Returns whether the captain is on its way home.
+pub(super) fn captain_item_picked_home(state: &mut super::State, h: u32) -> bool {
+    let Some(key) = captain_key(state, h).filter(|k| state.captains_retreating.contains_key(k))
+    else {
+        return false;
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(place) = state
+        .captain_agents
+        .get(&key)
+        .map(|a| super::movement::absolute(a.origin, min))
+    else {
+        return false;
+    };
+    let Some((target, mut waiting)) = entries(state, h).and_then(|e| e.captain_item.take()) else {
+        return false;
+    };
+    let tick = state.table.now;
+    let again = if waiting.len() == 2 {
+        state.table.take_n(tick, 12, "item order: start")
+    } else {
+        Vec::new()
+    };
+    let last = state.table.take(tick, "item order: last task");
+    let rest = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
+    walk_dropped(state, h);
+    let kept = state.table.take_n(tick, 7, "captain: member's move");
+    let transient = state.table.take_n(tick, 6, "captain: member's move");
+    super::movement::captain_home_move(state, h, place);
+    if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+        let reach = super::training::captain_reach(state, type_id);
+        state.captain_walkers.insert(h, reach);
+    }
+    walk_made_at_order(state, h);
+    let behind = waiting.pop();
+    let ended = rest
+        .into_iter()
+        .chain([target])
+        .chain(again.into_iter().rev())
+        .chain(waiting)
+        .chain([last])
+        .chain(behind)
+        .chain(transient.into_iter().rev());
+    for e in ended {
+        state.table.defer(e, "item order: ended");
+    }
+    if let Some(e) = entries(state, h) {
+        e.captain_attack = false;
+        e.captain_point = false;
+        e.order = kept.into_iter().rev().collect();
+    }
+    true
 }
 
 /// Hero `h` picked up the item its captain sent it to (SPEC-0027, "Heroes

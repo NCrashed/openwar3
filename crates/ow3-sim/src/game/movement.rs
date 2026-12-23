@@ -9822,7 +9822,7 @@ pub(super) fn drop_order(state: &mut State, h: u32, item: u32, point: [u32; 2]) 
 
 /// Whether hero `h` can pick up `item`: an item on the ground.
 fn can_pick_up(state: &State, h: u32, item: u32) -> bool {
-    matches!(state.objects.get(&item), Some(Object::Item(i)) if i.carried_by.is_none())
+    matches!(state.objects.get(&item), Some(Object::Item(i)) if i.carried_by.is_none() && i.life != 0)
         && state
             .unit(Some(h))
             .is_some_and(|u| u.alive && crate::data::is_hero(u.type_id))
@@ -10682,6 +10682,8 @@ pub(super) fn captain_item_order(state: &mut State, h: u32, item: u32) -> bool {
     let Some(at) = position_of(state, item) else {
         return false;
     };
+    // From its place at the order (c-SEA-4: the Blood Mage at 202.500000).
+    freeze(state, h);
     set_attack_move(state, h, None);
     order(state, h, Order::PickUp { item }, ORDER_SMART, at)
 }

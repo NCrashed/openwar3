@@ -366,6 +366,10 @@ fn ring_place_on(
         // (Nor a worker that started a walk, turning in place still: c-SEA-1,
         // peon 11229 for 11089 at 161.273666; a footman walking to its captain
         // counts: c-SEA-4, 42667 at 43481's delivery of 133.820755.)
+        // One on its way to its work or back whose walk has not searched yet
+        // does not count either; one with a plain move does (c-SEA-4: ghoul
+        // 33702 at 42830's delivery of 159.432495, moved; c-SEA-4:
+        // peasant 33135 at the delivery of 144.264038, not moved).
         // PROVISIONAL: the worker as what sets them apart is a guess.
         // A builder on its way counts at its last commit (c-SEA-4: farm
         // builder 33659 at 43481's delivery of 49.346096).
@@ -376,7 +380,9 @@ fn ring_place_on(
         let walking = except.is_some()
             && !builder
             && u.harvest.is_some()
-            && (u.movement.is_some_and(|m| m.velocity != [0, 0]) || state.paths.contains_key(&o));
+            && (u.movement.is_some_and(|m| {
+                m.velocity != [0, 0] || matches!(m.order, super::movement::Order::Work { .. })
+            }) || state.paths.contains_key(&o));
         if Some(o) != except && !walking && u.alive && !u.hidden && !d.building {
             taken.extend(occupied_cells(cells([u.x, u.y]), size_class(d.collision)));
         }
@@ -1485,10 +1491,17 @@ pub(super) fn captain_items_picked(s: &mut State) {
         .partition(|&(h, _)| s.unit(Some(h)).is_some_and(|u| u.entries.captain_item.is_some()));
     s.picked_up = later;
     for (h, item) in now {
-        if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
-            i.carried_by = Some(h);
+        if !used_at_pick_up(s, h, item) {
+            if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
+                i.carried_by = Some(h);
+            }
+            super::table::item_picked(s, h, item);
         }
-        super::table::item_picked(s, h, item);
+        // With the captain on its way home it follows it.
+        if super::table::captain_item_picked_home(s, h) {
+            s.picked_events.push(h);
+            continue;
+        }
         // The group attack again, to the place of the enemy it would take.
         let point = super::movement::acquirable(s, h)
             .and_then(|t| super::movement::position_of(s, t))
@@ -1501,6 +1514,58 @@ pub(super) fn captain_items_picked(s: &mut State) {
         }
         s.picked_events.push(h);
     }
+}
+
+/// Hero `h` picks up `item`: one with `powerup` is used at once and dies, its
+/// attributes the hero's for good (SPEC-0034, "Attribute tomes and other items
+/// used at the pick-up"; c-SEA-4: the Blood Mage's tin2 at 204.498779, mana
+/// 36.885 of 285 to 41 of 315). Returns whether it was used.
+/// PROVISIONAL: only the abilities of attributes (`AIim` and its kin, agility,
+/// intelligence and strength in `DataA` to `DataC`) are applied; strength as
+/// `SetHeroStr` does.
+fn used_at_pick_up(s: &mut State, h: u32, item: u32) -> bool {
+    let Some(Object::Item(i)) = s.objects.get(&item) else {
+        return false;
+    };
+    let type_id = i.type_id;
+    if !s.data.powerups.contains(&type_id) || !s.unit(Some(h)).is_some_and(|u| u.alive) {
+        return false;
+    }
+    let mut gains = [0i32; 3];
+    for a in s.data.item_abilities.get(&type_id).into_iter().flatten() {
+        if let Some(d) = s.data.abilities.get(a)
+            && matches!(&d.code.to_be_bytes(), b"AIim" | b"AIsm" | b"AIam" | b"AIxm")
+            && let Some(l) = d.per_level.first()
+        {
+            for (g, v) in gains.iter_mut().zip(l.data) {
+                *g += ow3_math::r2i(v);
+            }
+        }
+    }
+    let kinds = [Attribute::Agility, Attribute::Intelligence, Attribute::Strength];
+    for (attribute, gain) in kinds.into_iter().zip(gains).filter(|g| g.1 != 0) {
+        let Some(u) = s.unit(Some(h)) else { break };
+        let old = match attribute {
+            Attribute::Strength => u.strength,
+            Attribute::Agility => u.agility,
+            Attribute::Intelligence => u.intelligence,
+        };
+        let (mana, max) = (u.mana.value(), u.mana.max);
+        set_attribute(s, Some(h), attribute, old + gain);
+        // The mana keeps its part of the maximum, a whole number.
+        if matches!(attribute, Attribute::Intelligence)
+            && let Some(u) = unit_mut(s, Some(h))
+            && f32::from_bits(max) > 0.0
+        {
+            let kept = ow3_math::mul(ow3_math::div(mana, max), u.mana.max);
+            u.mana.set(ow3_math::floor(add(kept, 0.5f32.to_bits())));
+        }
+    }
+    if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
+        i.life = 0;
+    }
+    super::table::powerup_used(s, h);
+    true
 }
 
 const EVENT_UNIT_PICKUP_ITEM: i32 = 86;
@@ -1522,10 +1587,12 @@ pub(super) fn items_picked(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     for (h, item) in all {
         if let Some(item) = item {
             let mut s = state.borrow_mut();
-            if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
-                i.carried_by = Some(h);
+            if !used_at_pick_up(&mut s, h, item) {
+                if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
+                    i.carried_by = Some(h);
+                }
+                super::table::item_picked(&mut s, h, item);
             }
-            super::table::item_picked(&mut s, h, item);
         }
         super::begin_event(state);
         for registration in &registrations {

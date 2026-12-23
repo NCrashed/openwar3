@@ -174,15 +174,19 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 /// request's range R, 0.6 of its attack range plus 70 (a hero at least
 /// 600), plus its collision, at least 0.49 cells (c-SEA-4: archer 42659,
 /// 370 + 32; c-SEA-2: footman 11951, 124 + 31).
-/// PROVISIONAL: timed life (50), no attack (300) and the captain's flag
-/// (+200) are not seen in a case.
+/// A summon with timed life has 50 (c-SEA-4: beetle 39552, 50 + 16 at
+/// 197.059250).
+/// PROVISIONAL: timed life is taken from the type; no attack (300) and the
+/// captain's flag (+200) are not seen in a case.
 pub(super) fn captain_reach(s: &State, type_id: i32) -> u32 {
     let t = s.data.units.get(&type_id);
     let range = t.and_then(|t| t.weapon.as_ref()).map(|w| w.range);
     let r = range.map_or(300f32.to_bits(), |r| {
         add(mul(0.6f32.to_bits(), r), 70f32.to_bits())
     });
-    let r = if crate::data::is_hero(type_id) && f32::from_bits(r) < 600.0 {
+    let r = if super::cast::is_summon_type(s, type_id) {
+        50f32.to_bits()
+    } else if crate::data::is_hero(type_id) && f32::from_bits(r) < 600.0 {
         600f32.to_bits()
     } else {
         r

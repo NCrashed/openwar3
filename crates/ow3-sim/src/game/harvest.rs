@@ -2412,6 +2412,7 @@ fn deliver(state: &mut State, h: u32) {
         // 113.1, not from the one felled at 149.6).
         g.origin = g.origin.or(Some(t));
         set(state, h, Some(g));
+        replace(state, h);
         take_another_tree(state, h, true);
         super::table::lumber_delivered(state, h);
         return;
@@ -2423,10 +2424,11 @@ fn deliver(state: &mut State, h: u32) {
     // cells short of its tree, drops it at its first arrival, 192.708298).
     g.retries = 0;
     set(state, h, Some(g));
-    // At a delivery of gold it is placed again where it stands, off a
-    // standing unit's footprint (SPEC-0029, "Placed again at a delivery
-    // and at a mine exit").
-    if target.is_some_and(|t| is_mine(state, t)) {
+    // At a delivery it is placed again where it stands, off a standing
+    // unit's footprint (SPEC-0029, "Placed again at a delivery and at a mine
+    // exit"), with lumber as with gold (c-SEA-4: peon 43277, its tree felled, at
+    // 200.811447, from (8549.76, 8883.86) to (8528, 8816)).
+    if target.is_some() {
         replace(state, h);
     }
     if target.is_none() || !walk_to_work(state, h) {

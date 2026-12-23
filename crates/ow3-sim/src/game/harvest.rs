@@ -2084,7 +2084,14 @@ pub(super) fn trees_hit_before(
             continue;
         };
         // The walk back after the last hit: a timer of the queue as the hits.
-        if hits_only && g.back_at.is_some_and(|e| due(&state.borrow(), e)) {
+        if hits_only
+            && g.back_at.is_some_and(|e| {
+                due(&state.borrow(), e)
+                    // Not ahead of a check due before it (c-SEA-4: the Blood Mage's
+                    // at q 196.622528 before peon 42019's turn back).
+                    && before.is_none_or(|b| f32::from_bits(e) < f32::from_bits(b))
+            })
+        {
             let mut s = state.borrow_mut();
             // The critters' moves due before it come first (c-SEA-4: sea critter
             // 41070 at q 102.333015 before peon 41863's turn back at q

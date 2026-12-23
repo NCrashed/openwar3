@@ -3469,6 +3469,16 @@ pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> V
         });
         let group = fresh;
         let same: Vec<u32> = same.into_iter().map(|(_, h)| h).collect();
+        // One on Cannibalize keeps the order waiting as one record, in the old
+        // one's place, taken after the group's order record (c-SEA-4: ghoul
+        // 42830's 88137 at 201.430161, 84861 freed first).
+        // PROVISIONAL: all of them before the others, read on this one.
+        let (eaters, group): (Vec<_>, Vec<_>) = group.into_iter().partition(|&(_, h)| {
+            state
+                .unit(Some(h))
+                .and_then(|u| u.casting)
+                .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER)
+        });
         let n = group.len();
         let ordered: Vec<u32> = group.iter().map(|&(_, h)| h).collect();
         let mut record = None;
@@ -3484,6 +3494,13 @@ pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> V
                 state.table.free(tick, arrival[0], "AI captain: arrival");
                 kept = Some(state.table.take(tick, "AI captain: kept"));
                 record = Some(state.table.take(tick, "AI captain: order record"));
+                for &(_, h) in &eaters {
+                    let waiting = state.table.take(tick, "captain: waiting order");
+                    if let Some(e) = entries(state, h) {
+                        frees.extend(e.order.pop());
+                        e.order.push(waiting);
+                    }
+                }
             }
             let target = state.table.take(tick, "AI captain: order target");
             let task = state.table.take(tick, "AI captain: task");
@@ -13742,12 +13759,16 @@ fn captain_member_joins(state: &mut super::State, key: i32, h: u32, second: u32)
     let tasks = state.table.take_n(tick, 3, "summon join: attack task");
     let transient = state.table.take(tick, "summon join: attack task");
     walk_made_at_order(state, h);
-    state.table.defer(task, "summon join: task");
+    // A move away's record goes before the task (c-SEA-4: the Blood Mage's
+    // 88032, then 88035, at 201.000092).
+    let mut record = None;
     // From the last (c-SEA-4: the Blood Mage's 86837 .. 86831 at 199.000092).
     let mut old = entries(state, h)
         .map(|e| {
-            e.flee_order = false;
             let mut old = std::mem::take(&mut e.order);
+            if std::mem::take(&mut e.flee_order) {
+                record = old.pop();
+            }
             old.extend(std::mem::take(&mut e.captain_tasks));
             old.extend(std::mem::take(&mut e.captain_cleanup));
             old.extend(std::mem::take(&mut e.reaction));
@@ -13756,6 +13777,10 @@ fn captain_member_joins(state: &mut super::State, key: i32, h: u32, second: u32)
         })
         .unwrap_or_default();
     old.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
+    if let Some(e) = record {
+        state.table.defer(e, "summon join: old order");
+    }
+    state.table.defer(task, "summon join: task");
     for e in old {
         state.table.defer(e, "summon join: old order");
     }

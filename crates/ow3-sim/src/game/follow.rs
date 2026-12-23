@@ -2993,6 +2993,12 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         let mut blocked = false;
         let mut made = Vec::new();
         'cells: for cell in path::ahead_cells(at, ahead, 0) {
+            // A cell the pathing map closes blocks it as it does a unit
+            // (SPEC-0020, "Look-ahead check"; c-SEA-4: the Human agent at
+            // 200.147827, the corner cell (461, 143) of its diagonal step).
+            if state.grid.as_ref().is_some_and(|g| !g.passable(cell.0, cell.1)) {
+                blocked = true;
+            }
             for &o in others.by_cell.get(&cell).map_or(&[][..], Vec::as_slice) {
                 let Some(other) = others.units.get(&o) else {
                     continue;

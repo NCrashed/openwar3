@@ -1280,8 +1280,13 @@ enum Deferred {
     /// its player's AI ordered, its cast order's frees at queue time `q`
     /// (`table::captain_attack_regiven`).
     AttackRegiven { caster: u32, q: u32 },
-    /// The object of a thunder clap's area pass, after its hits.
-    ClapArea { at: u32, first: Option<u32> },
+    /// The object of a thunder clap's area pass, after its hits; with `hit`,
+    /// only if one of those units lives.
+    ClapArea {
+        at: u32,
+        first: Option<u32>,
+        hit: Option<Vec<u32>>,
+    },
     /// An object taken now and freed by a queue timer at `end` (`u32::MAX`:
     /// kept).
     Kept { end: u32, target: Option<u32> },
@@ -1621,8 +1626,12 @@ fn run_deferred(vm: &mut Vm, state: &Rc<RefCell<State>>, deferred: Vec<Deferred>
             Deferred::DamageFrom { at } => {
                 state.borrow_mut().damage_from = at;
             }
-            Deferred::ClapArea { at, first } => {
-                super::table::clap_area(&mut state.borrow_mut(), at, first);
+            Deferred::ClapArea { at, first, hit } => {
+                let mut s = state.borrow_mut();
+                let alive = |h: &u32| s.unit(Some(*h)).is_some_and(|u| u.alive);
+                if hit.is_none_or(|hit| hit.iter().any(alive)) {
+                    super::table::clap_area(&mut s, at, first);
+                }
             }
             Deferred::Damage {
                 caster,
@@ -2188,6 +2197,7 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
             deferred.push(Deferred::ClapArea {
                 at: now,
                 first: Some(h),
+                hit: None,
             });
         }
         // Every enemy ground unit within Area takes DataA and is stunned for
@@ -2363,6 +2373,7 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
             deferred.push(Deferred::ClapArea {
                 at: now,
                 first: Some(h),
+                hit: None,
             });
             deferred.push(damage(t, n.data[1], None));
         }
@@ -2944,6 +2955,7 @@ fn carrion_swarm(
     deferred.push(Deferred::ClapArea {
         at: c.effect_q,
         first: Some(h),
+        hit: None,
     });
 }
 
@@ -3365,6 +3377,7 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
             // (c-SBH-1: footmen 3, 1, 4, 2; 1037 freed 3 s after the last
             // step).
             let kept = add(b.q, ow3_math::sub(b.factor, 0.01f32.to_bits()));
+            let struck = hit.clone();
             deferred.push(Deferred::DamageFrom { at: Some(b.point) });
             for o in movement::call_order(s, hit) {
                 // It goes with a unit the hit kills (c-SEA-4: murloc 36818's
@@ -3388,6 +3401,10 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
             deferred.push(Deferred::ClapArea {
                 at: b.q,
                 first: Some(b.caster),
+                // (c-SEA-4: the Blood Mage's of 182.788925, freed 3 s after the
+                // step of 195.271820; that of 195.60 killed the one unit it
+                // hit, the later ones hit none.)
+                hit: Some(struck),
             });
             if let Some((amount, step)) = switch {
                 b.factor = step;

@@ -1298,6 +1298,8 @@ pub struct UnitEntries {
     /// Its timed fog modifier as an area spell's source, and the queue
     /// time it runs to.
     pub fog: Option<(u32, u32)>,
+    /// The records of the poison on it, freed at its end (`poison_hit`).
+    pub poison: Vec<u32>,
     /// A buff end order waiting behind its move.
     pub buff_end_waiting: Option<u32>,
     /// The object of a channel under way (Blizzard).
@@ -10665,6 +10667,9 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             if inside {
                 state.table.captain_in_range.insert(h);
             } else if state.table.captain_in_range.remove(&h) {
+                // One that leaves is counted no longer (c-SEA-4: ghoul 42830
+                // at 192.0, so no group order at 199.0 with the others in).
+                state.table.captain_counted.remove(&h);
                 reports.push((h, false));
             }
             all &= state.table.captain_counted.contains(&h);
@@ -12657,6 +12662,69 @@ pub(super) fn cannibalize_ordered(state: &mut super::State, h: u32) {
     }
 }
 
+/// The target `dead` that members took themselves dies while their captain's
+/// lives (SPEC-0027, "A member without an order", case 2; c-SEA-4: murloc
+/// 36758, the Blood Mage's, at 199.908325, 87288 .. 87305): each is given its
+/// captain's attack again, 15 records and a walk. At the end of the tick go
+/// the order's record, its target's object, its old order's records from the
+/// last, the task, the notice and the last six parts.
+/// PROVISIONAL: a member outside the inner range is left out (case 1).
+pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
+    let tick = state.table.now;
+    let alive = |state: &super::State, t: u32| state.unit(Some(t)).is_some_and(|u| u.alive);
+    let mut members = Vec::new();
+    for (key, list) in &state.table.attack_members {
+        let other = state
+            .table
+            .attack_targets
+            .get(key)
+            .is_some_and(|&t| t != dead && alive(state, t));
+        if other && !state.captains_retreating.contains_key(key) {
+            members.extend(list.iter().copied());
+        }
+    }
+    members.retain(|&h| {
+        attack_target_of(state, h) == Some(dead)
+            && state.table.captain_in_range.contains(&h)
+            && state
+                .unit(Some(h))
+                .is_some_and(|u| u.alive && u.casting.is_none() && u.entries.captain_attack)
+    });
+    for h in members {
+        let Some(point) = captain_attack_place(state, h) else {
+            continue;
+        };
+        let notice = state.table.take(tick, "captain: own target died");
+        let order = state.table.take(tick, "captain: own target died");
+        let task = state.table.take(tick, "captain: own target died");
+        let parts = state.table.take_n(tick, 12, "captain: attack order parts");
+        super::movement::captain_attack_point(state, h, point);
+        walk_made_at_order(state, h);
+        let old = entries(state, h)
+            .map(|e| {
+                let mut old: Vec<u32> = e.current.take().into_iter().collect();
+                let (gone, kept): (Vec<_>, Vec<_>) =
+                    std::mem::take(&mut e.target_death).into_iter().partition(|d| d.0 == dead);
+                e.target_death = kept;
+                old.extend(gone.into_iter().map(|d| d.1));
+                old.extend(std::mem::take(&mut e.captain_tasks).into_iter().rev());
+                old.extend(std::mem::replace(&mut e.order, parts[..6].to_vec()).into_iter().rev());
+                old.extend(std::mem::take(&mut e.captain_cleanup).into_iter().rev());
+                old
+            })
+            .unwrap_or_default();
+        state.table.defer(order, "captain: own target died");
+        for e in old {
+            state.table.defer(e, "captain: own target died");
+        }
+        state.table.defer(task, "captain: own target died");
+        state.table.defer(notice, "captain: own target died");
+        for &e in parts[6..].iter().rev() {
+            state.table.defer(e, "captain: attack order parts");
+        }
+    }
+}
+
 /// The target `dead` of a captain's attack members dies (SPEC-0027; c-SEA-4:
 /// creep 35748 at 177.569778, 79202 .. 79337): before the death's own
 /// records, each member on its captain's attack on it, in member order, is
@@ -13473,7 +13541,9 @@ pub(super) fn poison_of(state: &super::State, h: u32) -> Option<crate::data::Abi
 /// poison's damage over time taking two records, before the move-away
 /// test.
 /// A hit on a unit still poisoned takes none (SPEC-0052).
-/// PROVISIONAL: the records' free is not read.
+/// They go when the poison ends, the last first (c-SEA-4: the Blood Mage's
+/// 81932, 81931 at 198.900513, 10 s after the hit of 188.901215).
+/// PROVISIONAL: what a death does with them is not read.
 pub(super) fn poison_hit(state: &mut super::State, target: u32, attacker: u32) {
     let Some(a) = state.unit(Some(attacker)) else {
         return;
@@ -13501,24 +13571,36 @@ pub(super) fn poison_hit(state: &mut super::State, target: u32, attacker: u32) {
     let duration = if hero { level.hero_duration } else { level.duration };
     let until = ow3_math::add(clock, duration);
     state.poisoned.insert(target, until);
+    let q = state.event_time.unwrap_or_else(|| state.timers.time());
+    let gone = ow3_math::add(q, duration);
     // A hit on one still poisoned starts the duration again: no records, the
     // ticks go on (c-SEA-4: the Blood Mage, poisoned at 184.430511 for 10 s and
     // hit again to 188.901215, still poisoned for murloc 36720 at 194.609344).
     if poisoned {
+        for o in entries(state, target).map(|e| e.poison.clone()).unwrap_or_default() {
+            state.table.timed_q.retain(|t| t.1 != o);
+            state.table.free_at_q(gone, o, "poison: effect");
+        }
         return;
     }
     // Its ticks: 0.01 s after the hit, then every 1.0 s of the queue, DataA
     // each, three quarters of it on a hero (SPEC-0052; c-SEA-4: footman
     // 41519 2.0 from 181.743149, the Blood Mage 1.5 from 184.443039).
     // PROVISIONAL: the hero's factor is not read.
-    let q = state.event_time.unwrap_or_else(|| state.timers.time());
     let per = level.data[0];
     let per = if hero { ow3_math::mul(per, 0.75f32.to_bits()) } else { per };
     state
         .poison_ticks
         .insert(target, (ow3_math::add(q, 0.01f32.to_bits()), per, attacker));
     let tick = state.table.now;
-    state.table.take_n(tick, 2, "poison: effect");
+    let mut made = state.table.take_n(tick, 2, "poison: effect");
+    made.reverse();
+    for &o in &made {
+        state.table.free_at_q(gone, o, "poison: effect");
+    }
+    if let Some(e) = entries(state, target) {
+        e.poison = made;
+    }
 }
 
 /// Member `h` of attack captain `key`, a summoned unit just taken up or one
@@ -13553,6 +13635,9 @@ fn captain_member_joins(state: &mut super::State, key: i32, h: u32, second: u32)
         .map(|e| std::mem::take(&mut e.walk))
         .unwrap_or_default();
     super::movement::captain_attack_moved(state, h, second, enemy);
+    let summon = state
+        .unit(Some(h))
+        .is_some_and(|u| super::cast::is_summon_type(state, u.type_id));
     let tasks = state.table.take_n(tick, 3, "summon join: attack task");
     let transient = state.table.take(tick, "summon join: attack task");
     walk_made_at_order(state, h);
@@ -13584,8 +13669,14 @@ fn captain_member_joins(state: &mut super::State, key: i32, h: u32, second: u32)
             .extend(first_walk.into_iter().map(|w| (tick.saturating_sub(1), w)));
         e.order = std::iter::once(target)
             .chain(run[..5].iter().copied())
-            .chain(tasks)
             .collect();
+        if summon {
+            e.order.extend(tasks);
+        } else {
+            // The third stands for its target's object: it goes when the unit
+            // takes another (c-SEA-4: the Blood Mage's 86989 at 199.010193).
+            e.captain_tasks = tasks;
+        }
     }
     if let Some(m) = state.table.attack_members.get_mut(&key)
         && !m.contains(&h)

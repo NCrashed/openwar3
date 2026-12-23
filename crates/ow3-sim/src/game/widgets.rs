@@ -1184,6 +1184,7 @@ pub(super) fn kill_unit(
         // The attackers' objects and new goals come before the death's own
         // (SPEC-0024; c-SAK-1: kobold 8 at 3185).
         state.borrow_mut().table.dying = Some(h);
+        super::table::captain_member_target_died(&mut state.borrow_mut(), h);
         super::table::captain_target_died(&mut state.borrow_mut(), h);
         super::movement::target_died(&mut state.borrow_mut(), h);
         super::table::target_died(&mut state.borrow_mut(), h);

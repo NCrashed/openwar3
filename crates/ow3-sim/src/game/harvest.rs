@@ -3661,7 +3661,10 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
     // stands, with nothing taken and its move dropped (c-SEA-4: wisp 33184
     // at 62.094090 by tree 8439, named for the wisp of 15.098; wisp 43365
     // goes into tree 8600 at 65.637138, its wisp of 29.598 named for 8572
-    // at 30.096).
+    // at 30.096). A wisp that went into the tree holds it no longer: its entry
+    // goes below (c-SEA-4: wisp 43045 into tree 8439 at 198.950317, the one of
+    // 142.165 building since; wisp 43321 there at 162.231674).
+    // PROVISIONAL: concluded from which wisps went in, the test is not read.
     let held = state.ai_tree_holders.iter().any(|(&w, &t)| {
         // Not one gone to gold since (c-SEA-4: wisp 43612 goes into tree
         // 8558 at 95.665634, its wisp on the entangled mine).
@@ -3670,15 +3673,6 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
             .is_some_and(|m| matches!(state.objects.get(&m), Some(Object::Unit(_))));
         t == tree && w != h && !on_gold && state.unit(Some(w)).is_some_and(|u| u.alive)
     });
-    // Only under its AI's smart order on the tree: under a harvest order it
-    // goes into a tree no wisp sits in (c-SEA-4: wisp 43321 into tree 8439
-    // at 162.231674, the wisp last named for it building a Hunter's Hall).
-    // PROVISIONAL: what stops the wisp under the smart order is not read.
-    let smart = state
-        .unit(Some(h))
-        .and_then(|u| u.movement)
-        .is_some_and(|m| m.last_order_id() == movement::ORDER_SMART);
-    let held = held && smart;
     // A tree another wisp sits in: it takes another tree at once (c-SEA-4:
     // wisp 43612 at tree 8600 at 95.335815, 16 records, its walk to tree
     // 8558).
@@ -3709,6 +3703,7 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
         .map_or(8.0f32.to_bits(), |a| a.duration);
     let next = add(state.timers.time(), period);
     state.wisp_trees.insert(tree, (h, next));
+    state.ai_tree_holders.remove(&h);
     if let Some(u) = state.unit(Some(h)) {
         let from = [u.x, u.y];
         state.wisp_sat_from.insert(h, from);

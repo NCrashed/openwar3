@@ -376,14 +376,35 @@ object of the walk is gone); the felled tree's cells are open then, so
 the path can lead to the tree's own point. The walk ends by the ordinary
 arrival test, with its turn part. At the arrival the harvest finds no
 tree, and in that same update:
-- a **computer player's** worker gets 851974 (no target), which is over
-  at once; it is idle, and its AI sends it to wood: the cursor of the
-  AI's wood list ("The melee AI's wood order") moves on one place and
-  the worker gets the order 851971 on that place's tree. No search for
-  another tree is made. This is the same switch as for a computer
-  player's worker whose arrival check fails, without the 0.5 s. The new
-  tree is also the one it returns to after its delivery;
-- a human player's worker: not seen; most likely "Another tree" above.
+- a worker with a full load of lumber walks back with it;
+- a **computer player's** worker without lumber gets 851974 (no target),
+  which is over at once; it is idle, and its AI sends it to wood: the
+  cursor of the AI's wood list ("The melee AI's wood order") moves on one
+  place and the worker gets the order 851971 on that place's tree. No
+  search for another tree is made. This is the same switch as for a
+  computer player's worker whose arrival check fails, without the 0.5 s.
+  The new tree is also the one it returns to after its delivery. If the
+  tree of that place is felled too, the harvest searches round it
+  (radius 900) and takes the tree found (one case);
+- every other worker (a computer player's with some lumber; read, not
+  seen: a human player's with any load) makes the search of "Another
+  tree" above at once, with the circle of 900 and the start of the paths
+  at its own place, and gets the order 852018 on the tree found (17
+  records). The remembered tree does not change. When nothing is found
+  (read, no case) it searches once more round its remembered tree, and
+  then walks back if it has a load.
+
+The same search is made at the end of a swing when the tree was felled
+by another worker during it (seen for a computer player's worker with 4
+lumber; without lumber not seen).
+
+Read in the game, `c-SEA-4` Human peasant 33135 with 4 lumber (vector
+`c-SEA-4.peasant33135-two-orders-217.00-218.55.tsv`): its tree 9643 is
+felled by 33669 at 216.349136, its own hit at 216.563690 brings nothing,
+and at the end of the swing, 217.127518, it takes 9692 (cost 4). That one
+is felled by 43733 at 217.147476; at the arrival, 217.611511, it takes
+9629 (cost 6, the first of three). At 218.359955 peasant 43689 arrives at
+9692 with no lumber and gets its tree from the AI's list.
 
 Read in the game, `c-SEA-4` Human peasant 33135 (vector
 `c-SEA-4.peasant33135-felled-tree-208.46-211.76.tsv`): sent to

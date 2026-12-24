@@ -7720,7 +7720,10 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         }
         // So does a member on its captain's attack (c-SEA-4: the seven Undead
         // members at 176.008026, ghoul 43414 switching to troll 40672).
+        // Not one casting, its attack put by (c-SEA-4: troll 35710 in the
+        // backswing of its Ensnare at 220.871582).
         if let (Some(expiry), Some((current, id))) = (expired, target)
+            && u.casting.is_none()
             && (id == 0 || u.entries.captain_attack)
         {
             due.push((expiry, seq, h, Check::Attacking { current }));
@@ -8508,6 +8511,11 @@ fn threat(state: &State, h: u32, other: u32) -> u8 {
     let Some(o) = state.unit(Some(other)) else {
         return 2;
     };
+    // One casting attacks nobody (c-SEA-4: troll 35710, its Ensnare begun, at
+    // the call of 220.575348).
+    if o.casting.is_some() {
+        return 2;
+    }
     // A stunned unit's attack is disabled: no threat (c-RZH-1: creep 8,
     // stunned by the Storm Bolt, at the hero's check of 1003).
     if o.stunned_until.is_some_and(|t| state.ticks < t) {
@@ -9013,6 +9021,15 @@ fn retaliate_hit(
         .copied()
         .filter(|&h| switches(h))
         .collect();
+    // The members of an attack captain's group reached answer before its own
+    // step with the attacker (SPEC-0027; c-SEA-4: the Crypt Lord, 43414, 33702
+    // and 42894 onto troll 39916 at 220.575348).
+    // PROVISIONAL: before the other units' answers, no case of both read.
+    for h in call_order(state, called) {
+        if !responders.contains(&h) && super::table::captain_member_call_takes(state, h, attacker) {
+            super::table::captain_member_call_answered(state, h, attacker);
+        }
+    }
     if calls
         && (impact.is_none() || creep_victim)
         && let Some(Object::Unit(v)) = state.objects.get_mut(&victim)
@@ -9131,14 +9148,6 @@ fn retaliate_hit(
     }
     if impact.is_none() {
         super::creeps::restart_return(state, victim, when);
-    }
-    // The members of an attack captain's group reached, after its own step
-    // with the attacker; one it gave the attacker has it already.
-    // PROVISIONAL: before the other units' answers, no case of both read.
-    for h in call_order(state, called) {
-        if !responders.contains(&h) && super::table::captain_member_call_takes(state, h, attacker) {
-            super::table::captain_member_call_answered(state, h, attacker);
-        }
     }
     for h in responders {
         // A unit on hold position answers but takes nothing out of its
@@ -11038,6 +11047,51 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     true
 }
 
+/// Unit `h`, just ensnared by `caster` at `at` and given its captain's attack
+/// to its point again, is offered the caster by the second notice of the hit:
+/// it takes it when it is in range with the held range (SPEC-0050, "Two notices
+/// per hit"; c-SEA-4: beetle 39552 on troll 35710, 137.1 away, at 220.864746).
+/// PROVISIONAL: read for a member of an attack captain's group.
+pub(super) fn caster_taken_held(state: &mut State, h: u32, caster: u32, at: u32) {
+    let takes = state
+        .unit(Some(h))
+        .is_some_and(|u| u.alive && u.casting.is_none() && !u.attack_removed)
+        && super::table::captain_attack_place(state, h).is_some()
+        && state.unit(Some(caster)).is_some_and(|c| c.alive)
+        && reaches(state, h, caster);
+    if !takes {
+        return;
+    }
+    let Some(place) = position_of(state, caster) else {
+        return;
+    };
+    // The point of its order given again: the captain's target may have changed
+    // since, the order has not (c-SEA-4: the beetle's (10274, 7644), 35710's
+    // place, the captain on 39916 since 220.575348).
+    // PROVISIONAL: the caster's place stands for it.
+    if !captain_attack_point(state, h, place) {
+        return;
+    }
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.entries.ensnare_point = Some(place);
+    }
+    attack_check_after(state, h, at);
+    if !order(state, h, Order::Attack { target: caster }, ORDER_ATTACK, place) {
+        return;
+    }
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.unlimited = true;
+    }
+    let delay = mul(
+        state.game_random[REACTION].fraction(),
+        state.combat.reaction_delay,
+    );
+    react_until(state, h, add(at, delay));
+    super::table::acquired(state, h);
+}
+
 /// Member `h` given its captain's attack with a target checks for a better
 /// one 0.01 s later (SPEC-0027).
 pub(super) fn captain_check_after(state: &mut State, h: u32) {
@@ -11108,9 +11162,15 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     if !allowed || (!ally_hit && moving) {
         return;
     }
-    // Not one on Cannibalize (c-SEA-4: ghoul 42830 at life 147, hit at
-    // 187.134888 just after its order).
-    if u.casting.is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER) {
+    // Nor a summoned one (c-SEA-4: Carrion Beetle 39552 hit by the trolls at
+    // 220.575348 and 220.615265).
+    // PROVISIONAL: a type made by a spell stands for the unit's mark.
+    if super::cast::is_summon_type(state, u.type_id) {
+        return;
+    }
+    // Not one casting (c-SEA-4: ghoul 42830 on Cannibalize at life 147, hit
+    // at 187.134888 just after its order).
+    if u.casting.is_some() {
         return;
     }
     let Some(data) = state.data.units.get(&u.type_id) else {

@@ -274,8 +274,16 @@ pub(super) fn wake_on_hit(state: &mut State, victim: u32) {
 
 /// Creep `h` wakes: its spells' watches are made again.
 pub(super) fn woken(state: &mut State, h: u32) {
+    // Its acquisition check 0.01 s on, then every second with a target
+    // (SPEC-0030, "What a woken camp does"; c-SEA-4: 39916 and 40034 woken at
+    // 219.861588, their checks of 220.871582).
+    let now = state.event_time.unwrap_or_else(|| state.timers.time());
+    state.acquire_starts += 1;
+    let seq = state.acquire_starts;
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.creep.sleeping = false;
+        u.next_acquire = add(now, 0.01f32.to_bits());
+        u.acquire_seq = seq;
     }
     super::table::creep_woken(state, h);
     state.ensnare_seen.remove(&h);

@@ -1111,6 +1111,9 @@ pub struct UnitEntries {
     pub captain_item: Option<(u32, Vec<u32>)>,
     /// The records of an Ensnare buff on it (`ensnared`).
     pub ensnare: Vec<u32>,
+    /// The detection and shared-vision records of its first Ensnare: they stay
+    /// past the buff, and a later net makes none.
+    pub ensnare_seen: Vec<u32>,
     /// The end of that buff (movement clock).
     pub ensnare_until: u32,
     /// The parts of its effect image kept past its end (`ensnare_images_kept`).
@@ -12138,14 +12141,17 @@ fn captain_group_step(state: &mut super::State, key: i32, end_frees: &mut Vec<u3
     let before = state.table.agent_walks.insert(key, walk);
     let group = state.table.take(tick, "captain: step group");
     // The group first, then the agent's old walk (c-SEA-4: 80428, 80400,
-    // 80399 at 181.132370).
+    // 80399 at 181.132370), the walk at its place among those freed there, the
+    // newest first (c-SEA-4: 92737, 92736 after 92758 at 220.580338).
     state.table.late_frees.push((next, group));
     for &e in before.iter().flatten().rev() {
         state.table.late_frees.push((next, e));
+        state.table.cluster_walks.push(e);
     }
     let pair = state.table.attack_pairs.remove(&key).unwrap_or_default();
     for e in pair.into_iter().rev() {
         state.table.late_frees.push((next, e));
+        state.table.cluster_walks.push(e);
     }
     for &h in &members {
         let e = state.table.take(tick, "captain: step member record");
@@ -12919,6 +12925,23 @@ pub(super) fn member_attacked(state: &mut super::State, target: u32, attacker: u
     }
 }
 
+/// The detection and shared-vision records of `target`'s Ensnare, made at its
+/// first one (SPEC-0050, "The buff"; c-SEA-4: beetle 39552's of 182.634247
+/// still there at 220.864746).
+fn ensnare_seen(state: &mut super::State, target: u32) -> Vec<u32> {
+    if let Some(e) = entries(state, target)
+        && !e.ensnare_seen.is_empty()
+    {
+        return e.ensnare_seen.clone();
+    }
+    let tick = state.table.now;
+    let seen = state.table.take_n(tick, 2, "ensnare: detection and vision");
+    if let Some(e) = entries(state, target) {
+        e.ensnare_seen.clone_from(&seen);
+    }
+    seen
+}
+
 /// An Ensnare hits `target`, held by one already: the net's missile parts go
 /// 5.0 s later, and the buff ends 10.0 s after this hit.
 pub(super) fn ensnared_again(state: &mut super::State, target: u32, missile: &[u32], at: u32) {
@@ -12959,11 +12982,18 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     }
     let tick = state.table.now;
     let buff = state.table.take_n(tick, 3, "ensnare: buff");
-    let helper = state.table.take(tick, "search: helper");
-    let given_up = state.table.take_n(tick, 2, "walk: cluster and path");
-    state.table.free(tick, helper, "search: helper");
+    // Only a target with a walk gets one more, given up at once (c-SEA-4: none
+    // for beetle 39552, standing at its target at 220.864746).
+    let walks = entries(state, target)
+        .is_some_and(|e| !e.captain_walk.is_empty() || !e.walk.is_empty());
+    let mut given_up = Vec::new();
+    if walks {
+        let helper = state.table.take(tick, "search: helper");
+        given_up = state.table.take_n(tick, 2, "walk: cluster and path");
+        state.table.free(tick, helper, "search: helper");
+    }
     let images = state.table.take_n(tick, 8, "ensnare: effect images");
-    let seen = state.table.take_n(tick, 2, "ensnare: detection and vision");
+    let seen = ensnare_seen(state, target);
     let short = state.table.take_n(tick, 7, "ensnare: short order");
     let order = state.table.take_n(tick, 5, "ensnare: order");
     let transient = state.table.take_n(tick, 5, "ensnare: order tasks");
@@ -13017,8 +13047,9 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
         .unit(Some(target))
         .and_then(|u| u.movement)
         .map_or(state.ticks + 6, |m| m.next_update.max(state.ticks + 1));
-    state.table.late_frees.push((next, given_up[1]));
-    state.table.late_frees.push((next, given_up[0]));
+    for e in given_up.into_iter().rev() {
+        state.table.late_frees.push((next, e));
+    }
     if let Some(e) = entries(state, target) {
         e.ensnare_until = ow3_math::add(at, 10.0f32.to_bits());
     }
@@ -13093,7 +13124,7 @@ fn ensnared_cannibalizing(state: &mut super::State, target: u32, at: u32) {
     let given_up = state.table.take_n(tick, 2, "walk: cluster and path");
     state.table.free(tick, helper, "search: helper");
     let images = state.table.take_n(tick, 8, "ensnare: effect images");
-    let seen = state.table.take_n(tick, 2, "ensnare: detection and vision");
+    let seen = ensnare_seen(state, target);
     let stop = state.table.take_n(tick, 8, "ensnare: stop");
     let kept = state.table.take_n(tick, 6, "ensnare: order");
     let transient = state.table.take_n(tick, 5, "ensnare: order tasks");

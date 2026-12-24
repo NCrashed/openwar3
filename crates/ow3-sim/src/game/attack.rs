@@ -1831,6 +1831,7 @@ pub(super) fn spell_hit(
             if let Some(Object::Unit(u)) = s.objects.get_mut(&target) {
                 u.entries.walk_ready = true;
             }
+            super::movement::caster_taken_held(&mut s, target, h, at);
         }
         return;
     }

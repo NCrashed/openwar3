@@ -1380,8 +1380,45 @@ of its workers the job it gave or counted in the previous pass.
   can gather gold and are idle or gathering. A worker on wood can be
   taken this way; a builder cannot.
 - HarvestWood(town, n) does the same for wood. It counts the workers
-  that were on wood, can gather wood and are gathering now. New ones get
-  the first tree of the town's list ("The melee AI's wood order", below).
+  that were on wood, can gather wood and are gathering now. For a ghoul
+  the first test has an alternative: it also counts when it carries
+  lumber, even if it was not on wood in the previous pass. New ones get
+  the tree at the list's cursor ("The melee AI's wood order", below).
+- **The mark is lost by one pass that does not count the worker.** A
+  worker that is on another activity at a pass (moved off a building
+  site, for example) is not marked in it. At the next pass it is not
+  counted, even if it is back on its old tree by then, and is taken as a
+  new worker: 851974 and then 851971 on the tree at the cursor.
+  - `c-SEA-4` peon 43345, no lumber, harvest order on tree 3966:
+
+    | pass | order, activity | was on wood | result |
+    |---|---|---|---|
+    | 219.098419 | 852017 with 10 lumber, gathering | yes | counted |
+    | 222.097183 | 851986, moving off a building site | yes | not counted, not taken |
+    | 223.095108 | 852018 on 3966, gathering | no | not counted, taken as new, tree 4064 |
+    | 225.095947 | 851971 on 4064, gathering | yes | counted |
+
+  - Its own way back (852018 on 3966) began at 223.010284, at the end of
+    the move. That order comes from the unit, not from the AI, and does
+    not set the mark.
+- **Idle ghouls come first.** HarvestWood for town 0 starts with one
+  step before the count, whatever `n` is (above 0). Every ghoul of the
+  AI that is idle (no order), is in no captain's group and has no other
+  AI task gets the wood order at once and is marked as on wood in this
+  pass. Each takes one from `n`, down to 0; when `n` is already 0, the
+  remaining idle ghouls are taken too. The count then goes on with the
+  `n` that is left, so a ghoul that chops can stay uncounted in that
+  pass.
+  - `c-SEA-4` Undead, 223.095108, HarvestWood(0, 1): 43329 is idle and
+    takes the one place (tree 7739). Ghoul 41748, chopping tree 6843, is
+    not reached by the count and gets no mark and no new order.
+  - 225.095947, HarvestWood(0, 1): 41748 has no mark but carries 18
+    lumber, so it counts. 43329 is not reached, as `n` is met.
+  - Idle means without an order at the pass: at 220.096344 the same
+    43329 was cannibalizing and was left alone.
+  - From the code, not seen: several idle ghouls at once, and another
+    behaviour in which the idle ghouls most likely join a captain. What
+    switches it on was not read.
 - **Ghouls and captain groups.** For new wood workers the AI goes through
   its units in the same list order. A unit is taken when it is not hidden,
   was not given a job in this pass, can gather wood, and is idle or

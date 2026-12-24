@@ -654,7 +654,19 @@ standing on the site to points just outside it, with a move order
 - When:
   - in the order, after the builder's first 2 records and before its
     other 16;
-  - not at the builder's arrival.
+  - also when the builder arrives at the site, for units that stand or
+    walk on it then (an earlier version said "not at the builder's
+    arrival"; the case below corrects it).
+    `c-SEA-4` peon 43046, build order `ovln` at (8320, 8000) from
+    215.266388: at its arrival, 221.927536, peon 43345 walks over the
+    site at (8444.268, 8156.340), on its way from the War Mill to tree
+    3966, and gets the move to (8460.03, 8363.05). This fits the point
+    rule below with a square of 384 (top 8192) and `c` = 16: ox 15.76,
+    oy 27.05. Two script draws are made for it.
+- A worker moved off the site keeps its harvest order waiting. When the
+  move ends, that order starts again on the same tree (43345: 852018 on
+  3966 at 223.010284). The computer player's worker counts lose it if a
+  pass falls into the move (SPEC-0029, "The melee AI's worker counts").
 - Which units: those near the site are visited in turn. The builder and
   hidden units are skipped. A unit whose place is on the building's
   footprint is moved; the others are left alone.

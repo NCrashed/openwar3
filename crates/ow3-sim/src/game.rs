@@ -6464,6 +6464,36 @@ fn register_ai_natives(
             let wanted = integer(&args[1]).max(0) as usize;
             let mut state = harvesting.borrow_mut();
             let repeat = *wood_cycle.borrow() > 1;
+            // The idle ghouls in no captain's group come before the count, each
+            // taking a place (SPEC-0029, "Idle ghouls come first"; c-SEA-4: ghoul
+            // 43329 at 223.095108, 41748 at its tree then not counted).
+            let idle_ghouls: Vec<u32> = if wanted > 0 && repeat && integer(&args[0]) == 0 {
+                state
+                    .units
+                    .iter()
+                    .rev()
+                    .copied()
+                    .filter(|h| !wood_workers.borrow().contains(h))
+                    .filter(|&h| {
+                        harvest::ai_wood_harvester(&state, h)
+                            && !harvest::is_wisp(&state, h)
+                            && !state.table.captain_members.values().any(|m| m.contains(&h))
+                            && state.unit(Some(h)).is_some_and(|u| {
+                                u.owner == player
+                                    && u.alive
+                                    && !u.hidden
+                                    && !state.data.units.get(&u.type_id).is_some_and(|t| t.worker)
+                                    && u.movement.is_none()
+                                    && u.shown_order.is_none()
+                                    && u.attack.is_none()
+                                    && u.casting.is_none()
+                            })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let wanted = wanted.saturating_sub(idle_ghouls.len());
             // The plain workers the previous pass had on wood count first,
             // newest first, with no order; one on a build order is skipped
             // (c-SEA-1: 10461 and 11967 at 71.099136).
@@ -6474,7 +6504,15 @@ fn register_ai_natives(
                 .copied()
                 .filter(|h| !wood_workers.borrow().contains(h))
                 .filter(|&h| {
-                    wood_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber)
+                    // A ghoul carrying lumber counts without the mark (SPEC-0029;
+                    // c-SEA-4: 41748 at 225.095947).
+                    (wood_memory.borrow().get(&h) == Some(&harvest::Resource::Lumber)
+                        || harvest::ai_wood_harvester(&state, h)
+                            && !state
+                                .unit(Some(h))
+                                .and_then(|u| state.data.units.get(&u.type_id))
+                                .is_some_and(|t| t.worker)
+                            && matches!(harvest::carried(&state, h), Some((harvest::Resource::Lumber, _))))
                         // A wisp on its way to its tree or in it (c-SEA-4: the wisp
                         // sent at 30.1 is not sent again at 31.1, nor 33631 in its
                         // tree at 48.1).
@@ -6491,8 +6529,10 @@ fn register_ai_natives(
                                     // captain move not at 4.099941).
                                     || harvest::ai_wood_harvester(&state, h)
                                         && harvest::ai_wood_gathering(&state, h))
+                                // Nor one moving off a building's site, which loses its
+                                // mark (SPEC-0029; c-SEA-4: peon 43345 at 222.097183).
                                 && !u.movement.is_some_and(|m| {
-                                    matches!(m.order, movement::Order::Build { .. })
+                                    matches!(m.order, movement::Order::Build { .. } | movement::Order::Point)
                                 })
                                 // One standing idle is ordered again (c-SEA-4:
                                 // peasant 41372, its walk to the hall ended at
@@ -6518,7 +6558,7 @@ fn register_ai_natives(
             // Its count not met, it checks its wood list before it sends
             // anyone, also when it then finds no one (SPEC-0029; c-SEA-4:
             // the Orc HarvestWood(0, 10) of 164.097794, tree 3959 dead).
-            if wanted > 0
+            if (wanted > 0 || !idle_ghouls.is_empty())
                 && state.ai_tree_lists.contains_key(&player)
                 && let Some(any) = state
                     .units
@@ -6551,10 +6591,17 @@ fn register_ai_natives(
                         // sent to wood at 31.1).
                         let trained = u.movement.is_some_and(|m| m.ai_worker_produced);
                         let idle = u.movement.is_none() && u.shown_order.is_none() || to_tree || trained;
+                        // One that lost its mark is taken anew from its tree
+                        // (c-SEA-4: peon 43345 at 223.095108).
+                        let unmarked = wood_memory.borrow().get(&h) != Some(&harvest::Resource::Lumber)
+                            && harvest::ai_wood_gathering(&state, h)
+                            && u.movement.is_some_and(|m| {
+                                !matches!(m.order, movement::Order::Build { .. } | movement::Order::Point)
+                            });
                         u.owner == player
                             && u.alive
                             && (!repeat || !harvest::is_wisp(&state, h) || idle)
-                            && (data_worker && (!repeat || idle)
+                            && (data_worker && (!repeat || idle || unmarked)
                                 || !data_worker
                                     && harvest::ai_wood_harvester(&state, h)
                                     // A ghoul fighting, casting or eating is left,
@@ -6613,10 +6660,12 @@ fn register_ai_natives(
             // 2219, on wood, taken as new at 62.1).
             let mut workers = workers;
             workers.sort_by_key(|&(h, _)| {
-                harvest::is_wisp(&state, h)
-                    || wood_memory.borrow().get(&h) != Some(&harvest::Resource::Lumber)
+                !idle_ghouls.contains(&h)
+                    && (harvest::is_wisp(&state, h)
+                    || wood_memory.borrow().get(&h) != Some(&harvest::Resource::Lumber))
             });
-            workers.truncate(wanted);
+            workers.sort_by_key(|(h, _)| !idle_ghouls.contains(h));
+            workers.truncate(idle_ghouls.len() + wanted);
             let taken = workers.len();
             for (worker, tree) in workers {
                 // One that carries gold takes no tree of the list: it walks to
@@ -6764,6 +6813,13 @@ fn register_ai_natives(
                 .iter()
                 .copied()
                 .filter(|h| !wood_workers.borrow().contains(h) && !released.contains(h))
+                // Not one on a move of its own, off a building's site (SPEC-0029;
+                // c-SEA-4: peon 43345 at 222.097183).
+                .filter(|&h| {
+                    !state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
+                        m.order == movement::Order::Point && !m.ai_worker_produced
+                    })
+                })
                 .filter(|&h| {
                     state
                         .unit(Some(h))

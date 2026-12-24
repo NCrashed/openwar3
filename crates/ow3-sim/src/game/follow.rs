@@ -3441,6 +3441,11 @@ impl CaptainAgent {
     }
 }
 
+/// Whether captain `key`'s agent is on a walk to its group's home.
+pub(super) fn agent_homeward(state: &State, key: i32) -> bool {
+    state.captain_agents.get(&key).is_some_and(|a| a.homeward)
+}
+
 /// Whether captain `key`'s agent is within its walk's reach of its goal.
 pub(super) fn agent_at_goal(state: &State, key: i32) -> bool {
     state.captain_agents.get(&key).is_some_and(|agent| {

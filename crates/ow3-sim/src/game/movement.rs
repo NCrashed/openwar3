@@ -6764,11 +6764,13 @@ fn distance(a: [u32; 2], b: [u32; 2]) -> u32 {
     sqrt(add(mul(dx, dx), mul(dy, dy)))
 }
 
-/// Those of captains `keys` on their way home whose agents are not there yet.
+/// Those of captains `keys` on their way home whose agents are not there yet,
+/// also when the retreat has ended on the way (c-SEA-4: the Human captain's of
+/// 222.000000, there at 223.159973, its walk 93700, 93699 freed at 223.189911).
 fn agents_going(state: &State, keys: &[i32]) -> Vec<i32> {
     keys.iter()
         .copied()
-        .filter(|k| state.captains_retreating.contains_key(k))
+        .filter(|k| state.captains_retreating.contains_key(k) || follow::agent_homeward(state, *k))
         .filter(|&k| !follow::agent_at_goal(state, k))
         .collect()
 }

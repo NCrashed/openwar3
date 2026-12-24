@@ -1177,6 +1177,8 @@ pub struct UnitEntries {
     /// 42460's 74735 of 159.432495 to 190.098816).
     pub assault_kept: Vec<u32>,
     pub captain_late: Option<u32>,
+    /// The record of its captain's home order given again (`captain_home_repeated`).
+    pub home_record: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
     /// let go when it faces it (`turned_to_work`).
@@ -3779,9 +3781,14 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                     }
                 }
             }
-            let (old, old_walk) = entries(state, h)
-                .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
+            let (mut old, old_walk, repeated) = entries(state, h)
+                .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk), e.home_record.take()))
                 .unwrap_or_default();
+            // That of a home order given again before the task (c-SEA-4: footman
+            // 43219's 93702, the task 94179, then 88385 .. 88378 at 223.763809).
+            if repeated.is_some() && old.first() == repeated.as_ref() {
+                frees.push(old.remove(0));
+            }
             // The records of its captain order before go round its task: the
             // first, the task, the rest (c-SEA-4: the Crypt Lord's 74978,
             // 75708, 74971 .. 74967, 74965 at 162.431351).
@@ -11061,7 +11068,9 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
         // counting beetle 39552 there).
         let min = [state.world_bounds[0], state.world_bounds[1]];
         let point = match state.captain_agents.get(&owner) {
-            Some(agent) if owner >= ATTACK_CAPTAIN => super::movement::absolute(agent.origin, min),
+            Some(agent) if owner >= ATTACK_CAPTAIN => {
+                super::movement::absolute(agent.place_at(second.to_bits()), min)
+            }
             _ => point,
         };
         let mut members = state.table.captain_members[&owner].clone();
@@ -11073,19 +11082,18 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
         let range = 800.0 + 25.0 * members.len() as f32;
         let changed =
             state.table.captain_range.insert(owner, range.to_bits()) != Some(range.to_bits());
+        // Their places at the second, each found by its size beyond the range
+        // (c-SEA-4: footman 38520 at 224.000000, 976 away with a range of 950).
+        let before = state.captain_second.replace(second.to_bits());
+        let found = members_within(state, owner, point, range);
+        state.captain_second = before;
         let mut all = true;
         let mut newly = false;
         // The members that left the inner range and those found newly in it,
         // in the list's order.
         let mut reports = Vec::new();
         for &h in &members {
-            let inside = state.unit(Some(h)).is_some_and(|u| {
-                let (dx, dy) = (
-                    f32::from_bits(u.x) - f32::from_bits(point[0]),
-                    f32::from_bits(u.y) - f32::from_bits(point[1]),
-                );
-                dx * dx + dy * dy <= range * range
-            });
+            let inside = found.contains(&h);
             let was = state.table.captain_in_range.contains(&h);
             if inside && (!was || changed) {
                 newly |= state.table.captain_counted.insert(h);
@@ -11603,6 +11611,8 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
 /// the Undead captain at 194.000000, the Crypt Lord inside, one of 3).
 /// PROVISIONAL: the members inside are counted where they stand, those of the
 /// last whole second not kept; no siege unit is left out of the count.
+/// Members count to the edge of the captain's checks (c-SEA-4: the Human
+/// captain's at 220.000000, footman 41519 926 away with a range of 900).
 pub(super) fn captain_retreats_end(state: &mut super::State, only: Option<i32>) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let near = |a: [u32; 2], b: [u32; 2], range: f32| {
@@ -11622,15 +11632,9 @@ pub(super) fn captain_retreats_end(state: &mut super::State, only: Option<i32>) 
             };
             let at = super::movement::absolute(agent.origin, min);
             let home = captain_attack_home(state, key - ATTACK_CAPTAIN);
-            let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
-            let inside = members
-                .iter()
-                .filter(|&&h| {
-                    super::movement::position_of(state, h)
-                        .is_some_and(|p| near(p, at, f32::from_bits(inner)))
-                })
-                .count();
-            home.is_some_and(|h| near(at, h, 500.0)) && inside >= members.len() / 2
+            let members = state.table.captain_members.get(&key).map_or(0, |m| m.len());
+            let inside = captain_within(state, key, f32::from_bits(inner)).len();
+            home.is_some_and(|h| near(at, h, 500.0)) && inside >= members / 2
         })
         .map(|(&key, _)| key)
         .collect();
@@ -11645,27 +11649,45 @@ fn captain_outer(state: &super::State, key: i32, inner: f32) -> std::collections
     captain_within(state, key, inner + 200.0)
 }
 
-/// How far beyond its range a captain's check still finds a member (SPEC-0027,
-/// "Distances"; c-SEA-4: found at up to 27 over it, and not the footman 43219
-/// at 30.4 over at 208.0 or the Blood Mage at 31.6 over at 205.0).
-/// PROVISIONAL: the rule is not read, 28 lies in the gap.
-const CAPTAIN_RANGE_EDGE: f32 = 28.0;
-
-/// The members of captain `key` within `range` of its agent.
+/// The members of captain `key` within `range` of its agent, each by its
+/// collision size more, both where they are at the check (SPEC-0027,
+/// "Distances"; c-SEA-4: footman 41519 found at 220.000000 with a range of 900,
+/// 935 away at its last update and 929 at the check).
+/// PROVISIONAL: concluded from the members found and not found.
 fn captain_within(state: &super::State, key: i32, range: f32) -> std::collections::BTreeSet<u32> {
-    let range = range + CAPTAIN_RANGE_EDGE;
     let Some(agent) = state.captain_agents.get(&key) else {
         return Default::default();
     };
     let min = [state.world_bounds[0], state.world_bounds[1]];
-    let at = super::movement::absolute(agent.origin, min).map(f32::from_bits);
+    let place = match state.captain_second {
+        Some(second) => agent.place_at(second),
+        None => agent.origin,
+    };
+    members_within(state, key, super::movement::absolute(place, min), range)
+}
+
+/// The members of captain `key` within `range` of `at`, each by its collision
+/// size more, where they are at the check (`captain_within`).
+fn members_within(
+    state: &super::State,
+    key: i32,
+    at: [u32; 2],
+    range: f32,
+) -> std::collections::BTreeSet<u32> {
+    let at = at.map(f32::from_bits);
     let members = state.table.captain_members.get(&key).into_iter().flatten();
     members
         .copied()
         .filter(|&h| {
-            super::movement::position_of(state, h).is_some_and(|p| {
+            let size = state
+                .unit(Some(h))
+                .and_then(|u| state.data.units.get(&u.type_id))
+                .map_or(0.0, |d| f32::from_bits(d.collision));
+            super::movement::position_at_order(state, h).is_some_and(|p| {
                 let (dx, dy) = (f32::from_bits(p[0]) - at[0], f32::from_bits(p[1]) - at[1]);
-                dx * dx + dy * dy <= range * range
+                let d2 = dx * dx + dy * dy;
+                let reach = range + size;
+                d2 <= reach * reach
             })
         })
         .collect()
@@ -11732,6 +11754,7 @@ fn captain_home_repeated(state: &mut super::State, key: i32) {
         let record = state.table.take(tick, "captain: home order");
         if let Some(e) = entries(state, h) {
             e.order.insert(0, record);
+            e.home_record = Some(record);
         }
     }
 }

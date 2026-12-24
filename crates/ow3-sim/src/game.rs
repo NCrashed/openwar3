@@ -4688,38 +4688,73 @@ fn ai_town_mine(state: &State, player: i32, town: i32) -> Option<u32> {
 /// its path value (`path::ai_tree_value`) takes the first place holding the
 /// largest value if its own is lower; the 8 places are then sorted by
 /// selection.
-/// The trees of the list (`ai_tree_list_held`).
+/// The trees of the list (`ai_tree_list_filled`).
 fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
-    ai_tree_list_held(state, worker, &[])
+    ai_tree_list_filled(state, worker, &[])
         .into_iter()
         .map(|(_, h)| h)
         .collect()
 }
 
-/// The list with the values, starting from `held` (value, tree): those keep
-/// their places and values, the others are searched for the rest (c-SEA-4:
-/// the Undead list at 81.098640, 20948 kept at 26, 20906 in at 30).
-fn ai_tree_list_held(state: &State, worker: u32, held: &[(u32, Option<u32>)]) -> Vec<(u32, u32)> {
-    const RADIUS: f32 = 1200.0;
-    const BUCKET: f32 = 256.0;
+/// The list with its values, its empty places filled around each finished
+/// building of the worker's player that takes lumber, the newest first. With no
+/// place empty at a building it ends there, unsorted; the sort comes after the
+/// last one (SPEC-0029, "More than one building"; c-SEA-4: the Orc list at
+/// 200.097931 filled around the War Mill, tree 3966 in the last place).
+/// PROVISIONAL: the order of the buildings is a guess.
+fn ai_tree_list_filled(
+    state: &State,
+    worker: u32,
+    held: &[(u32, Option<u32>)],
+) -> Vec<(u32, u32)> {
     let Some(owner) = state.unit(Some(worker)).map(|u| u.owner) else {
         return Vec::new();
     };
-    let hall = state.units.iter().copied().find(|&h| {
-        state.unit(Some(h)).is_some_and(|u| {
-            u.owner == owner
-                && u.alive
-                && matches!(
-                    &u.type_id.to_be_bytes(),
-                    b"htow" | b"ogre" | b"unpl" | b"etol"
-                )
-        })
-    });
-    let Some(hall) = hall.and_then(|h| state.unit(Some(h))) else {
-        return Vec::new();
-    };
-    let Some(grid) = state.grid.as_ref() else {
-        return Vec::new();
+    let mut places: [(u32, Option<u32>); 8] = [(99_999, None); 8];
+    for (i, &slot) in held.iter().take(8).enumerate() {
+        places[i] = slot;
+    }
+    let buildings: Vec<u32> = state
+        .units
+        .iter()
+        .rev()
+        .copied()
+        .filter(|&h| harvest::takes(state, h, owner, harvest::Resource::Lumber))
+        .collect();
+    let mut sorted = true;
+    for building in buildings {
+        if places.iter().all(|&(_, h)| h.is_some()) {
+            sorted = false;
+            break;
+        }
+        ai_tree_places_filled(state, building, &mut places);
+    }
+    if sorted {
+        for i in 0..places.len() {
+            let mut least = i;
+            for j in i + 1..places.len() {
+                if places[j].0 < places[least].0 {
+                    least = j;
+                }
+            }
+            places.swap(i, least);
+        }
+    }
+    places
+        .iter()
+        .filter_map(|&(v, h)| h.map(|h| (v, h)))
+        .collect()
+}
+
+/// The trees around `building` go into the list's `places`: those held keep
+/// their places and values, the others are searched for the rest (c-SEA-4:
+/// the Undead list at 81.098640, 20948 kept at 26, 20906 in at 30).
+fn ai_tree_places_filled(state: &State, building: u32, places: &mut [(u32, Option<u32>); 8]) {
+    const RADIUS: f32 = 1200.0;
+    const BUCKET: f32 = 256.0;
+    let held = *places;
+    let (Some(hall), Some(grid)) = (state.unit(Some(building)), state.grid.as_ref()) else {
+        return;
     };
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let (hx, hy) = (f32::from_bits(hall.x), f32::from_bits(hall.y));
@@ -4764,10 +4799,6 @@ fn ai_tree_list_held(state: &State, worker: u32, held: &[(u32, Option<u32>)]) ->
         .map_or((no_cells, no_cells), |f| (f.red(), f.green()));
     let mut grid = grid.clone();
     grid.stamp(hall_red, hall_green, false);
-    let mut places: [(u32, Option<u32>); 8] = [(99_999, None); 8];
-    for (i, &slot) in held.iter().take(8).enumerate() {
-        places[i] = slot;
-    }
     for (_, _, h) in visits {
         if held.iter().any(|&(_, t)| t == Some(h)) {
             continue;
@@ -4795,19 +4826,6 @@ fn ai_tree_list_held(state: &State, worker: u32, held: &[(u32, Option<u32>)]) ->
             places[worst] = (value, Some(h));
         }
     }
-    for i in 0..places.len() {
-        let mut least = i;
-        for j in i + 1..places.len() {
-            if places[j].0 < places[least].0 {
-                least = j;
-            }
-        }
-        places.swap(i, least);
-    }
-    places
-        .iter()
-        .filter_map(|&(v, h)| h.map(|h| (v, h)))
-        .collect()
 }
 
 /// Whether the worker has a tree of its town list it can harvest.
@@ -4837,7 +4855,7 @@ fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
 fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
     let owner = state.unit(Some(worker))?.owner;
     if !state.ai_tree_lists.contains_key(&owner) {
-        let made = ai_tree_list_held(state, worker, &[]);
+        let made = ai_tree_list_filled(state, worker, &[]);
         state
             .ai_tree_values
             .insert(owner, made.iter().map(|&(v, _)| v).collect());
@@ -4904,7 +4922,7 @@ fn ai_tree_list_check(state: &mut State, worker: u32) {
                 })
                 .collect()
         };
-        let made = ai_tree_list_held(state, worker, &held);
+        let made = ai_tree_list_filled(state, worker, &held);
         state
             .ai_tree_values
             .insert(owner, made.iter().map(|&(v, _)| v).collect());

@@ -278,7 +278,7 @@ pub(super) fn is_tree(state: &State, h: u32) -> bool {
 }
 
 /// Whether building `h` takes `resource` from player `owner`.
-fn takes(state: &State, h: u32, owner: i32, resource: Resource) -> bool {
+pub(super) fn takes(state: &State, h: u32, owner: i32, resource: Resource) -> bool {
     let Some(Object::Unit(u)) = state.objects.get(&h) else {
         return false;
     };

@@ -499,10 +499,26 @@ the high-level search from its position to the order point. Then:
    - Otherwise it turns and moves towards the target by SPEC-0018.
    - **At every update at which the unit stands still** because of one
      of the rules above, its heading still turns towards a point by the
-     turning rule of SPEC-0018, without motion: towards the segment goal
-     after a block, a throttled search or a partial path end, and
-     towards the reached last point of the local path at the end of a
-     segment.
+     turning rule of SPEC-0018, without motion:
+     - after a block and at a throttled search: towards the unit's
+       **place**, the end point of its own walk at that update. For a
+       member of a cluster (SPEC-0025; a single unit is a cluster of
+       one) this is the cluster's current waypoint plus the member's
+       offset, the same point that the reach test compares with. It is
+       not the segment goal taken from the unit's own high-level list
+       (the goal of its local search); the two are the same only when
+       the own segment goal is the end of the own list. The angle is
+       taken from the position after this update's step. The block does
+       not change the place; it moves on only by the rules of SPEC-0025.
+     - Read in the game, `c-SEA-4` ghouls 42460 and 42830, 5 blocks with
+       turns that reach the direction and 1 limited to 0.5 (vector
+       `c-SEA-4.ghoul-block-turns-196.31-222.26.tsv`), and 10 throttled
+       updates that stand turned to the same point. In three of the
+       blocks the own segment goal is another point and does not fit.
+     - after a partial path end: taken to be the same point (not read
+       in these cases);
+     - at the end of a segment: towards the reached last point of the
+       local path.
 4. **Search throttle.** The game counts update cycles (one every 6
    ticks). The count goes up by one at the start of each cycle, before
    any cluster step or unit update of it, so every search attempt made
@@ -607,7 +623,7 @@ last step goes to (679, 530) and covers the closed cell (680, 529).
    targets, iteration limits being hit, warps. Units as obstacles are
    SPEC-0021.
 7. (Resolved: the abomination that turned only 11 degrees after a
-   block had already turned towards its segment goal at the update of
+   block had already turned towards its place at the update of
    the block, see "At every update at which the unit stands still".)
 
 ## Sources

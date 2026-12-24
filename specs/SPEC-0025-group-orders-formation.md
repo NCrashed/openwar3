@@ -646,6 +646,8 @@ waypoint) and runs along the cluster's path. It does not start at the
 member's position. Each member's own local search has a goal of its
 own: the segment goal of its high-level path (limit 400) to its place,
 with the sum taken from its position. The two can differ.
+A blocked or throttled member that stands turns towards its place, not
+towards the goal of its local search (SPEC-0020, step 3).
 
 `c-SEA-4` peon 43261 (a cluster of one, harvest order; arrival radius
 = its harvest reach 4.125 cells), read in the game, in cells:

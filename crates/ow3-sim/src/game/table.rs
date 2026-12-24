@@ -2428,7 +2428,25 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
     // PROVISIONAL: the distance limit (here 1000) is not read.
     let count = count - usize::from(std::ptr::eq(making, &GOLD_MINE) && mine_near(state, h));
     let tick = state.table.now;
-    let entries = state.table.take_n(tick, count, "map start: unit");
+    // One trained at night whose life regenerates only then has its night
+    // regeneration as well, kept as those of the dusk are (c-SEA-4: archer
+    // 39111 at 213.596451, wisp 42666 at 213.598969, one more each than by day).
+    // PROVISIONAL: its place among them is not read.
+    let by_night = state.night
+        && state.table.training_made
+        && state
+            .data
+            .units
+            .get(&type_id)
+            .is_some_and(|t| !t.building && t.regen_type == crate::data::RegenType::Night);
+    let mut entries = state
+        .table
+        .take_n(tick, count + usize::from(by_night), "map start: unit");
+    if by_night {
+        let rate = entries.remove(10);
+        state.table.day.push(rate);
+        state.table.day_of.entry(h).or_default().1.push(rate);
+    }
     // (The autocast's first: c-SBK-1, 928.)
     for (i, _) in parts.iter().enumerate().filter(|(_, p)| p.0 == 3) {
         state
@@ -3667,8 +3685,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                             agent.speed = speed;
                         }
                     }
-                    let now = state.timers.time();
-                    super::follow::agent_reordered(state, key, now);
+                    super::follow::agent_reordered(state, key, at);
                 }
             } else if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
                 if let Some(&last_member) = ordered.last() {

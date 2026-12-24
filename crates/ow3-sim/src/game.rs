@@ -1509,9 +1509,6 @@ pub struct State {
     /// The start checks of AI plans whose builder stands within reach of
     /// its site: queue time and builder (`movement::ai_build_checks_due`).
     ai_build_checks: Vec<(u32, u32)>,
-    /// The build order records a failed start check gives up an update
-    /// later (`movement::ai_build_checks_due`).
-    ai_check_followups: Vec<(u64, Vec<u32>)>,
     /// The records the failed start checks took, by builder.
     ai_build_check_records: BTreeMap<u32, Vec<u32>>,
     /// Workers moved off a building's site, with the target of the
@@ -1550,6 +1547,9 @@ pub struct State {
     /// standby: worker, stage, the tick its next stage is due and the tick
     /// of its first stage, and its order-parameter record (`harvest::standby`).
     pub(super) mine_standby: Vec<(u32, u8, u64, u32, u32)>,
+    /// The workers whose standby starts in this tick, with their arrivals' records
+    /// (`harvest::standby_taken`).
+    pub(super) standby_takes: Vec<(u32, Vec<u32>)>,
     /// The melee AI's hero skill function of each player (`SetHeroLevels`),
     /// the hero it is asked about (`GetHeroId`, `GetHeroLevelAI`), and
     /// the first skill it chose for a hero type (SPEC-0035).
@@ -1918,7 +1918,6 @@ impl State {
             starting: Vec::new(),
             ai_builds: Vec::new(),
             ai_build_checks: Vec::new(),
-            ai_check_followups: Vec::new(),
             ai_build_check_records: BTreeMap::new(),
             site_resume: BTreeMap::new(),
             ai_build_followups: Vec::new(),
@@ -1931,6 +1930,7 @@ impl State {
             ai_mine_waits: Vec::new(),
             town_markers: Vec::new(),
             mine_standby: Vec::new(),
+            standby_takes: Vec::new(),
             ai_hero_levels: BTreeMap::new(),
             ai_hero_asked: (0, 0),
             ai_first_skills: BTreeMap::new(),
@@ -3311,6 +3311,12 @@ impl<'a> Game<'a> {
         }
         captain_targets_checked(&mut self.state.borrow_mut(), None);
         widgets::idle_fades_due(&mut self.state.borrow_mut());
+        // The after-swing walks due before a building's first alarm check
+        // come first (c-SEA-4: troll 40034's at q 222.561478 before the
+        // Voodoo Lounge's check).
+        if first_step.is_some() {
+            attack::after_swing_walks(&mut self.state.borrow_mut(), first_step);
+        }
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
@@ -8299,16 +8305,12 @@ fn late_records_freed(state: &mut State, before: bool) {
             state.table.defer(e, "captain: late record");
             continue;
         }
-        // With no walk freed at the visits, after the objects they take
+        // With no walk freed at the visits, those after them wait too
         // (c-SEA-4: 91536, 91535 at 217.611511, after peasant 33135's order).
         if let Some(i) = state.table.cluster_walks.iter().position(|&w| w == e) {
             state.table.cluster_walks.remove(i);
             held |= before && newest.is_none();
-            if held {
-                state.table.late_held.push(e);
-                continue;
-            }
-            if newest.is_some_and(|n| n > state.table.creation_of(e)) {
+            if held || newest.is_some_and(|n| n > state.table.creation_of(e)) {
                 state.table.cluster_due.push(e);
                 continue;
             }

@@ -941,14 +941,13 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
         u.remembered = None;
     }
     // The spell takes no hero: the order ends at its start, the attack before it
-    // given up with its swing under way, the check 0.01 s later (SPEC-0050, "An
-    // order on a hero ends at once"; c-SEA-4: troll 40034 on Crypt Lord 43213 at
-    // 221.857681).
+    // given up with its swing under way, its check's timer left as it runs
+    // (SPEC-0050, "An order on a hero ends at once"; c-SEA-4: troll 40034 on Crypt
+    // Lord 43213 at 221.857681, its check of 1.0 s at 221.871582).
     if state.unit(Some(target)).is_some_and(|t| crate::data::is_hero(t.type_id)) {
         state.cast_tests_from.remove(&h);
         super::table::creep_ensnare_refused(state, h);
-        let now = state.timers.time();
-        movement::end_cast_at(state, h, now);
+        movement::halt(state, h);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
             && let Some(m) = u.movement.take()
         {

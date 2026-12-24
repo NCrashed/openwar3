@@ -2580,6 +2580,18 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
     // A computer's tail after the building's pair (c-SCC-1: the great hall's
     // 11007, 11006, then its tail; hub #15).
     computer_tail(state, h, owner, type_id, building.is_some());
+    if state.table.ai_other_constructing
+        && state.data.units.get(&type_id).is_some_and(|t| t.sells_items)
+    {
+        // So do two parts of an item shop (c-SEA-4: the Voodoo Lounge's 93842,
+        // 93838 at 222.431580).
+        // PROVISIONAL: read on this one.
+        for k in [26, 22] {
+            if let Some(&entry) = entries.get(k) {
+                state.table.defer(entry, "map start: shop");
+            }
+        }
+    }
     if burrow && state.table.ai_other_constructing {
         // They leave after the computer tail, in reverse layout order.
         state
@@ -12395,11 +12407,17 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
     if members.is_empty() {
         return;
     }
-    state.table.attack_members.insert(key, members);
+    state.table.attack_members.insert(key, members.clone());
     state.table.attack_targets.insert(key, enemy);
     state.captains_retreating.remove(&key);
     state.ai_attack_points.insert(key, point);
     super::attack_group_ordered(state, key, point, Some(second));
+    // Their target checks start again 0.01 s on, in group order (SPEC-0027;
+    // c-SEA-4: six Undead members ordered at q 217.501740, checking at
+    // 221.011734 and 220.511734).
+    for h in members {
+        super::movement::checks_restarted(state, h);
+    }
 }
 
 /// Attack captain `key` re-orders its group to attack-move to `point`, with

@@ -4131,7 +4131,7 @@ fn holds_off(state: &State, h: u32, target: u32) -> bool {
 }
 
 /// `stop` and `holdposition`: the unit stands where it is now.
-fn halt(state: &mut State, h: u32) -> bool {
+pub(super) fn halt(state: &mut State, h: u32) -> bool {
     state.drop_path(h);
     let clock = state.move_clock;
     let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
@@ -4643,11 +4643,26 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if !state.picked_up.is_empty() {
             super::widgets::captain_items_picked(state);
         }
+        if !state.standby_takes.is_empty() {
+            if let Some(c) = walk.and_then(|key| super::table::visited_walk_creation(state, h, key)) {
+                super::table::cluster_walks_flushed(state, Some(c));
+            }
+            super::harvest::standby_taken(state, Some(h));
+        }
         if let Some(key) = walk {
             super::table::walk_visited(state, h, key);
             continue;
         }
         visited = Some(h);
+        // The newer walks waiting for their places go before what the unit does
+        // (c-SEA-4: peon 42149's 57765, 57764 before peasant 43481's 57793 at
+        // 81.413467).
+        if !state.table.cluster_due.is_empty() {
+            let c = super::table::walk_creation(state, h);
+            if c > 0 {
+                super::table::cluster_walks_flushed(state, Some(c));
+            }
+        }
         super::table::guard_retained_due(state, h);
         super::harvest::visit_steps(state, Some(h));
         // A builder's accepted plan starts at its own visit, among the
@@ -6535,6 +6550,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     if !state.picked_up.is_empty() {
         super::widgets::captain_items_picked(state);
     }
+    super::harvest::standby_taken(state, None);
     super::table::cluster_walks_flushed(state, None);
     for (k, _) in arrivals {
         super::table::captain_agent_arrived(state, k);
@@ -10374,17 +10390,25 @@ pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: u
         }
         u.shown_order = Some((ORDER_ATTACK, state.ticks));
         u.entries.captain_attack = true;
-        // Its target checks start again 0.01 s on (SPEC-0027; c-SEA-4: all
-        // seven Undead members at 170.010498, then every 1.0 s).
-        if u.acquire_phase != super::NO_PHASE {
-            u.next_acquire = add(add(state.move_clock, crate::timers::TICK), AFTER_DEATH);
-            // Started in group order, they check in that order (c-SEA-4: the
-            // Human members at 180.513657, 42667 before the Blood Mage).
-            state.acquire_starts += 1;
-            u.acquire_seq = state.acquire_starts;
-        }
     }
+    // Its target checks start again 0.01 s on (SPEC-0027; c-SEA-4: all
+    // seven Undead members at 170.010498, then every 1.0 s).
+    checks_restarted(state, h);
     ordered_before_update(state, h);
+}
+
+/// The target checks of unit `h` start again 0.01 s after this tick's end.
+/// Started in group order, members check in that order (c-SEA-4: the Human
+/// members at 180.513657, 42667 before the Blood Mage).
+pub(super) fn checks_restarted(state: &mut State, h: u32) {
+    let at = add(add(state.move_clock, crate::timers::TICK), AFTER_DEATH);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && u.acquire_phase != super::NO_PHASE
+    {
+        u.next_acquire = at;
+        state.acquire_starts += 1;
+        u.acquire_seq = state.acquire_starts;
+    }
 }
 
 /// A melee AI's accepted building plan starts its construction (`start_buildings`, or at its builder's visit in the update batch).
@@ -10895,20 +10919,6 @@ fn clear_site_of(
 /// building starts (SPEC-0026; c-SEA-4: the Orc barracks at q 81.387230
 /// and 81.887230).
 pub(super) fn ai_build_checks_due(state: &mut State) {
-    // A failed first check's last two build order records go before the
-    // visits of the update after it (c-SEA-4: 57765, 57764 at 81.413467,
-    // before peasant 43481's waiting mark).
-    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_check_followups)
-        .into_iter()
-        .partition(|(at, _)| *at <= state.ticks);
-    state.ai_check_followups = later;
-    for (_, entries) in due {
-        for entry in entries {
-            state
-                .table
-                .free(state.table.now, entry, "AI build: retained plan");
-        }
-    }
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_build_checks)
         .into_iter()
         .partition(|&(at, _)| f32::from_bits(at) <= f32::from_bits(state.step_end));
@@ -10984,14 +10994,17 @@ fn start_check_failed(
         }
     }
     // At the first, its build order's record goes 0.0001 s later and the last
-    // two at its next update (c-SEA-4: 57756 at 81.383583, 57765, 57764 at
+    // two, its walk, at its next update among the walks freed there, the newest
+    // first (91695, 91694 after ghoul 42460's 93537, 93536; c-SEA-4: 57756 at 81.383583, 57765, 57764 at
     // 81.413467; 91686 at 221.927628, 91695, 91694 at 221.957474).
     let order = (plan.5 != u32::MAX).then_some(plan.5);
     if order.is_some() {
         plan.5 = u32::MAX;
-        state
-            .ai_check_followups
-            .push((state.ticks + UPDATE, std::mem::take(&mut plan.6)));
+        let next = state.ticks + UPDATE;
+        for e in std::mem::take(&mut plan.6) {
+            state.table.late_frees.push((next, e));
+            state.table.cluster_walks.push(e);
+        }
     }
     let tick = state.table.now;
     let record = state.table.site_check_failed(tick, order);

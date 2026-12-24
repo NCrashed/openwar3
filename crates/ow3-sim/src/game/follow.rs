@@ -337,23 +337,23 @@ pub fn segment_goals(grid: &Grid, from: [u32; 2], order: [u32; 2], class: u8) ->
 }
 
 impl Follow {
-    /// Where a unit blocked on its way turns to, in world units: the goal of
-    /// the segment after the one it walks, or the end of its path (c-SEA-4:
-    /// ghoul 42460 at 196.310806 and 197.179001, walking to (679.5, 523.5)
-    /// and turned to (671.5, 521.5), the end of its high-level list).
-    /// PROVISIONAL: read on this walk to a tree, where the two are one point.
-    fn after_segment(&self, walker: &Walker) -> [u32; 2] {
-        if self.final_goal {
+    /// Where a unit blocked on its way turns to, in world units: its place, the
+    /// end of its own walk (SPEC-0020, step 3; c-SEA-4: ghoul 42460 at
+    /// 209.448486 to (8499.445, 6422.891), 42830 at 222.256851 to (9520, 7152)):
+    /// its cluster's waypoint with its offset, if one is kept, else the end
+    /// of its own list on the way to a tree (42460 at 196.310806 and 197.179001
+    /// to (671.5, 521.5) cells), the waypoint of a chase, which walks its
+    /// cluster's list, or the order's place.
+    fn blocked_turn(&self, walker: &Walker) -> [u32; 2] {
+        if let Some(place) = self.stop_at {
+            return to_world(place);
+        }
+        if self.final_goal || walker.chase.is_some() {
             return to_world(self.goal);
         }
-        let order = self.stop_at.map_or(walker.order, to_world);
-        match (next_segment(&self.waypoints, self.current).1, walker.tree) {
-            (Some(goal), _) => to_world(goal),
-            (None, Some(_)) => self
-                .waypoints
-                .last()
-                .map_or(order, |&p| to_world(path::blocks_to_cells(p))),
-            (None, None) => order,
+        match self.waypoints.last() {
+            Some(&end) if walker.tree.is_some() => to_world(path::blocks_to_cells(end)),
+            _ => walker.order,
         }
     }
 
@@ -2253,7 +2253,7 @@ fn decide(
     if walker.cluster > 1 {
         Steer::Stand(walker.order)
     } else {
-        Steer::Stand(follow.after_segment(walker))
+        Steer::Stand(follow.blocked_turn(walker))
     }
 }
 

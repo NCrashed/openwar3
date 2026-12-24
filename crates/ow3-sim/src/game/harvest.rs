@@ -3951,7 +3951,6 @@ pub(super) fn standby(state: &mut State) {
         let t = state.table.now;
         match stage {
             0 if at <= tick => {
-                let r = state.table.take_n(t, 3, "mine standby");
                 // Its arrival's parts go as at a wait start, then the third;
                 // its walk at its next update (c-SEA-1: 26065, 26064, 26252
                 // at 116.759041, the walk 26073, 26072 at 116.784027).
@@ -3959,10 +3958,6 @@ pub(super) fn standby(state: &mut State) {
                     .unit(Some(h))
                     .map(|u| (u.entries.harvest_arrive.clone(), u.entries.walk.clone()))
                     .unwrap_or_default();
-                for e in arrival {
-                    state.table.defer(e, "mine standby: arrival");
-                }
-                state.table.defer(r[2], "mine standby");
                 if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
                     u.entries.harvest_arrive.clear();
                     u.entries.walk.clear();
@@ -3970,18 +3965,7 @@ pub(super) fn standby(state: &mut State) {
                     u.entries.stale_update = Some(tick + UPDATE);
                 }
                 state.paths.remove(&h);
-                if let Some(mut g) = get(state, h) {
-                    g.standby_task = Some(r[0]);
-                    set(state, h, Some(g));
-                }
-                // 0.5 s on: 100 ticks (117.253769 after 116.754044).
-                kept.push((
-                    h,
-                    1,
-                    tick + 100,
-                    u32::try_from(tick).unwrap_or(u32::MAX),
-                    r[1],
-                ));
+                state.standby_takes.push((h, arrival));
             }
             1 if at <= tick => {
                 // A walk, its first record freed at once, then the order-
@@ -4022,6 +4006,37 @@ pub(super) fn standby(state: &mut State) {
         }
     }
     state.mine_standby.extend(kept);
+}
+
+/// The records of the standbys started in this tick, at the workers' visits in
+/// the batch, before their own walks go (c-SEA-4: peon 42486's 93746 .. 93748
+/// at 222.196976, after troll 35710's 93743, 93742 and before its 93160, 93159).
+/// With no `h`, those of the workers the list did not visit.
+pub(super) fn standby_taken(state: &mut State, h: Option<u32>) {
+    let tick = state.ticks;
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.standby_takes)
+        .into_iter()
+        .partition(|(w, _)| h.is_none_or(|h| h == *w));
+    state.standby_takes = later;
+    for (w, arrival) in due {
+        let r = state.table.take_n(state.table.now, 3, "mine standby");
+        for e in arrival {
+            state.table.defer(e, "mine standby: arrival");
+        }
+        state.table.defer(r[2], "mine standby");
+        if let Some(mut g) = get(state, w) {
+            g.standby_task = Some(r[0]);
+            set(state, w, Some(g));
+        }
+        // 0.5 s on: 100 ticks (117.253769 after 116.754044).
+        state.mine_standby.push((
+            w,
+            1,
+            tick + 100,
+            u32::try_from(tick).unwrap_or(u32::MAX),
+            r[1],
+        ));
+    }
 }
 
 /// Worker `h` starts its turn at a mine it reached busy, waiting or going

@@ -526,8 +526,11 @@ vectors
   - When it has nothing to do (the target is its own place, no turn
     needed), it leaves the walk pair at once, and the pair is freed at
     the next check (152.092758).
-- **Update order.** It updates every update tick, after all of its
-  group's members.
+- **Update order.** It updates every update tick. In a group walk it comes
+  after all of its group's members. When the members walk to it on their
+  own orders, the newest walk steps first: after the order of 201.430161
+  (`c-SEA-4`) the agent came before all members in all 37 update ticks of
+  201.47 .. 202.55.
 - **In the cells.** Its collision is 0 (size class 0), for both the
   Human and the Undead captain, whatever the members: its footprint is
   the one cell of its place (floor(world / 32)), with one current

@@ -408,9 +408,17 @@ first member reaches its place, the others go on at their own speeds.
 In RSP all four walked at 190 (the peasant's speed) from update 35 on;
 in RSO the last footman sped up to 270 after the others had stopped.
 
-A further rule, for clusters with a flag that was not seen set, lowers a
-member that is faster than the leader to 0.95 times the leader's speed
-limit when it is close to the leader.
+A further rule lowers a member that is faster than the leader to 0.95
+times the leader's speed when it is close to its goal. Seen in the game
+for members walking to their captain unit (SPEC-0027), with the captain's
+agent as the leader: the member walks at 0.95 times the agent's speed
+at an update at which the agent walks (its velocity after its own step of
+that update is not 0) and the member's next place is within its reach
+plus 4 cells (155 + 128 = 283 for a ghoul) of its goal; else at its own
+speed. `c-SEA-4` 201.47 .. 202.55, agent at 220.11, ghouls 42460, 33702 and
+42894 at 270: all 59 walking updates fit (30 at 209.1; 17 at 270 farther
+away; 12 at 270 while the agent stood, 6 of them near the goal). Vector
+`c-SEA-4.undead-ghouls-every-update-201.41-202.55.tsv`.
 
 ### Blocked units: the patience counter (script generator)
 

@@ -325,8 +325,10 @@ choice of attacks, not for this.
     tick the task action goes, the old attack's records go, then the
     order target;
   - the acquisition check runs 0.01 s later (221.867661), finds nothing
-    and is armed for 0.5 s. Ghoul 42460 is 305.7 away; most likely the
-    camp's acquisition range of 200 leaves it out (not read here);
+    and is armed for 0.5 s. Its radius is the camp's 200 (SPEC-0030);
+    ghoul 42460 is 305.7 away and beetle 39552 289.1. The remembered
+    enemy (39552, from the call of 221.358719) was cleared by the order,
+    so it is not tried;
   - a call for help gives the troll its next target (221.937515, ghoul
     42460 hits 35710), with the usual reaction delay.
   Vector `c-SEA-4.troll-fight-events-221.20-223.50.tsv`.

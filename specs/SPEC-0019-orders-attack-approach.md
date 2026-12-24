@@ -1057,7 +1057,10 @@ An idle unit with a weapon attacks an enemy unit on its own:
   passes one more test that was not identified (probably that it can
   be seen); the attack then goes as any acquisition (event, generator 9
   draw, reaction delay). The memory is cleared when that unit becomes
-  an invalid target (for example dies). In `c-RXR-1` troll 16's check
+  an invalid target (for example dies). An order clears it too (one case),
+  here one that ends at once: `c-SEA-4` troll 40034 remembered beetle 39552
+  from 221.358719 and nothing after its order of 221.857681 (read in
+  the game). In `c-RXR-1` troll 16's check
   of 32.0905838 (tick 6420), radius 500, found no enemy; it took
   rifleman 9, 718 away, remembered from a call for help of grunt 15 at
   30.5558720.

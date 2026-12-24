@@ -54,6 +54,13 @@ above 257.78, below 395.6). The 200 is most likely the map's
 per-unit "target acquisition range" set to the camp value (200 is the
 editor's camp radius); the trolls were not created by a script.
 Vector: `game-data/1.27b/replays/c-SEA-4.creep-checks-170.03-171.03.tsv`.
+The 200 replaces `acquire` in all rules of SPEC-0019, so a creep that
+has a target checks with the larger of 100 (half of 200) and its weapon
+range. Read for trolls 35710, 39916 and 40034 at 221.37 .. 222.37: 200
+without a target, 500 (their weapon range) with one, measured from the
+creep's own place, plus the two sizes as usual. 35710's check without a
+target of 221.378677 took ghoul 42460 at 152.3; 40034's of 221.867661
+found nothing, the nearest enemies being 289.1 and 305.7 away.
 
 ### Creep groups
 

@@ -231,7 +231,11 @@ as their base:
   (switches to 36818), outside 600 + 31. The 900 is a constant, not a
   `MiscGame.txt` value. That the computer-player condition selects it
   is inferred: all players of `c-SEA-4` are computers, and the tests
-  with 600 above used units of user players;
+  with 600 above used units of user players. A second case: at 221.967453
+  troll 35710's missile hits computer ghoul 42460 at (10213.15,
+  7504.39). The six group members up to 342.6 away are offered the
+  troll, ghoul 42830 at 1638.5 is not (it gets the target from its
+  captain in the same tick, SPEC-0027);
 - the **impact call** of a missile: when the missile hits, a circle of
   `CallForHelp + 150` around the impact point, with the units of all
   players in it handed to the same response; again a unit counts when

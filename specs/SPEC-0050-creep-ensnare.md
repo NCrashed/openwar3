@@ -86,6 +86,10 @@ player:
 - The accepted request is carried out in the same tick, in its own event
   after the runs (220.361786, after the requests of 220.360794). The
   order is given if the target is still valid for the spell.
+- **Neither the request nor that check looks at hero or non-hero.** Only
+  the start of the order tests the spell's targets in full. So a hero
+  handed to the creep takes the request and its pause, and the order
+  then ends at once (edge case "An order on a hero").
 - The length depends on a setting of the computer player: 1.0 s here,
   with other values 3.0 s or no pause. Most likely the difficulty (easy
   3.0, normal 1.0, harder none); only 1.0 was seen.
@@ -179,7 +183,8 @@ choice of attacks, not for this.
   77745, 77743).
 - **The buff** comes in the missile's arrival event (173.498245, queue
   the same). It puts the ground Ensnare buff (`Beng`) on the target for
-  10 s on a non-hero (5 s on a hero, from the data). Records of
+  10 s on a non-hero (the data has 5 s for heroes, but the spell
+  does not accept a hero). Records of
   `c-SEA-4`, 78300 .. 78335, all with the target as context (vector
   `c-SEA-4.ensnare-arrival-173.50.tsv`), in this order:
   - the buff: its record and two timing parts, kept to the buff's end
@@ -305,15 +310,32 @@ choice of attacks, not for this.
   40672 had its units handed at 171.0, before the camp acquired, and
   was not handed new units after that up to 176.6, so it did not cast.
 
-- **An order without a cast.** 40034 was ordered on Crypt Lord 43213 at
-  221.857681 and never started the cast: at 226.358322 it attacks 42460
-  again and its spell is still ready. The end of that order was not read.
+- **An order on a hero ends at once.** `ACen` allows only non-hero
+  targets. 40034 was ordered on Crypt Lord 43213 (666.3 away) at
+  221.857681, with its spell ready. The order's start refuses the hero;
+  distance, cooldown, mana and the running swing play no part (the start
+  was compared with 35710's good order of 220.360794: the tests are the
+  same up to the hero test). What stays:
+  - the spell is not used, its cooldown does not start; the pause of
+    1.0 s runs as for a good request;
+  - the attack is given up: no target, no order, no walk. The swing begun
+    at 221.668076 never launches (due 221.968), and its cooldown of 1.6
+    does not hold back the next one, which starts at 221.957474;
+  - records: order target and task action are taken; at the end of the
+    tick the task action goes, the old attack's records go, then the
+    order target;
+  - the acquisition check runs 0.01 s later (221.867661), finds nothing
+    and is armed for 0.5 s. Ghoul 42460 is 305.7 away; most likely the
+    camp's acquisition range of 200 leaves it out (not read here);
+  - a call for help gives the troll its next target (221.937515, ghoul
+    42460 hits 35710), with the usual reaction delay.
+  Vector `c-SEA-4.troll-fight-events-221.20-223.50.tsv`.
 
 ## Open questions
 
 1. Which setting picks the pause of 3.0 s, 1.0 s or none, and whether
    the neutral player always has 1.0 s.
-2. Why 40034's Ensnare order of 221.857681 ended without a cast.
+2. (Closed: the order of 221.857681 was on a hero, see the edge cases.)
 3. The exact use of `DataA` and `DataB` (`DataC` is the melee range of a
    held unit, see the edge cases).
 4. What the creep does right after the order's end (173.71): most

@@ -2869,11 +2869,32 @@ pub(super) fn agent_walk_goes(state: &mut State, key: i32, creation: u32) {
     }
 }
 
-/// The captains' agents' updates, after the units' in an update tick
-/// (SPEC-0027, "The captain's own agent").
-pub(super) fn agents_update(state: &mut State) {
-    let keys: Vec<i32> = state.captain_agents.keys().copied().collect();
-    for key in keys {
+/// The captains whose agents update among the units in this tick, each with
+/// the count of orders of its walk: before the first unit whose order is no newer
+/// (SPEC-0027, "Update order"; c-SEA-4: the Undead agent before all its members
+/// from 201.47). Those with a member on an older walk of its own to the agent; the
+/// others update after the units.
+pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
+    let mut early: Vec<(u64, i32)> = state
+        .captain_agents
+        .iter()
+        .filter(|(key, agent)| {
+            let members = state.table.captain_members.get(key).into_iter().flatten();
+            members
+                .filter(|h| state.captain_walkers.contains_key(h))
+                .filter_map(|&h| state.unit(Some(h)).and_then(|u| u.movement))
+                .any(|m| m.given <= agent.given)
+        })
+        .map(|(&key, agent)| (agent.given, key))
+        .collect();
+    early.sort_by_key(|&(given, key)| (std::cmp::Reverse(given), key));
+    early
+}
+
+/// The updates of the agents of captains `keys` (SPEC-0027, "The captain's own
+/// agent").
+pub(super) fn agents_update(state: &mut State, keys: &[i32]) {
+    for &key in keys {
         let clock = state.move_clock;
         let Some(mut agent) = state.captain_agents.get(&key).cloned() else {
             continue;
@@ -3287,15 +3308,11 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
 }
 
 impl CaptainAgent {
-    /// On its way: a goal not reached, walking or turned to walk from its next
-    /// update (c-SEA-4: the Undead agent standing at 162.531052, ghoul 42830
-    /// capped at 162.560989; turning to 201.500015, beetle 39552 at its own
-    /// speed until its update of 201.529953).
+    /// Walking after its last update (SPEC-0025, "Group speed"; c-SEA-4: the
+    /// ghouls at 270 at 202.278397 and 202.308334, the Undead agent standing to
+    /// turn).
     pub(super) fn on_its_way(&self) -> bool {
-        self.goal.is_some()
-            && !self.done
-            && !self.arrived
-            && (self.ready || self.velocity != [0, 0])
+        self.velocity != [0, 0]
     }
 }
 
@@ -3388,5 +3405,13 @@ pub(super) fn segment_reached(state: &mut State, h: u32) {
     }
     if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.walk_ready = true;
+    }
+}
+
+/// Unit `h`, within reach of its captain's agent, waits for no one any more
+/// (c-SEA-4: ghoul 42460 standing from 201.500015 to its search of 202.517899).
+pub(super) fn wait_dropped(state: &mut State, h: u32) {
+    if let Some(f) = state.paths.get_mut(&h) {
+        f.wait = 0;
     }
 }

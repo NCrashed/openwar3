@@ -4370,9 +4370,30 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     } else {
         Vec::new()
     };
+    // The captains' agents whose turn comes among the units, and those of them
+    // on their way home before their step.
+    let mut early = if state.update_now {
+        follow::agents_among_units(state)
+    } else {
+        Vec::new()
+    };
+    let mut stepped: Vec<i32> = Vec::new();
+    let mut going: Vec<i32> = Vec::new();
     for (walk, h) in visits {
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
+        }
+        if walk.is_none()
+            && let given = state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
+            && early.iter().any(|&(g, _)| given <= g)
+        {
+            let (now, later): (Vec<_>, Vec<_>) =
+                early.into_iter().partition(|&(g, _)| given <= g);
+            early = later;
+            let keys: Vec<i32> = now.into_iter().map(|(_, key)| key).collect();
+            going.extend(agents_going(state, &keys));
+            follow::agents_update(state, &keys);
+            stepped.extend(keys);
         }
         // Before the units' own steps too (c-SEA-4: the Undead agent at
         // 170.928589 before peasant 43619's order of that update).
@@ -5869,11 +5890,20 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     // it (c-SEA-4: the Crypt Lord joining the Undead attack
                     // group at 159.432495).
                     // PROVISIONAL: when it counts as arrived is not read.
-                    let captain_near = !state.paths.contains_key(&h)
+                    // So does one standing with a path of before, on its way to an
+                    // attack captain's agent (c-SEA-4: ghoul 42460 from
+                    // 201.500015, its goal moved to 29.3 away).
+                    let standing_on_attack = m.velocity == [0, 0]
+                        && super::table::captain_key(state, h)
+                            .is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
+                    let captain_near = (!state.paths.contains_key(&h) || standing_on_attack)
                         && state
                             .captain_walkers
                             .get(&h)
                             .is_some_and(|&r| distance <= real_of(mul(r, r)));
+                    if captain_near {
+                        follow::wait_dropped(state, h);
+                    }
                     // Turned to within 0.2 its reach test passes and it turns
                     // no further (c-SEA-4: ghoul 43329 at heading 0.8567 from
                     // 162.531052, 0.071 off the agent).
@@ -6280,15 +6310,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     refresh_call_cells(state);
     still.extend(std::mem::take(&mut state.moving));
     state.moving = still;
-    // The captains' own agents update after the units (SPEC-0027).
+    // The other captains' own agents update after the units (SPEC-0027).
     if state.update_now {
-        let going: Vec<i32> = state
-            .captains_retreating
+        let keys: Vec<i32> = state
+            .captain_agents
             .keys()
             .copied()
-            .filter(|&k| !follow::agent_at_goal(state, k))
+            .filter(|k| !stepped.contains(k))
             .collect();
-        follow::agents_update(state);
+        going.extend(agents_going(state, &keys));
+        follow::agents_update(state, &keys);
         // One that comes home in this update (SPEC-0027, "The retreat state";
         // c-SEA-4: the Undead captain at 193.282104, none of 3 inside).
         for k in going {
@@ -6483,6 +6514,15 @@ fn collision_of(state: &State, h: u32) -> u32 {
 fn distance(a: [u32; 2], b: [u32; 2]) -> u32 {
     let (dx, dy) = (sub(b[0], a[0]), sub(b[1], a[1]));
     sqrt(add(mul(dx, dx), mul(dy, dy)))
+}
+
+/// Those of captains `keys` on their way home whose agents are not there yet.
+fn agents_going(state: &State, keys: &[i32]) -> Vec<i32> {
+    keys.iter()
+        .copied()
+        .filter(|k| state.captains_retreating.contains_key(k))
+        .filter(|&k| !follow::agent_at_goal(state, k))
+        .collect()
 }
 
 fn countdown(a: [u32; 2], b: [u32; 2]) -> u32 {

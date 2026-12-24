@@ -248,14 +248,104 @@ pub(super) fn night_changed(state: &mut State, ran: bool) {
 /// The time a unit with Shadowmeld takes to hide after dusk.
 const NIGHT_FADE: f32 = 2.5;
 
+/// The ticks from the end or start of a unit's order to its Shadowmeld's timer
+/// (0.01 s), and those of a fade begun by one (`DataA1` of `Ashm`, 1.5 s).
+const IDLE_CHECK: u64 = 2;
+const IDLE_FADE: u64 = 300;
+/// The same length as the bits of a time.
+pub(super) const FADE_TIME: u32 = 1.5_f32.to_bits();
+
+/// Whether unit `h` has Shadowmeld.
+pub(super) fn has_shadowmeld(state: &State, h: u32) -> bool {
+    let ability = i32::from_be_bytes(*b"Ashm");
+    state
+        .unit(Some(h))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .is_some_and(|t| t.abilities.contains(&ability))
+}
+
+/// The fade of a unit with Shadowmeld that became idle at night (SPEC-0017,
+/// "Hiding at night").
+#[derive(Clone, Debug)]
+pub(super) struct IdleFade {
+    /// The tick it starts at.
+    start: u64,
+    /// The tick it ends at.
+    end: u64,
+    /// Its fade part and done alarm, once started.
+    parts: Vec<u32>,
+}
+
+/// Whether unit `h`, with Shadowmeld, has nothing to do; `None` for any other
+/// and for a holding one, whose fades are `State::hold_fades`.
+fn idle_hider(state: &State, h: u32) -> Option<bool> {
+    let u = state.unit(Some(h)).filter(|u| u.alive && !u.holding)?;
+    has_shadowmeld(state, h).then(|| {
+        u.attack.is_none()
+            && u.attack_move.is_none()
+            && u.movement.is_none()
+            && u.casting.is_none()
+            && u.harvest.is_none()
+    })
+}
+
+/// The units with Shadowmeld whose last order ended in the tick before this
+/// one start to fade 0.01 s after it, at night; those given an order in it end
+/// theirs 0.01 s after (c-SEA-4: archer 40021's order ended at 217.247269,
+/// 92173 and 92174 at 217.257248; ordered at 217.596542, both freed at
+/// 217.606613).
+/// PROVISIONAL: by the ticks, not the timers' times; an attack or a hit during
+/// a fade is not read, nor a unit's first idle state.
+pub(super) fn idle_fades_seen(state: &mut State) {
+    let tick = state.ticks - 1;
+    let now: Vec<(u32, bool)> = state
+        .units
+        .iter()
+        .filter_map(|&h| Some((h, idle_hider(state, h)?)))
+        .collect();
+    let mut seen = std::collections::BTreeMap::new();
+    for (h, idle) in now {
+        seen.insert(h, idle);
+        if state.idle_hiders.get(&h).is_none_or(|&was| was == idle) {
+            continue;
+        }
+        if idle && state.night {
+            let start = tick + IDLE_CHECK;
+            state.idle_fades.insert(h, IdleFade { start, end: start + IDLE_FADE, parts: Vec::new() });
+        } else if !idle && let Some(f) = state.idle_fades.get_mut(&h) {
+            f.end = f.end.min(tick + IDLE_CHECK);
+        }
+    }
+    state.idle_hiders = seen;
+}
+
+/// The fades starting or ending in this tick (`idle_fades_seen`).
+pub(super) fn idle_fades_due(state: &mut State) {
+    let tick = state.ticks;
+    let mut fades = std::mem::take(&mut state.idle_fades);
+    fades.retain(|_, f| {
+        if f.end <= tick {
+            for e in std::mem::take(&mut f.parts) {
+                state.table.defer(e, "Shadowmeld: fade");
+            }
+            return false;
+        }
+        if f.start == tick {
+            f.parts = state.table.take_n(state.table.now, 2, "Shadowmeld: fade");
+        }
+        true
+    });
+    state.idle_fades = fades;
+}
+
 /// Whether unit `h` has hidden at night: an idle one with Shadowmeld, its
 /// fade of 2.5 s since dusk over (SPEC-0017, "Hiding at night").
-/// PROVISIONAL: the fade is counted from dusk only, not from the unit's last
-/// order or attack.
+/// One idle later in the night has its own (`idle_fades_seen`).
 pub(super) fn hides_at_night(state: &State, h: u32) -> bool {
     let faded = add(state.night_at, NIGHT_FADE.to_bits());
     state.night
         && f32::from_bits(state.move_clock) >= f32::from_bits(faded)
+        && !state.idle_fades.contains_key(&h)
         && state.unit(Some(h)).is_some_and(|u| {
             let ability = i32::from_be_bytes(*b"Ashm");
             u.attack.is_none()

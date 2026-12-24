@@ -166,8 +166,9 @@ pub(super) const GROUP_CAPTAIN_REACH: u32 = ARRIVAL;
 /// The step at which a walk that makes no progress ends (hub #14: the
 /// first about 0.02 s after it is made, then 11 more 0.03 s apart).
 const WALK_GIVES_UP: u32 = 12;
-/// The weapon step that makes a countdown after a dropped target (0.5 s).
-const WEAPON_STEP: u32 = 0x3F00_0000;
+/// The time from a holding unit's step after its dropped target to its fade
+/// (0.5 s).
+const HOLD_FADE_STEP: u32 = 0x3F00_0000;
 /// A unit attacks once its heading is this close to its target (radians).
 const ATTACK_ANGLE: f32 = 0.2;
 /// AttackHalfAngle: a target further off the facing than this is faced
@@ -1799,7 +1800,12 @@ pub(super) fn ai_build_order(
             ],
         )
     } else {
-        return Vec::new();
+        // Any other building at the site of the search alone (c-SEA-4: the
+        // Voodoo Lounge of 215.266388).
+        match ai_site(state, owner, type_id, hall_unit) {
+            Some(site) => (u64::MAX / 2, site),
+            None => return Vec::new(),
+        }
     };
     // The site by the AI's search (SPEC-0026, "Buildings ordered by a
     // computer player").
@@ -1829,9 +1835,11 @@ pub(super) fn ai_build_order(
         candidates()
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, h)| h)
-    } else if human {
+    } else {
         // The newest worker not building (c-SEA-2: peasant 12272 for the
-        // barracks of 17.763, 10566 on its farm and 12342 on its altar).
+        // barracks of 17.763, 10566 on its farm and 12342 on its altar;
+        // c-SEA-4: peon 43046 for the Voodoo Lounge of 215.266388, 42457
+        // in a building of its own).
         candidates()
             .filter(|&(_, h)| {
                 !state
@@ -1847,8 +1855,6 @@ pub(super) fn ai_build_order(
             })
             .last()
             .map(|(_, h)| h)
-    } else {
-        candidates().next_back().map(|(_, h)| h)
     };
     let Some(worker) = worker else {
         return Vec::new();
@@ -1857,6 +1863,7 @@ pub(super) fn ai_build_order(
         return Vec::new();
     };
     let hhou = human;
+    let orc = state.data.units.get(&type_id).is_some_and(|t| t.race == "orc");
     // A Graveyard's acolyte (c-SEA-4: acolyte 33563's of 135.432404).
     // PROVISIONAL: read on this one; its walk and kept records go as an altar's.
     // A Ziggurat's too when no other order is kept (c-SEA-4: 33563's 70895 ..
@@ -1884,8 +1891,7 @@ pub(super) fn ai_build_order(
         })
         .unwrap_or_default();
     let (worker_cleanup, worker_walk) = if type_id == otrb
-        || type_id == obar
-        || type_id == ofor
+        || orc && type_id != oalt
         || type_id == emow
         || type_id == edob
         || type_id == eaom
@@ -1906,7 +1912,7 @@ pub(super) fn ai_build_order(
                 if acolyte {
                     unit.entries.ai_harvest_cycle.clear();
                     cleanup.extend(acolyte_cycle);
-                } else if type_id == otrb || type_id == obar || type_id == ofor || hhou {
+                } else if orc || hhou {
                     cleanup = std::mem::take(&mut unit.entries.harvest_arrive);
                     cleanup.extend(std::mem::take(&mut unit.entries.order));
                 } else if type_id == emow || type_id == edob || type_id == eaom || type_id == eden {
@@ -1915,7 +1921,7 @@ pub(super) fn ai_build_order(
                     // 70024 .. 70018 at the Hunter's Hall of 155.595474).
                     cleanup = std::mem::take(&mut unit.entries.order);
                 }
-                if hhou || type_id == obar || type_id == ofor {
+                if hhou || orc && type_id != otrb {
                     // Its whole harvest order goes, the newest first (c-SEA-2:
                     // peasant 10566's 15301 .. 15291 at 15.768354).
                     let table = &state.table;
@@ -1995,20 +2001,12 @@ pub(super) fn ai_build_order(
     // order replacing the harvest order at its next movement update (c-SEA-1,
     // Orc peon vector, hub #15). An Undead builder takes a plain build order
     // below.
-    if matches!(
-        &type_id.to_be_bytes(),
-        b"oalt"
-            | b"eate"
-            | b"emow"
-            | b"edob"
-            | b"otrb"
-            | b"halt"
-            | b"hhou"
-            | b"hbar"
-            | b"hbla"
-            | b"obar"
-            | b"ofor"
-    ) {
+    if orc
+        || matches!(
+            &type_id.to_be_bytes(),
+            b"eate" | b"emow" | b"edob" | b"halt" | b"hhou" | b"hbar" | b"hbla"
+        )
+    {
         // A builder taken from its place at a haunted mine stops counting
         // there (SPEC-0029; c-SEA-1: acolyte 10269 at 31.430725).
         super::harvest::paid_order_given(state, worker, false);
@@ -2103,13 +2101,7 @@ pub(super) fn ai_build_order(
                 if real_of(d).abs() < ATTACK_ANGLE {
                     break;
                 }
-                h = wrapped(if real_of(d).abs() <= real_of(rate) {
-                    add(h, d)
-                } else if real_of(d) > 0.0 {
-                    add(h, rate)
-                } else {
-                    add(h, rate ^ SIGN)
-                });
+                h = turned(h, d, rate);
             }
             start[2] = h;
         }
@@ -3338,9 +3330,9 @@ fn immediate_order_taken(state: &mut State, h: u32, name: &str) -> bool {
             if done && let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
                 u.holding = name == "holdposition";
             }
-            // A hold-position order starts its weapon's and its acquisition's
-            // 0.01 s steps itself (c-SCA-1: the archer at 9.359430, both at
-            // 9.369429, hub #14).
+            // A hold-position order starts its Shadowmeld's and its
+            // acquisition's 0.01 s steps itself (c-SCA-1: the archer at
+            // 9.359430, both at 9.369429, hub #14).
             // PROVISIONAL: read for a unit attacking at the order; stop not read.
             if done && attacking && name == "holdposition" {
                 let q = add(
@@ -3351,7 +3343,7 @@ fn immediate_order_taken(state: &mut State, h: u32, name: &str) -> bool {
                     && u.acquire_phase != super::NO_PHASE
                 {
                     u.next_acquire = q;
-                    state.weapon_steps.push((q, h, false));
+                    state.hold_fades.push((q, h, false));
                 }
             }
             // Its building's growth stops at the order (c-SBZ-1: the farm
@@ -7321,25 +7313,28 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
     let tick = state.ticks;
     // Below `bound`, as the bits of a positive float grow with it.
     let next_clock = bound.map_or(add(state.move_clock, crate::timers::TICK), |b| b - 1);
-    // Weapon steps that start a countdown's step 0.5 s on (c-SCA-1: the
-    // archer's of 24.636866, its countdown at 25.136782, hub #14).
-    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.weapon_resets)
+    // The fade of a holding unit 0.5 s after it dropped its target (c-SCA-1:
+    // the archer's of 24.636866 at 25.136782, hub #14).
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.hold_target_drops)
         .into_iter()
         .partition(|&(q, _)| real_of(q) <= real_of(next_clock));
-    state.weapon_resets = later;
+    state.hold_target_drops = later;
     for (q, h) in due {
-        state.weapon_steps.push((add(q, WEAPON_STEP), h, true));
+        state.hold_fades.push((add(q, HOLD_FADE_STEP), h, true));
     }
-    // Weapon steps due: a cooldown countdown (a rate part and its watch),
-    // let go at the next step 0.01 s on (c-SCA-1: 1236, 1237 of the archer),
-    // or run out over the cooldown (1654, 1655 at 25.136782 .. 26.635380).
-    // PROVISIONAL: the countdown's end read as the step plus the cooldown.
-    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.weapon_steps)
+    // The fades of holding units with Shadowmeld at night (SPEC-0017,
+    // "Hiding at night"): let go at the next step 0.01 s on (c-SCA-1: 1236,
+    // 1237 of the archer), or run out (1654, 1655 at 25.136782 .. 26.635380).
+    // Any other unit's are `widgets::idle_fades_due`'s.
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.hold_fades)
         .into_iter()
         .partition(|&(q, _, _)| real_of(q) <= real_of(next_clock));
-    state.weapon_steps = later;
+    state.hold_fades = later;
     for (q, h, runs) in due {
-        // A countdown due with the unit's acquisition step, an enemy in its
+        if !state.night || !super::widgets::has_shadowmeld(state, h) {
+            continue;
+        }
+        // A fade due with the unit's acquisition step, an enemy in its
         // reach, is not made: the acquisition comes first (c-SCA-1: the
         // archer at 39.386570).
         // PROVISIONAL: read for one holding unit.
@@ -7357,19 +7352,15 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         }
         state.table_at(q);
         let now = state.table.now;
-        let rate = state.table.take(now, "unit state: rate part");
-        let watch = state.table.take(now, "unit state: limit watch");
-        let cooldown = state
-            .unit(Some(h))
-            .and_then(|u| state.data.units.get(&u.type_id))
-            .and_then(|t| t.weapon.as_ref())
-            .map(|w| w.cooldown);
-        let end = match cooldown {
-            Some(c) if runs => add(q, c),
-            _ => add(add(q, AFTER_DEATH), crate::timers::MIN_TIMEOUT),
+        let rate = state.table.take(now, "Shadowmeld: fade");
+        let watch = state.table.take(now, "Shadowmeld: fade");
+        let end = if runs {
+            add(q, super::widgets::FADE_TIME)
+        } else {
+            add(add(q, AFTER_DEATH), crate::timers::MIN_TIMEOUT)
         };
-        state.table.free_at_q(end, rate, "unit state: rate part");
-        state.table.free_at_q(end, watch, "unit state: limit watch");
+        state.table.free_at_q(end, rate, "Shadowmeld: fade");
+        state.table.free_at_q(end, watch, "Shadowmeld: fade");
         state.table.now = tick;
     }
     let alive: BTreeSet<u32> = state
@@ -9287,10 +9278,10 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
         let holding = state.unit(Some(h)).is_some_and(|u| u.holding);
         if holding && !in_reach {
             super::table::hold_target_lost(state, h);
-            // Its weapon's step 0.01 s on (c-SCA-1: 24.636866, hub #14).
+            // Its Shadowmeld's step 0.01 s on (c-SCA-1: 24.636866, hub #14).
             let end = state.unit(Some(h)).map(|u| u.cooldown_end);
             if let Some(end) = end {
-                state.weapon_resets.push((add(end, AFTER_DEATH), h));
+                state.hold_target_drops.push((add(end, AFTER_DEATH), h));
             }
             // Its acquisition steps run from 0.01 s on, every 0.5 s (c-SCA-1:
             // the archer's of 36.639957 and 37.139957, hub #14).
@@ -10005,6 +9996,18 @@ mod tests {
     }
 }
 
+/// `heading` after one update's turn by `off` at most `rate`.
+pub(super) fn turned(heading: u32, off: u32, rate: u32) -> u32 {
+    let step = if real_of(off).abs() <= real_of(rate) {
+        off
+    } else if real_of(off) > 0.0 {
+        rate
+    } else {
+        rate ^ SIGN
+    };
+    wrapped(add(heading, step))
+}
+
 /// Whether unit `h` is on its captain's move to `target` already (the
 /// AI's move order, shown as 851988).
 pub(super) fn on_captain_move(state: &State, h: u32, target: [u32; 2]) -> bool {
@@ -10154,10 +10157,12 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         .unit(Some(worker))
         .and_then(|u| state.data.units.get(&u.type_id))
         .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
-    let other = matches!(
-        &type_id.to_be_bytes(),
-        b"oalt" | b"eate" | b"emow" | b"otrb" | b"halt" | b"hhou" | b"hbar" | b"hbla" | b"obar" | b"ofor"
-    );
+    let orc = state.data.units.get(&type_id).is_some_and(|t| t.race == "orc");
+    let other = orc
+        || matches!(
+            &type_id.to_be_bytes(),
+            b"eate" | b"emow" | b"halt" | b"hhou" | b"hbar" | b"hbla"
+        );
     let wisp = type_id == i32::from_be_bytes(*b"emow");
     state.table.ai_hall_constructing = type_id == i32::from_be_bytes(*b"edob");
     state.table.ai_constructing = undead;

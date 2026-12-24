@@ -108,6 +108,8 @@ pub struct Harvest {
     switch_at: Option<u64>,
     /// The tree held by another wisp a wisp switches from.
     wisp_switch: Option<u32>,
+    /// The tick it reached that tree, turning to it from the next update on.
+    wisp_held_at: u64,
     /// Out of a mine once and gathering since: its cells block only the
     /// placing of buildings (SPEC-0029, "Workers in the gathering cycle
     /// do not block each other").
@@ -2618,6 +2620,8 @@ fn take_another_tree(state: &mut State, h: u32, from_tree: bool) {
         .units
         .get(&u.type_id)
         .map_or(0, |t| crate::path::size_class(t.collision));
+    // A wisp's are those within 900 of itself (c-SEA-4: 42666 at 217.486771).
+    let near = if is_wisp(state, h) { [u.x, u.y] } else { [cx, cy] };
     let mut trees: Vec<u32> = state
         .objects
         .iter()
@@ -2628,8 +2632,8 @@ fn take_another_tree(state: &mut State, h: u32, from_tree: bool) {
         .filter(|&(_, o)| match o {
             Object::Destructable(d) => {
                 let (dx, dy) = (
-                    f32::from_bits(d.x) - f32::from_bits(cx),
-                    f32::from_bits(d.y) - f32::from_bits(cy),
+                    f32::from_bits(d.x) - f32::from_bits(near[0]),
+                    f32::from_bits(d.y) - f32::from_bits(near[1]),
                 );
                 dx * dx + dy * dy <= OTHER_TREES * OTHER_TREES
             }
@@ -3752,8 +3756,12 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
         state.paths.remove(&h);
         if taken {
             let mut g = get(state, h).unwrap_or_default();
-            g.switch_at = Some(state.ticks);
+            g.wisp_held_at = state.ticks;
             g.wisp_switch = Some(tree);
+            // Off the tree's own point it turns there first, as its second
+            // walk does (`wisps_turn`).
+            let turned = off_tree(state, h, tree).is_none_or(|(d, _)| f32::from_bits(d).abs() <= TREE_ANGLE);
+            g.switch_at = turned.then_some(state.ticks);
             set(state, h, Some(g));
             wisp_switched(state, h);
         }
@@ -4208,6 +4216,58 @@ pub(super) fn first_turn_back(state: &State) -> Option<u32> {
 /// Whether worker `h` is in its gathering cycle (past its first work).
 pub(super) fn cycling(state: &State, h: u32) -> bool {
     get(state, h).is_some_and(|g| g.cycling)
+}
+
+/// How near its direction to a tree's point a wisp has to face (SPEC-0029,
+/// "Night Elf: wisps on trees").
+const TREE_ANGLE: f32 = 0.2;
+
+/// The angle from wisp `h`'s heading to tree `tree`'s own point, and its turn
+/// rate.
+fn off_tree(state: &State, h: u32, tree: u32) -> Option<(u32, u32)> {
+    let u = state.unit(Some(h))?;
+    let [x, y] = position(state, tree)?;
+    let to = movement::angle(sub(x, u.x), sub(y, u.y));
+    let rate = state.data.units.get(&u.type_id)?.turn_rate;
+    Some((super::facing::angle_difference(to, u.facing), rate))
+}
+
+/// The wisps at a tree another wisp sits in, not yet facing it, turn to its own
+/// point at each update cycle, 0.6 rad at most, and take another tree at the
+/// first that starts within 0.2 rad of it (SPEC-0029, "Night Elf: wisps on
+/// trees"; c-SEA-4: wisp 42666 from 217.396957 to 217.486771; 43612 at once
+/// at 95.335815, facing tree 8600).
+/// PROVISIONAL: its second walk's searches are not made; a path of more than
+/// its own place is not read.
+pub(super) fn wisps_turn(state: &mut State) {
+    let turning: Vec<(u32, u32)> = state
+        .units
+        .iter()
+        .filter_map(|&h| {
+            let g = get(state, h)
+                .filter(|g| g.switch_at.is_none() && g.wisp_held_at < state.ticks)?;
+            state.unit(Some(h)).filter(|u| u.alive && u.movement.is_none())?;
+
+            Some((h, g.wisp_switch?))
+        })
+        .collect();
+    for (h, tree) in turning {
+        let Some((d, rate)) = off_tree(state, h, tree) else {
+            continue;
+        };
+        if f32::from_bits(d).abs() <= TREE_ANGLE {
+            if let Some(mut g) = get(state, h) {
+                g.switch_at = Some(state.ticks);
+                set(state, h, Some(g));
+            }
+            wisp_switched(state, h);
+            continue;
+        }
+        let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
+            continue;
+        };
+        u.facing = movement::turned(u.facing, d, rate);
+    }
 }
 
 /// Wisp `h`, at a tree another wisp sits in (`sit_on_tree`), takes another

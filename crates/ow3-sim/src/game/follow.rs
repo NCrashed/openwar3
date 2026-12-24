@@ -3108,9 +3108,14 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             state.budget.window_high[kind] += cost;
         }
         // After a block only the local search runs again, not held by the
-        // high-level window (c-SEA-4: the Undead agent at 178.038803).
+        // high-level window (c-SEA-4: the Undead agent at 178.038803). Nor is
+        // the search to the next W of a walk it has (SPEC-0027, "While the
+        // group walks home"; c-SEA-4: the Human agent at 207.018539).
         let reblocked = std::mem::take(&mut agent.reblocked);
-        if !reblocked && state.budget.window_high[kind] > CAPTAIN_BUDGET {
+        if !reblocked
+            && agent.walk.is_empty()
+            && state.budget.window_high[kind] > CAPTAIN_BUDGET
+        {
             return;
         }
         let others = others(state, agent.handle);
@@ -3137,13 +3142,14 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             next_segment(&waypoints, 0).1.unwrap_or(w)
         };
         agent.segment = segment;
-        // Held after a long search as a unit is, it stands and turns to its
-        // segment goal (SPEC-0021; c-SEA-4: the Orc agent searching at
-        // 211.998184, ordered again at 212.0, its next search at 212.297562).
+        // Held after a long search as a unit is, it stands and turns to W
+        // (SPEC-0021; c-SEA-4: the Orc agent searching at 211.998184, ordered
+        // again at 212.0, its next search at 212.297562; the Human one at
+        // 207.018539, to (5936, -8144)).
         if state.ticks < agent.hold_until {
             agent.reblocked = reblocked;
             let velocity = std::mem::take(&mut agent.velocity);
-            agent.heading = agent_turn(agent, velocity, to_world(segment));
+            agent.heading = agent_turn(agent, velocity, to_world(w));
             agent.ready = false;
             return;
         }

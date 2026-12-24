@@ -1298,13 +1298,13 @@ pub struct State {
     /// Construction starts whose rest waits for their event's triggers:
     /// worker, building, whether it turns to it first.
     pending_starts: Vec<(u32, u32, bool)>,
-    /// Weapon steps that make a cooldown countdown (hub #14): its time,
-    /// the unit, and whether the countdown runs its whole cooldown (else
-    /// it is let go 0.01 s on, as after a hold-position order).
-    weapon_steps: Vec<(u32, u32, bool)>,
-    /// Weapon steps that start a countdown's step 0.5 s on (a holding
-    /// unit that dropped its target, c-SCA-1 at 24.636866, hub #14).
-    weapon_resets: Vec<(u32, u32)>,
+    /// The fades of holding units with Shadowmeld to start: the time, the
+    /// unit, and whether the fade runs its whole length (else it is let go
+    /// 0.01 s on, as after a hold-position order).
+    hold_fades: Vec<(u32, u32, bool)>,
+    /// Holding units that dropped their target, whose fade starts 0.5 s
+    /// after the time (c-SCA-1 at 24.636866).
+    hold_target_drops: Vec<(u32, u32)>,
     /// Units whose cast's end ran before this tick's updates.
     early_ends: Vec<u32>,
     pub(super) call_only: bool,
@@ -1573,6 +1573,11 @@ pub struct State {
     captain_targets_at: u32,
     /// The world clock at which the last night fell.
     pub(super) night_at: u32,
+    /// The units with Shadowmeld, whether each was idle at the start of the
+    /// tick (`widgets::idle_fades_seen`).
+    idle_hiders: BTreeMap<u32, bool>,
+    /// The fades of units idle later in the night (`widgets::IdleFade`).
+    idle_fades: BTreeMap<u32, widgets::IdleFade>,
     /// Workers pushed aside, with the tick (`harvest::push_aside`).
     pub(super) pushed: BTreeMap<u32, u64>,
     /// Workers pushed off their mine, standing to the tick given
@@ -1823,8 +1828,8 @@ impl State {
             tranquilities: Vec::new(),
             bladestorms: Vec::new(),
             pending_starts: Vec::new(),
-            weapon_steps: Vec::new(),
-            weapon_resets: Vec::new(),
+            hold_fades: Vec::new(),
+            hold_target_drops: Vec::new(),
             early_ends: Vec::new(),
             call_only: false,
             victim_only: false,
@@ -1923,6 +1928,8 @@ impl State {
             blight: blight::Blight::default(),
             captain_targets_at: 0,
             night_at: 0,
+            idle_hiders: BTreeMap::new(),
+            idle_fades: BTreeMap::new(),
             pushed: BTreeMap::new(),
             pushed_off: BTreeMap::new(),
             wait_fails: Vec::new(),
@@ -2874,6 +2881,7 @@ impl<'a> Game<'a> {
             let tick = state.ticks;
             state.table.now = tick;
             state.swing_cap = cast::first_step_q(&state);
+            widgets::idle_fades_seen(&mut state);
             // The world clock of this tick, for the lists of the game.
             let clock = state.timers.time();
             if let Some(c) = state.table.clocks.as_mut() {
@@ -2890,9 +2898,12 @@ impl<'a> Game<'a> {
                     state.table.defer(e, "building: dispel");
                 }
             }
+            // The tick of an update cycle is told ahead to about one tick: each
+            // goes at the cycle nearest to its own.
+            let near = if update.is_some() { tick + 2 } else { tick };
             let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.late_frees)
                 .into_iter()
-                .partition(|&(at, _)| at <= tick);
+                .partition(|&(at, _)| at <= near);
             state.table.late_frees = later;
             // At the movement update of the tick, the critters due before it
             // first (`Game::tick`; c-SEA-4: nsea 41006 at q 146.330185 before
@@ -3172,9 +3183,18 @@ impl<'a> Game<'a> {
         }
         table::captain_agent_arrivals(&mut self.state.borrow_mut());
         table::shop_scans(&mut self.state.borrow_mut());
-        late_records_freed(&mut self.state.borrow_mut());
+        // They go at an update cycle alone (c-SEA-4: 91385, then the walk
+        // 90919, 90918, then 90785, 90784 at 214.278442, the order of
+        // 214.263474).
+        if at.is_some() {
+            late_records_freed(&mut self.state.borrow_mut());
+        }
         movement::updates(&mut self.vm, &mut self.state.borrow_mut());
-        late_records_freed(&mut self.state.borrow_mut());
+        if at.is_some() {
+            // A tree taken there is walked to from the next cycle on.
+            harvest::wisps_turn(&mut self.state.borrow_mut());
+            late_records_freed(&mut self.state.borrow_mut());
+        }
         // The AI threads due after the update cycle of this tick.
         if elapsed > 0 && update.is_some() {
             self.ai.borrow_mut().resume_due(&self.state, in_step);
@@ -3268,6 +3288,7 @@ impl<'a> Game<'a> {
             widgets::critters_before(&mut self.state.borrow_mut(), first_step);
         }
         captain_targets_checked(&mut self.state.borrow_mut(), None);
+        widgets::idle_fades_due(&mut self.state.borrow_mut());
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
@@ -8231,6 +8252,11 @@ fn late_records_freed(state: &mut State) {
     // visits free (`table::cluster_walks_flushed`).
     let newest = table::newest_visited_walk(state);
     for e in due {
+        if let Some(i) = state.table.late_batched.iter().position(|&w| w == e) {
+            state.table.late_batched.remove(i);
+            state.table.defer(e, "captain: late record");
+            continue;
+        }
         if let Some(i) = state.table.cluster_walks.iter().position(|&w| w == e) {
             state.table.cluster_walks.remove(i);
             if newest.is_some_and(|n| n > state.table.creation_of(e)) {
@@ -8604,9 +8630,10 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2]) {
         .attack_pairs
         .insert(key, pair)
         .unwrap_or_default();
-    let next = state.ticks + 1;
+    let next = movement::next_update_tick(state);
     for &e in old.iter().rev() {
         state.table.late_frees.push((next, e));
+        state.table.cluster_walks.push(e);
     }
     // The newest go first (c-SEA-4: 90779, 90778, 90777, 90690, 90689 at
     // 211.998184).

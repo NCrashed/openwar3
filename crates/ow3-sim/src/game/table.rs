@@ -292,6 +292,8 @@ pub struct ObjectTable {
     /// The kept parts of the re-orders at a target's death
     /// (`captain_target_died`), freed from the last at the next one.
     pub reorder_parts: std::collections::BTreeSet<u32>,
+    /// Those of `late_frees` freed 0.0001 s after the update of their tick.
+    pub late_batched: Vec<u32>,
     /// Those of `late_frees` freed at their clusters' updates in the pathing
     /// pass: after the newer walks visited there (`cluster_walks_flushed`).
     pub cluster_walks: Vec<u32>,
@@ -478,6 +480,7 @@ impl ObjectTable {
             timed_q: Vec::new(),
             dispel_marks: Vec::new(),
             late_frees: Vec::new(),
+            late_batched: Vec::new(),
             reorder_parts: std::collections::BTreeSet::new(),
             cluster_walks: Vec::new(),
             cluster_due: Vec::new(),
@@ -3675,9 +3678,10 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                         .attack_pairs
                         .insert(key, arrival.iter().skip(1).copied().collect())
                         .unwrap_or_default();
-                    let next = state.ticks + 1;
+                    let next = super::movement::next_update_tick(state);
                     for &e in old.iter().rev() {
                         state.table.late_frees.push((next, e));
+                        state.table.cluster_walks.push(e);
                     }
                     if let Some(&point) = state.ai_attack_points.get(&key) {
                         let speed = super::attack_agent_speed(state, key, point);
@@ -3840,7 +3844,11 @@ pub(super) fn captain_group_walk(state: &mut super::State, key: i32) {
     state.table.free(tick, helper, "AI captain: agent walk");
     let group = state.table.take(tick, "AI captain: cluster group");
     let old = state.table.attack_pairs.insert(key, pair).unwrap_or_default();
-    let next = state.ticks + 1;
+    let next = super::movement::next_update_tick(state);
+    // The old pair at its place among the walks freed there, the newest first
+    // (c-SEA-4: peasant 43759's 90919, 90918 before 90785, 90784 at
+    // 214.278442).
+    state.table.cluster_walks.extend(old.iter().copied());
     for e in [group].into_iter().chain(old.into_iter().rev()) {
         state.table.late_frees.push((next, e));
     }
@@ -13996,7 +14004,12 @@ pub(super) fn beetles_ordered(state: &mut super::State, h: u32) {
     for &e in transients.iter().rev() {
         state.table.defer(e, "beetles: order");
     }
+    // 0.0001 s after the second update from the one at the order or next after
+    // it, behind the walks freed there and ahead of the others of that time
+    // (c-SEA-4: 80412 at 181.132462, before 79716, ordered at 181.062515;
+    // 83102 at 187.608994, ordered at the update of 187.549026).
     state.table.late_frees.push((state.ticks + 14, task_target));
+    state.table.late_batched.push(task_target);
     if let Some(e) = entries(state, h) {
         // They go at the order's end from the last, the target last
         // (c-SEA-4: 80411 .. 80408, 80406 at 182.629257).

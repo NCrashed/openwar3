@@ -146,6 +146,7 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             let from = s.table.deferred_count();
             super::harvest::pay_mines_before_engine(&mut s, clock, key.0);
             s.table.flush_due_since(from, tick);
+            s.table.flush_clock(tick, key.0);
             worker_frees = None;
             last = None;
         }

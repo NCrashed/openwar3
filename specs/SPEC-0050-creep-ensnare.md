@@ -34,14 +34,29 @@ tested further.
 
 The cast comes from a **range event of the ability**:
 
-- About every 0.5 s (seen at 171.000 and 171.500, queue times 171.003
-  and 171.502), the ability of each such creep is handed units near it.
-  It is handed only units that are new in that range since the
-  previous run: troll 40642 got 42830 and 43414 at 171.0, then 42460
-  and 42894 at 171.5.
-- The range was not read exactly. Units were handed at 630.05 and
-  659.10 from the creep's centre. 42460 was not handed at 171.0, when
-  it was about 135 farther away.
+- The ability of each such creep watches the units near it. The watch
+  runs every 0.5 s from the moment it is made: when the creep wakes
+  (SPEC-0030), and before the first sleep most likely at the map's start
+  (runs at 171.0, 171.5). In `c-SEA-4` the camp woken at
+  219.856842 has its runs due at 220.356842, 220.856842, 221.356842 and
+  so on, each in the first tick at or after that; the camp woken at
+  234.790787 at 235.290787. Creeps woken together run in wake order
+  (35710, 39916, 40034). Nothing is handed at the wake itself.
+- A run hands the ability every unit that is in range now and was not in
+  range at the previous run. The first run after the wake hands all that
+  are in range.
+- In range: the distance between centres is less than 700 + the
+  collision size of the unit handed. The creep's own size is not added.
+  Units were handed at 710.7, 713.7 (ghouls) and 726.2 (Crypt Lord).
+- **The order of the units** is the visiting order of the call for help
+  (SPEC-0019, cells of 256) taken backwards: the row with the highest y
+  first, in a row the highest x first, in a cell the unit that entered it
+  first. A unit whose body lies over several cells counts in the lowest
+  of them (lowest row, then lowest column). It is not the order of
+  distance. This gives all six runs with several units in the vector
+  `c-SEA-4.ensnare-range-events-219.80-236.05.tsv`, and 42460 before
+  42894 at 171.5. The order inside a cell is taken from SPEC-0019; the
+  times of entry were not read.
 
 ### The decision
 
@@ -54,14 +69,32 @@ For each unit handed, a cast request is made when all of these hold:
    request was made;
 4. the unit is not an ally of the creep.
 
-No draw is made. Requests go into a queue of the neutral player's
-computer AI. That queue is carried out a moment later in its own
-event: at 171.503387, after the requests of 171.502396. The creep is
-ordered at the first request. At 171.5 two requests were queued for
-40642, for 42460 and then 42894; it was ordered to ensnare 42460. Why
-42460 was handed before 42894 was not read. The rating rule of
-SPEC-0048 (row 18, "not ensnared") is for target choice of attacks,
-not for this.
+No draw is made. The request goes to the computer AI of the neutral
+player:
+
+- **An accepted request starts a pause of 1.0 s for the whole player.**
+  While it runs, every request is refused, whichever creep, camp, target
+  or spell it is for. A refused request is lost: the unit is not handed
+  again while it stays in range.
+- So of the creeps and units of one run, the first creep in the order of
+  the runs gets the order, on the first unit handed to it that is not an
+  ally. At 171.502396 that was 40642 on 42460 (42894 refused); at
+  220.360794 it was 35710 on 39552, and the requests of 39916 and 40034
+  for the same units were refused, although all their tests passed.
+- The pause runs from the tick of the request: accepted at 220.360794,
+  it still refused a request at 221.358719.
+- The accepted request is carried out in the same tick, in its own event
+  after the runs (220.361786, after the requests of 220.360794). The
+  order is given if the target is still valid for the spell.
+- The length depends on a setting of the computer player: 1.0 s here,
+  with other values 3.0 s or no pause. Most likely the difficulty (easy
+  3.0, normal 1.0, harder none); only 1.0 was seen.
+- Without a running pause two more rules would apply (read, not seen at
+  work): a second request of the same creep replaces its first, and a
+  request for a target that another creep has asked for is refused.
+
+The rating rule of SPEC-0048 (row 18, "not ensnared") is for target
+choice of attacks, not for this.
 
 ### The cast
 
@@ -235,10 +268,15 @@ not for this.
   40672 had its units handed at 171.0, before the camp acquired, and
   was not handed new units after that up to 176.6, so it did not cast.
 
+- **An order without a cast.** 40034 was ordered on Crypt Lord 43213 at
+  221.857681 and never started the cast: at 226.358322 it attacks 42460
+  again and its spell is still ready. The end of that order was not read.
+
 ## Open questions
 
-1. The radius of the range event and its exact period and phase.
-2. The order of the units handed in one event (42460 before 42894).
+1. Which setting picks the pause of 3.0 s, 1.0 s or none, and whether
+   the neutral player always has 1.0 s.
+2. Why 40034's Ensnare order of 221.857681 ended without a cast.
 3. The exact use of `DataA` and `DataB` (`DataC` is the melee range of a
    held unit, see the edge cases).
 4. What the creep does right after the order's end (173.71): most
@@ -253,6 +291,9 @@ not for this.
   176.6, the computer AI's queue and order, and every record of the
   cast.
 
+- The same, 2026-12-24: every run of the watch, request, pause and
+  Ensnare order of the woken camps, 219.80 .. 236.05.
+
 ## Verification
 
 1. `c-SEA-4`: troll 40642 is ordered to ensnare ghoul 42460 at
@@ -260,3 +301,7 @@ not for this.
    173.498245.
 2. Vector `c-SEA-4.creep-ensnare-171-176.tsv`: every unit handed to the
    trappers' Ensnare, with the test results.
+3. Vector `c-SEA-4.ensnare-range-events-219.80-236.05.tsv`: every unit
+   handed, with the result of the request. Ensnare orders in it: 35710
+   on 39552 (220.360794), 40034 on 43213 (221.857681), 39916 on 42830
+   (226.358322), 35938 on 42667 (235.294739).

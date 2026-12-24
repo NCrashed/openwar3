@@ -6177,10 +6177,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             if assault_member && on_captain_walk && m.order == Order::Point {
                 let mut kept = m;
                 kept.arrived = false;
+                kept.gave_up = false;
                 // Its next search keeps that walk (c-SEA-4: ghoul 42830's of
                 // 162.950180, no record taken).
                 u.entries.walk_ready = true;
                 u.movement = Some(kept);
+                follow::mark_spent(state, h);
                 still.push(h);
                 continue;
             }

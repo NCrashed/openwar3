@@ -1467,6 +1467,8 @@ fn decide(
         // "Waypoints on the way"; c-SEA-4: the Blood Mage at 200.542007, from
         // the captain's place to (2768, -7728), searched at 200.781509).
         if walker.chase.is_none() {
+            // The mark of reach was for the old goal.
+            follow.touching = false;
             let (j, w) = next_segment(&waypoints, 0);
             let old_w = follow.stop_at.unwrap_or(follow.order);
             follow.cluster = waypoints.clone();
@@ -1518,16 +1520,6 @@ fn decide(
         let (dx, dy) = (sub(place[0], walker.here[0]), sub(place[1], walker.here[1]));
         let off = super::facing::angle_difference(super::movement::angle(dx, dy), direction);
         let in_reach = super::movement::within_reach(walker.here, place, reach);
-        // The mark of reach of a walk to the captain goes when its agent is put
-        // elsewhere (c-SEA-4: beetle 39552, marked at 201.380264, blocked at
-        // 201.440140 after the agent's new place of 201.430161).
-        if follow.touching
-            && walker.chase.is_none()
-            && !shared.captain.is_empty()
-            && !touches(&shared.captain, at, class)
-        {
-            follow.touching = false;
-        }
         if in_reach || follow.touching {
             // Not yet turned to it: it stands and turns this update
             // (c-RYP-1: peasant 5 at 1009, arrived at 1015).
@@ -3415,5 +3407,16 @@ pub(super) fn segment_reached(state: &mut State, h: u32) {
 pub(super) fn wait_dropped(state: &mut State, h: u32) {
     if let Some(f) = state.paths.get_mut(&h) {
         f.wait = 0;
+    }
+}
+
+/// Unit `h` arrived by its mark of reach at its captain's agent: the mark goes,
+/// so its next update blocks it once the agent has walked on (SPEC-0027, "The
+/// group order on the captain unit"; c-SEA-4: the Crypt Lord marked at
+/// 204.379028, arrived at 204.558655, blocked at 204.588593; beetle 39552 marked
+/// at 201.380264, blocked at 201.440140).
+pub(super) fn mark_spent(state: &mut State, h: u32) {
+    if let Some(f) = state.paths.get_mut(&h) {
+        f.touching = false;
     }
 }

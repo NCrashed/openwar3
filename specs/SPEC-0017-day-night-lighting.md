@@ -179,6 +179,19 @@ Each unit in its turn, at dusk:
    and not hidden yet starts to fade: a part that grows by 0.4 per
    second, and an alarm at 1.0. Both end 2.5 s later. A unit that is
    attacking does not start.
+   The 2.5 s is `DataB1` of `Ashm`.
+   - **Becoming idle later in the night** starts the fade too: 0.01 s
+     after the unit's last order ends, two records (the fade part and
+     its done alarm). It lasts 1.5 s (`DataA1`), then both go.
+     `c-SEA-4`: `earc` 40021, order ended at 219.796967, records at
+     219.806946, freed at 221.305527; the same length for `earc` 40844
+     and 42659 (218.509644, 218.789062) and for `earc` 39111 and `Emoo`
+     42414 (218.908813).
+   - A new order ends an unfinished fade 0.01 s after it: 40021, fade
+     from 217.257248, ordered at 217.596542, both records freed at
+     217.606613.
+   - By day an idle unit starts none (arrivals of 124.944542,
+     126.503685, 146.269867 and 166.403).
 4. **Sleep** of creeps (SPEC-0030).
 
 Dawn runs through the units the same way with `sight` in place of

@@ -326,6 +326,23 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   40672 at 170.424637, then every 0.5 s) found no unit in range until
   171.028381, when 35748 took ghoul 43329 and its camp (40672, 40642)
   took the same target.
+- **The creep of `AttackMoveKill` itself, `c-SEA-4` 217.500000** (vectors
+  `c-SEA-4.undead-captain-events-210.43-219.50.tsv`,
+  `c-SEA-4.undead-group-tracks-217.22-219.83.tsv`). The script had named
+  creep 35710 at 210.43, 213.43 and 216.43; until 217.5 the captain walks
+  toward it without an attack target.
+  - The larger checks hand the creep earlier (1375 at 213.0, 1175 at
+    214.0, 975 at 215.0) and nothing follows. The small check does it:
+    the creep is 458.4 from the agent at 217.5, and was outside 487.5 at
+    217.0.
+  - The creep becomes the attack target and the group order follows at
+    once, although only 4 of 7 members are ready: the agent's new walk
+    (reach 200 to the creep), then the attack-move (851983, the creep's
+    place) in formation for all seven. The agent is not put next to a
+    member.
+  - The members were on `move` to the captain unit, so each gets a full
+    new order. At the agent's arrival (218.629395) the order is the same
+    and each member keeps it, with one new order record.
 - At 168.0 the small check handed a member that was new to it (42460)
   and no order followed. So most likely the order needs an enemy among
   the handed units; a creep camp unit counts. Whether a unit of an

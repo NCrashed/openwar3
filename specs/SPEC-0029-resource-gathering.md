@@ -1215,6 +1215,23 @@ with `Aenc` (`DataA` 5) and pays with `Aegm` (`DataA` 10). Read in
    is taken is put on another tree nearby (wisp 6, ordered to tree 0
    at (-704, 448) after wisp 7 sat on it, was put on tree 1 at
    (-704, 576), 128 away).
+   - The other tree comes after a second walk (`c-SEA-4` wisp 42666,
+     AI wood order on tree 8572, which wisp 43575 holds):
+     - 217.396957: the walk to the point near the tree passes its reach
+       test. No records are taken and no tree is chosen yet.
+     - 217.426895: a new walk to the tree's own point (8512, -5440). Its
+       path has one point, so the wisp stands and turns, 0.6 rad per
+       update.
+     - 217.486771: it points at the tree and the reach test passes. In
+       this update it gets a harvest order (852018) on the new tree.
+       There is no 0.5 s delay.
+   - The search is the one of "Another tree" (visiting order, limit 32,
+     then the removal count plus 16), with two differences, both read in
+     this one search:
+     - trees held by another wisp are not candidates (four were in range);
+     - the 900 is measured from the wisp, not from the tree it leaves.
+   - On the new, free tree it stops at its path's end at 217.731262 and
+     is put on the tree at the next update, turned to it.
 2. From the moment it is put on the tree, the owner gets 5 lumber
    (`Awha` `DataA`) every 8 s (`Dur`): 1600 or 1601 ticks. In
    `c-SDC-1` wisp 7 was put on its tree at tick 1151 and wisp 6 at

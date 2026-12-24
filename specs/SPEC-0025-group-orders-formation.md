@@ -27,13 +27,42 @@ angle function of SPEC-0018 ("Angle of a vector"), with
 
 ### Clusters
 
-The ordered units (at most 12) are split into clusters: a unit joins the
-cluster of another one when their distance is at most 40 cells (90 with
-a flag of the order that was not seen set), and so on transitively (a
-connected component). The distance is the integer part of the straight
-distance in cells for units without hierarchical paths and a path
-distance otherwise. Only single clusters were observed; the splitting
-is read from the code and not tested.
+The ordered units (at most 12 per walk request) are split into clusters:
+two units are joined when their distance is at most a limit, and so on
+transitively (a connected component).
+
+- **Distance.** For units with hierarchical paths: the high-level path
+  from one unit to the other, cost = the sum over its legs of
+  `isqrt(4 * (dx^2 + dy^2))`, `dx`, `dy` in high-level squares of 64
+  world units (so about cells of 32). A search that ends at its iteration
+  limit means "not joined" (read, no case). For units without
+  hierarchical paths: the integer part of the straight distance in cells
+  (read, no case).
+- **Limit.** 40, with at most 60 iterations. For the ready members of an
+  AI captain's group order (below): 90, with at most 150 iterations.
+- **Order of the tests.** The first unit of the request starts a cluster.
+  The unit just added tests the remaining units in request order; a unit
+  it adds makes its own tests before the earlier one goes on. The first
+  remaining unit then starts the next cluster.
+- **Records.** One walk helper per request, freed when the clusters are
+  made. The clusters (and their paths) are made when the last unit of the
+  request has its order parts, in the order they were found.
+
+**Group order of an AI captain.** The members inside the captain's inner
+range (SPEC-0027, the ready ones) go into one request, the others into a
+second one; units of different requests are never compared. The first
+request has the limit 90 and a cluster group (the shared speed limit);
+the second has the limit 40 and, at 217.5 below, no cluster group. Two
+group orders to the captain unit (162.431259 and 223.763718 in `c-SEA-4`)
+also have the limit 40, but with a cluster group.
+
+Example (`c-SEA-4`, 217.500000, Undead, seven members): ready 42894,
+33702, 42460, 39552 with costs 8, 13, 2: one cluster. The others 43414,
+42830, 43213: 43414-42830 51 (no), 43414-43213 5 (yes), 43213-42830 51
+(no): two clusters, though the straight distances to 42830 are only about
+35 and 31 cells. At 224.0 a Human pair is joined at cost 46 with the
+limit 90. All requests of two or more units up to 235.0 are in
+`c-SEA-4.walk-requests-pairs-0-235.tsv`; 217.5 is the only split.
 
 Each cluster gets the order point as its goal `T`.
 
@@ -392,8 +421,9 @@ would (SPEC-0018). The cluster then limits it:
 
 - If no member is held and no member has reached its place, the group
   speed is the smallest speed limit (`spd`) of the members; otherwise
-  there is no group speed. (A shared limit over several clusters of one
-  order also exists; not studied.)
+  there is no group speed. (A shared limit over the clusters of one
+  captain order also exists; in the one split order read, `c-SEA-4`
+  217.5, it had no effect, all members having speed 270.)
   "Reached its place" includes the arrival tests of this same update
   (SPEC-0019, "Arrival at the member's place", made on the position
   after this update's step). All members of the cluster are tested
@@ -728,15 +758,16 @@ one as they arrived.
 ## Open questions
 
 1. The flagged rule of "Group speed" (0.95 of the leader's speed) and
-   the shared limit over several clusters.
+   the value of the shared limit over several clusters.
 2. The member states that start the 66-update countdown, and how the
    look-ahead decides "blocked" for group members (SPEC-0021).
 3. How a member's own path to its place is searched (members also
    search their own paths; their targets move with the cluster's
    waypoint), and what happens when units join or leave a cluster other
    than by arriving.
-4. Cluster splitting with distant units, and the path distance used for
-   units with hierarchical paths.
+4. Cluster splitting: one split was seen (`c-SEA-4`, 217.5). Not seen: a
+   user order that splits, a search that ends at its iteration limit,
+   units without hierarchical paths.
 
 ## Sources
 

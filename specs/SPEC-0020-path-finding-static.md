@@ -446,6 +446,15 @@ the high-level search from its position to the order point. Then:
        holds it: it stands until 193.671295, 10 cycles after that search,
        turned to the tree (not to the waypoint), and takes its first step
        at 193.701233.
+     - This stop is not the arrival at the tree: it gives no harvest
+       records and the order goes on. `c-SEA-4` peon 43345, tree
+       (7872, 8256), waypoint (8240, 8368) (vector
+       `c-SEA-4.peon43345-walk-202.10-207.05.tsv`): 205.007721, 127.165
+       from the waypoint (reach 132) and turned to it: stands, still
+       509.9 from the tree. 205.037659 (its last local search was 2.9 s
+       old, so nothing holds it): high-level search to the tree, local
+       search, walks on. It arrives at 207.018539, at the end of its new
+       path, 168.198 from the tree.
      - Which search it asks for: while the throttle still refuses the
        local search, the high-level search made at the first update goes
        only to the old waypoint (193.521606). When the search is allowed

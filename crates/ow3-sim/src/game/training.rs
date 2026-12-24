@@ -180,6 +180,17 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         }
         state.borrow_mut().move_clock = clock;
     }
+    // So do those of the last one before this tick's unit updates (c-SEA-4: the
+    // Hunter's Hall finished at 220.280731, its frees at 220.280823, the
+    // updates at 220.280960).
+    if let Some((at, from)) = last {
+        let mut s = state.borrow_mut();
+        if super::movement::update_due(&s) && f32::from_bits(sub(s.move_clock, at)) > 0.0001 {
+            let tick = s.table.now;
+            s.table.flush_due_since(from, tick);
+            worker_frees = None;
+        }
+    }
     // The workers' deferred frees come 0.0001 s after their completions, in
     // this tick, before the later timers of the queue (SPEC-0027; c-SEA-1:
     // the three workers of 15.1 and their frees at 15.100099; the peon of

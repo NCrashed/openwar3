@@ -146,6 +146,15 @@ pub(super) fn reach(state: &State, h: u32, target: u32) -> Option<u32> {
     Some(mul(add(add(range, collision(h)), collision(target)), CELL))
 }
 
+/// Whether `h` is within the reach of its cast on `target`, standing at `at`.
+fn within(state: &State, h: u32, target: u32, at: [u32; 2]) -> bool {
+    let (Some(u), Some(reach)) = (state.unit(Some(h)), reach(state, h, target)) else {
+        return false;
+    };
+    let (dx, dy) = (mul(sub(at[0], u.x), CELL), mul(sub(at[1], u.y), CELL));
+    f32::from_bits(add(mul(dx, dx), mul(dy, dy))) <= f32::from_bits(mul(reach, reach))
+}
+
 /// Whether `h` may cast `ability` of `level` now: not cooling down, with
 /// the mana, not stunned.
 fn ready(state: &State, h: u32, ability: i32, level: i32) -> bool {
@@ -941,6 +950,8 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
         effect_q: 0,
         point: None,
     };
+    let turned =
+        movement::position_of(state, target).is_some_and(|at| movement::turned_to(state, h, at));
     movement::stop(state, h);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.casting = Some(casting);
@@ -954,6 +965,14 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
         .unit(Some(target))
         .and_then(|u| u.movement.map(|m| movement::absolute(m.position(clock), min)))
         .or_else(|| movement::position_of(state, target));
+    // In range and turned to it the cast starts with the order, with no walk
+    // (c-SEA-4: 35710 on 39552 at 220.360794).
+    if turned && let Some(at) = at && within(state, h, target, at) {
+        super::table::creep_ensnare_ordered(state, h, true);
+        let tick = state.ticks;
+        start(state, h, tick);
+        return;
+    }
     if let Some(at) = at
         && movement::cast_order_at(state, h, target, 852_106, at)
     {
@@ -964,7 +983,7 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
             u.casting = Some(casting);
         }
     }
-    super::table::creep_ensnare_ordered(state, h);
+    super::table::creep_ensnare_ordered(state, h, false);
 }
 
 /// Whether creep spell `ability` of `h` can be cast now (SPEC-0047,

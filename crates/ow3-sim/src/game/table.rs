@@ -9595,8 +9595,13 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
     // ability and progress), its timer of three, no work order: the wisp is
     // inside (c-SEA-4: edob 40860 at 160.280731, 75115 .. 75119).
     if std::mem::take(&mut state.table.ai_hall_constructing) {
-        state.table.take_n(tick, 3, "construction: timer");
-        state.table.ai_construction_start = None;
+        // They stay with it to its finish (c-SEA-4: 75118, 75117, 75119, 75116,
+        // 75115 at 220.280731).
+        let timer = state.table.take_n(tick, 3, "construction: timer");
+        let start = state.table.ai_construction_start.take();
+        if let Some(e) = entries(state, building) {
+            e.undead_finish = start.into_iter().flatten().chain(timer).collect();
+        }
         for entry in order {
             state.table.defer(entry, "build order");
         }
@@ -12680,7 +12685,9 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
 /// a task target and the ability target, six more and a walk. The task
 /// action, then its old attack order's records and the six (from the last)
 /// go at the end of the tick.
-pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32) {
+/// A cast that starts with the order (`at_once`) has no task target and no walk
+/// (c-SEA-4: 93206 .. 93218 of 35710 at 220.360794).
+pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32, at_once: bool) {
     let tick = state.table.now;
     let order = state.table.take(tick, "ensnare order: target");
     let action = state.table.take(tick, "ensnare order: task action");
@@ -12706,11 +12713,13 @@ pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32) {
             e.order.retain(|&x| x != shared);
             Some(shared)
         });
-    let n = if shared.is_some() { 2 } else { 3 };
+    let n = 3 - usize::from(shared.is_some()) - usize::from(at_once);
     let mut targets = state.table.take_n(tick, n, "ensnare order: target records");
     targets.extend(shared);
     let rest = state.table.take_n(tick, 6, "ensnare order: tasks");
-    walk_made_at_order(state, h);
+    if !at_once {
+        walk_made_at_order(state, h);
+    }
     state.table.defer(action, "ensnare order: task action");
     let old = entries(state, h).map(|e| {
         let mut old: Vec<u32> = Vec::new();
@@ -12735,9 +12744,11 @@ pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32) {
     // the ability target first (c-SEA-4: 77749 at 172.699997; 77750, 77748,
     // 77747 .. 77745, 77743 at 173.712891).
     if let Some(e) = entries(state, h) {
-        e.cast_start = vec![targets[1]];
-        e.ability_target = Some(targets[2]);
-        e.order = [targets[2], targets[0], ability[2], ability[1], ability[0], order].to_vec();
+        if !at_once {
+            e.cast_start = vec![targets.remove(1)];
+        }
+        e.ability_target = Some(targets[1]);
+        e.order = [targets[1], targets[0], ability[2], ability[1], ability[0], order].to_vec();
     }
 }
 

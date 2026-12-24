@@ -72,6 +72,23 @@ const UPDATE_STEP: u32 = 0x3CF5_C290;
 /// the updates fall a tick later now and then (SPEC-0018).
 pub(super) fn update_time(state: &mut State) -> Option<u32> {
     state.update_now = false;
+    let next = next_update_time(state)?;
+    state.update_time = next;
+    state.update_now = true;
+    state.last_update_tick = state.ticks;
+    // The update cycles are numbered from 1 (SPEC-0018).
+    state.update_cycle += 1;
+    let cycle = state.update_cycle;
+    state.budget.cycle(cycle);
+    Some(next)
+}
+
+/// Whether this tick's update cycle is still to come, before [`update_time`].
+pub(super) fn update_due(state: &State) -> bool {
+    next_update_time(state).is_some()
+}
+
+fn next_update_time(state: &State) -> Option<u32> {
     if state.ticks < FIRST_UPDATE {
         return None;
     }
@@ -84,13 +101,6 @@ pub(super) fn update_time(state: &mut State) -> Option<u32> {
     if real_of(next) > real_of(end) {
         return None;
     }
-    state.update_time = next;
-    state.update_now = true;
-    state.last_update_tick = state.ticks;
-    // The update cycles are numbered from 1 (SPEC-0018).
-    state.update_cycle += 1;
-    let cycle = state.update_cycle;
-    state.budget.cycle(cycle);
     Some(next)
 }
 

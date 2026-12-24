@@ -1079,18 +1079,27 @@ fn take_listed_tree(s: &mut State, h: u32) {
 
 /// Worker `h` reaches the place of a tree felled while it walked there
 /// (SPEC-0029, "A tree felled while a worker walks to it"; c-SEA-4: peasant
-/// 33135 at 210.047241): a computer's takes the next tree of its AI's list.
-/// PROVISIONAL: a player's worker takes another tree as after a lost one; no
-/// case seen.
+/// 33135 at 210.047241): a computer's without lumber takes the next tree of its
+/// AI's list; any other searches for one round itself, its order as at a
+/// delivery (33135 with 4 lumber at 217.611511, from 9692 to 9629).
+/// PROVISIONAL: a player's worker was not seen; one that finds none is not read.
 fn arrive_at_felled(s: &mut State, h: u32) {
+    let laden = matches!(carried(s, h), Some((Resource::Lumber, n)) if n > 0);
     super::table::tree_arrival_ended(s, h);
     super::table::felled_arrived(s, h);
-    if of_computer(s, h) {
+    if of_computer(s, h) && !laden {
         take_listed_tree(s, h);
-    } else {
-        take_another_tree(s, h, false);
+        super::table::tree_switched_at_once(s, h);
+        return;
     }
-    super::table::tree_switched_at_once(s, h);
+    // The tree it remembers stays.
+    if let Some(mut g) = get(s, h) {
+        g.home = g.home.or(g.target);
+        g.origin = g.origin.or(g.target);
+        set(s, h, Some(g));
+    }
+    take_another_tree(s, h, false);
+    super::table::lumber_delivered(s, h);
 }
 
 /// Worker `h` its AI sent home for an assault, within reach of its
@@ -2620,8 +2629,10 @@ fn take_another_tree(state: &mut State, h: u32, from_tree: bool) {
         .units
         .get(&u.type_id)
         .map_or(0, |t| crate::path::size_class(t.collision));
-    // A wisp's are those within 900 of itself (c-SEA-4: 42666 at 217.486771).
-    let near = if is_wisp(state, h) { [u.x, u.y] } else { [cx, cy] };
+    // A wisp's are those within 900 of itself (c-SEA-4: 42666 at 217.486771),
+    // so are a worker's whose tree is felled (c-SEA-4: 33135 at 217.127518 and
+    // 217.611511).
+    let near = if is_wisp(state, h) || (!from_tree && !is_tree(state, current)) { [u.x, u.y] } else { [cx, cy] };
     let mut trees: Vec<u32> = state
         .objects
         .iter()

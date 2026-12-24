@@ -297,6 +297,9 @@ pub struct ObjectTable {
     /// Those of `late_frees` freed at their clusters' updates in the pathing
     /// pass: after the newer walks visited there (`cluster_walks_flushed`).
     pub cluster_walks: Vec<u32>,
+    /// Those of `cluster_walks` due in a tick with no walk freed at the visits,
+    /// freed after them (`game::late_records_freed`).
+    pub late_held: Vec<u32>,
     /// Those of `cluster_walks` due in this tick and waiting for that place.
     pub cluster_due: Vec<u32>,
     /// The walk pair of an attack captain's agent on its way to its target,
@@ -481,6 +484,7 @@ impl ObjectTable {
             dispel_marks: Vec::new(),
             late_frees: Vec::new(),
             late_batched: Vec::new(),
+            late_held: Vec::new(),
             reorder_parts: std::collections::BTreeSet::new(),
             cluster_walks: Vec::new(),
             cluster_due: Vec::new(),
@@ -3402,6 +3406,30 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     let walk = entries(state, h)
         .map(|e| std::mem::take(&mut e.captain_walk))
         .unwrap_or_default();
+    // With the last member still on its way to it taken off, the group's walk,
+    // kept since its other members arrived, goes at the next update and its
+    // kept object an update later (c-SEA-4: archer 39111 at 217.596542, the
+    // walk 91536, 91535 at 217.611511, 91506 at 217.641449).
+    if walk.is_empty()
+        && !own.is_empty()
+        && let Some(o) = state.unit(Some(h)).map(|u| u.owner)
+        && let Some(n) = state.table.captain_group_left.get(&o).copied()
+    {
+        if n > 1 {
+            state.table.captain_group_left.insert(o, n - 1);
+        } else {
+            state.table.captain_group_left.remove(&o);
+            let next = super::movement::next_update_tick(state);
+            for e in state.table.captain_group_walks.remove(&o).unwrap_or_default() {
+                state.table.captain_group_walkers.remove(&e);
+                state.table.late_frees.push((next, e));
+                state.table.cluster_walks.push(e);
+            }
+            if let Some((_, kept)) = state.table.captain_group_late.remove(&o) {
+                state.table.late_frees.push((next + 6, kept));
+            }
+        }
+    }
     if !walk.is_empty() {
         let given = state
             .unit(Some(h))
@@ -11008,7 +11036,9 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
                     if attack_target_of(state, h) != target {
                         captain_member_recalled(state, owner, h, at);
                     }
-                } else if captain_offer_taken(state, h) {
+                } else if captain_offer_taken(state, h) && !walks_in_formation(state, owner, h) {
+                    // (Not one on the group's order onto that target: c-SEA-4,
+                    // ghoul 43414 at 218.0.)
                     // One that comes in and attacks nothing takes the
                     // captain's target (SPEC-0027; c-SEA-4: the Blood Mage
                     // at 199.0 and 201.0, footman 42667 at 200.0).
@@ -12388,6 +12418,54 @@ pub(super) fn captain_agent_arrivals(state: &mut super::State) {
     }
 }
 
+/// Whether member `h` walks in a formation of captain `key` onto the captain's
+/// target.
+fn walks_in_formation(state: &super::State, key: i32, h: u32) -> bool {
+    formation_onto_target(state, key)
+        && state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .is_some_and(|m| state.group_orders.contains(&m.given))
+}
+
+/// Whether attack captain `key`'s last order in formation goes to its living
+/// target.
+fn formation_onto_target(state: &super::State, key: i32) -> bool {
+    let target = state
+        .table
+        .attack_targets
+        .get(&key)
+        .and_then(|&t| state.unit(Some(t)).filter(|u| u.alive).map(|u| [u.x, u.y]));
+    target.is_some() && state.table.captain_formations.get(&key) == target.as_ref()
+}
+
+/// The members of attack captain `key` walking in formation onto its target
+/// that start their attack at its agent's arrival (`captain_agent_arrived`).
+fn formation_starts(state: &super::State, key: i32, members: &[u32]) -> Vec<u32> {
+    if !formation_onto_target(state, key) {
+        return Vec::new();
+    }
+    let Some(agent) = state.captain_agents.get(&key) else {
+        return Vec::new();
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let at = super::movement::absolute(agent.origin, min);
+    let range = 1000.0 + 25.0 * members.len() as f32;
+    members
+        .iter()
+        .copied()
+        .filter(|&h| {
+            state.unit(Some(h)).is_some_and(|u| {
+                let (dx, dy) = (
+                    f32::from_bits(u.x) - f32::from_bits(at[0]),
+                    f32::from_bits(u.y) - f32::from_bits(at[1]),
+                );
+                u.alive && u.casting.is_none() && dx * dx + dy * dy <= range * range
+            }) && walks_in_formation(state, key, h)
+        })
+        .collect()
+}
+
 /// The arrival event of captain `key`'s agent near its target
 /// (`captain_agent_arrivals`; `follow::agent_arrivals_due`).
 pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
@@ -12413,8 +12491,15 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                     .unit(Some(h))
                     .and_then(|u| u.movement)
                     .is_some_and(|m| m.order_id() == super::movement::ORDER_MOVE)
+                    && !walks_in_formation(state, key, h)
             })
             .collect();
+        // On a group order in formation onto the captain's target, the members
+        // within the outer range of the agent start their attack here, each on
+        // its own walk (SPEC-0027, "Arrival near the target"; c-SEA-4: six
+        // Undead members at 218.629395; 42830, 2140 away, walks on).
+        // PROVISIONAL: which test leaves 42830 out is not read.
+        let started = formation_starts(state, key, &members);
         // (Freed after that member's walk is taken.)
         let mut helper =
             (!away.is_empty()).then(|| state.table.take(tick, "captain: move request helper"));
@@ -12486,7 +12571,12 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         let at = target
             .and_then(|t| super::movement::position_of(state, t))
             .unwrap_or_default();
-        for &h in &away {
+        let mut formation_walks = Vec::new();
+        for &h in members.iter().filter(|h| away.contains(h) || started.contains(h)) {
+            if started.contains(&h) && let Some(e) = entries(state, h) {
+                formation_walks.push(std::mem::take(&mut e.captain_walk));
+                e.group_walk = false;
+            }
             // Its update in this tick, if still to come, steps on its old walk,
             // aiming as before, and then stands (c-SEA-4: ghoul 43329 at
             // 179.480804, heading 404AFB9D).
@@ -12512,6 +12602,19 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         let next_cycle = super::movement::next_update_tick(state) + 1;
         if away.is_empty() {
             state.table.late_frees.push((next_cycle, group));
+        }
+        // The group record of that order goes an update after them (c-SEA-4:
+        // 92219 at 218.689270).
+        // PROVISIONAL: the ready request's group; a member that walks on in the
+        // other one does not hold it.
+        if !started.is_empty()
+            && let Some((_, old)) = state.table.captain_group_late.remove(&key)
+        {
+            state.table.group_sweeps.push((old, 3));
+        }
+        // The clusters' walks of that order go there too, the newest first.
+        for e in formation_walks.into_iter().rev().flatten() {
+            state.table.late_frees.push((next_cycle, e));
         }
         if let Some(before) = state.table.agent_walks.insert(key, walk) {
             for &e in before.iter().rev() {

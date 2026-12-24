@@ -251,6 +251,8 @@ const NIGHT_FADE: f32 = 2.5;
 /// The ticks from the end or start of a unit's order to its Shadowmeld's timer
 /// (0.01 s), and those of a fade begun by one (`DataA1` of `Ashm`, 1.5 s).
 const IDLE_CHECK: u64 = 2;
+/// Those from an order to the end of the 0.5 s its 0.01 s event starts.
+const ORDER_CHECK: u64 = 102;
 const IDLE_FADE: u64 = 300;
 /// The same length as the bits of a time.
 pub(super) const FADE_TIME: u32 = 1.5_f32.to_bits();
@@ -294,23 +296,31 @@ fn idle_hider(state: &State, h: u32) -> Option<bool> {
 /// theirs 0.01 s after (c-SEA-4: archer 40021's order ended at 217.247269,
 /// 92173 and 92174 at 217.257248; ordered at 217.596542, both freed at
 /// 217.606613).
+/// Not before the 0.5 s of its last order have run (archer 40844, ordered at
+/// 218.000000 and idle at 218.479706, at 218.509644).
 /// PROVISIONAL: by the ticks, not the timers' times; an attack or a hit during
 /// a fade is not read, nor a unit's first idle state.
 pub(super) fn idle_fades_seen(state: &mut State) {
     let tick = state.ticks - 1;
-    let now: Vec<(u32, bool)> = state
+    let now: Vec<(u32, bool, u64)> = state
         .units
         .iter()
-        .filter_map(|&h| Some((h, idle_hider(state, h)?)))
+        .filter_map(|&h| {
+            let given = state.unit(Some(h))?.movement.map_or(0, |m| m.given);
+            Some((h, idle_hider(state, h)?, given))
+        })
         .collect();
     let mut seen = std::collections::BTreeMap::new();
-    for (h, idle) in now {
-        seen.insert(h, idle);
-        if state.idle_hiders.get(&h).is_none_or(|&was| was == idle) {
+    for (h, idle, given) in now {
+        let before = state.idle_hiders.get(&h).copied();
+        let (last, at) = before.map_or((given, 0), |(_, last, at)| (last, at));
+        let (last, at) = if given != 0 && given != last { (given, tick) } else { (last, at) };
+        seen.insert(h, (idle, last, at));
+        if before.is_none_or(|(was, _, _)| was == idle) {
             continue;
         }
         if idle && state.night {
-            let start = tick + IDLE_CHECK;
+            let start = (tick + IDLE_CHECK).max(at + ORDER_CHECK);
             state.idle_fades.insert(h, IdleFade { start, end: start + IDLE_FADE, parts: Vec::new() });
         } else if !idle && let Some(f) = state.idle_fades.get_mut(&h) {
             f.end = f.end.min(tick + IDLE_CHECK);

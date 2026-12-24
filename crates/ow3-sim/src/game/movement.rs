@@ -2033,12 +2033,18 @@ pub(super) fn ai_build_order(
             unit.entries.walk_ready = true;
         }
     }
-    // The Orc barracks takes its records as the AI's supply plans do: the
-    // builder's two, those of the units moved off its site, then the rest;
-    // the builder's old order goes before the moved units' (SPEC-0026,
-    // "Units on the site are moved away"; c-SEA-4: peon 42019 and peon
-    // 42149 at 81.263550).
-    if type_id == obar {
+    // The Orc barracks and the Human buildings take their records as the AI's
+    // supply plans do: the builder's two, those of the units moved off its
+    // site, then the rest; the builder's old order goes before the moved
+    // units' (SPEC-0026, "Units on the site are moved away"; c-SEA-4: peon
+    // 42019 and peon 42149 at 81.263550, peasants 43271 and 41372 at
+    // 217.766190).
+    // PROVISIONAL: the other buildings of this function move no unit; no case
+    // seen.
+    if type_id == obar || hhou {
+        // The records another worker's pass kept wait for their own order.
+        let others = std::mem::take(&mut state.table.ai_harvest_cleanup);
+        let armed = state.table.ai_harvest_cleanup_armed;
         clear_site(state, worker, type_id, site);
         state.table.ai_harvest_cleanup = std::mem::take(&mut worker_cleanup);
         state.table.ai_produce_keeps_cleanup = false;
@@ -2050,6 +2056,10 @@ pub(super) fn ai_build_order(
             build_order = r[0];
             followup = vec![r[1], r[2]];
             release = r[3..].to_vec();
+        }
+        if hhou {
+            state.table.ai_harvest_cleanup = others;
+            state.table.ai_harvest_cleanup_armed = armed;
         }
         super::table::site_moves_taken(state);
     }

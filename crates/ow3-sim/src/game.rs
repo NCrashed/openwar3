@@ -1573,9 +1573,10 @@ pub struct State {
     captain_targets_at: u32,
     /// The world clock at which the last night fell.
     pub(super) night_at: u32,
-    /// The units with Shadowmeld, whether each was idle at the start of the
-    /// tick (`widgets::idle_fades_seen`).
-    idle_hiders: BTreeMap<u32, bool>,
+    /// The units with Shadowmeld: whether each was idle at the start of the
+    /// tick, its last order's number and that order's tick
+    /// (`widgets::idle_fades_seen`).
+    idle_hiders: BTreeMap<u32, (bool, u64, u64)>,
     /// The fades of units idle later in the night (`widgets::IdleFade`).
     idle_fades: BTreeMap<u32, widgets::IdleFade>,
     /// Workers pushed aside, with the tick (`harvest::push_aside`).
@@ -3187,13 +3188,13 @@ impl<'a> Game<'a> {
         // 90919, 90918, then 90785, 90784 at 214.278442, the order of
         // 214.263474).
         if at.is_some() {
-            late_records_freed(&mut self.state.borrow_mut());
+            late_records_freed(&mut self.state.borrow_mut(), true);
         }
         movement::updates(&mut self.vm, &mut self.state.borrow_mut());
         if at.is_some() {
             // A tree taken there is walked to from the next cycle on.
             harvest::wisps_turn(&mut self.state.borrow_mut());
-            late_records_freed(&mut self.state.borrow_mut());
+            late_records_freed(&mut self.state.borrow_mut(), false);
         }
         // The AI threads due after the update cycle of this tick.
         if elapsed > 0 && update.is_some() {
@@ -5739,7 +5740,9 @@ fn register_ai_natives(
                 state.ai_supply_orders.extend(pending);
             } else if accepted || temporary {
                 let tick = state.table.now;
-                if accepted && type_id == i32::from_be_bytes(*b"obar") {
+                if accepted
+                    && matches!(&type_id.to_be_bytes(), b"obar" | b"hhou" | b"hbar" | b"hbla")
+                {
                     // Its records are taken with those of the units moved off
                     // its site (`movement::ai_build_order`).
                     if let Some(hall) = ai_town_halls(&state, player).into_iter().next() {
@@ -8225,7 +8228,7 @@ fn builds(state: &State, h: u32) -> bool {
 }
 
 /// The late captain records due in this tick (`State::late_due`).
-fn late_records_freed(state: &mut State) {
+fn late_records_freed(state: &mut State, before: bool) {
     let tick = state.table.now;
     // The walks of builders that started take their place among the walks the
     // visits free, the newest first (c-SEA-4: peon 42457's 83893, 83892 before
@@ -8244,6 +8247,11 @@ fn late_records_freed(state: &mut State) {
             }
         }
     }
+    if !before {
+        for e in std::mem::take(&mut state.table.late_held) {
+            state.table.free(tick, e, "AI captain: late record");
+        }
+    }
     let due = std::mem::take(&mut state.late_due);
     if due.is_empty() {
         return;
@@ -8251,18 +8259,32 @@ fn late_records_freed(state: &mut State) {
     // A walk freed at its cluster's update waits for the newer walks the
     // visits free (`table::cluster_walks_flushed`).
     let newest = table::newest_visited_walk(state);
+    // One held keeps those after it in their order (c-SEA-4: 77226, 75783 after
+    // the pairs at 170.030457).
+    let mut held = false;
     for e in due {
         if let Some(i) = state.table.late_batched.iter().position(|&w| w == e) {
             state.table.late_batched.remove(i);
             state.table.defer(e, "captain: late record");
             continue;
         }
+        // With no walk freed at the visits, after the objects they take
+        // (c-SEA-4: 91536, 91535 at 217.611511, after peasant 33135's order).
         if let Some(i) = state.table.cluster_walks.iter().position(|&w| w == e) {
             state.table.cluster_walks.remove(i);
+            held |= before && newest.is_none();
+            if held {
+                state.table.late_held.push(e);
+                continue;
+            }
             if newest.is_some_and(|n| n > state.table.creation_of(e)) {
                 state.table.cluster_due.push(e);
                 continue;
             }
+        }
+        if held {
+            state.table.late_held.push(e);
+            continue;
         }
         state.table.free(tick, e, "AI captain: late record");
     }
@@ -8685,7 +8707,8 @@ fn agent_spot(state: &State, members: &[u32]) -> Option<[u32; 2]> {
 /// for n members when not all of them are counted at the captain and the
 /// point is not its home (SPEC-0027; c-SEA-4: the Undead 270 x 75 / 92 =
 /// 220.11 at 162.431259 with 3 of 7 counted, 270 at 163.000; the Human 270
-/// at 157.765961, all counted).
+/// at 157.765961, all counted); not on an attack target (270 at
+/// 217.500000 with 4 of 7 counted).
 pub(super) fn attack_agent_speed(state: &State, key: i32, point: [u32; 2]) -> u32 {
     let members = state.table.captain_members.get(&key);
     let lowest = members
@@ -8705,7 +8728,12 @@ pub(super) fn attack_agent_speed(state: &State, key: i32, point: [u32; 2]) -> u3
     let home = state.ai_captains.get(&key).copied().unwrap_or(point);
     let away = (f32::from_bits(sub(point[0], home[0]))).abs() > 0.001
         || (f32::from_bits(sub(point[1], home[1]))).abs() > 0.001;
-    if ready < n && away {
+    let targeted = state
+        .table
+        .attack_targets
+        .get(&key)
+        .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+    if ready < n && away && !targeted {
         div(mul(lowest, i2r(68 + n as i32)), i2r(92))
     } else {
         lowest

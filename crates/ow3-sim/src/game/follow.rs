@@ -3145,8 +3145,10 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         // Held after a long search as a unit is, it stands and turns to W
         // (SPEC-0021; c-SEA-4: the Orc agent searching at 211.998184, ordered
         // again at 212.0, its next search at 212.297562; the Human one at
-        // 207.018539, to (5936, -8144)).
-        if state.ticks < agent.hold_until {
+        // 207.018539, to (5936, -8144)). So it does with its player's local
+        // table used up (c-SEA-4: the Undead agent after its seven members'
+        // searches of 217.516708, its own at 217.581573).
+        if state.ticks < agent.hold_until || state.budget.used[kind] > BUDGET {
             agent.reblocked = reblocked;
             let velocity = std::mem::take(&mut agent.velocity);
             agent.heading = agent_turn(agent, velocity, to_world(w));

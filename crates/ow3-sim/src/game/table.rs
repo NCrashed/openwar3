@@ -11364,8 +11364,15 @@ fn captain_outer(state: &super::State, key: i32, inner: f32) -> std::collections
     captain_within(state, key, inner + 200.0)
 }
 
+/// How far beyond its range a captain's check still finds a member (SPEC-0027,
+/// "Distances"; c-SEA-4: found at up to 27 over it, and not the footman 43219
+/// at 30.4 over at 208.0 or the Blood Mage at 31.6 over at 205.0).
+/// PROVISIONAL: the rule is not read, 28 lies in the gap.
+const CAPTAIN_RANGE_EDGE: f32 = 28.0;
+
 /// The members of captain `key` within `range` of its agent.
 fn captain_within(state: &super::State, key: i32, range: f32) -> std::collections::BTreeSet<u32> {
+    let range = range + CAPTAIN_RANGE_EDGE;
     let Some(agent) = state.captain_agents.get(&key) else {
         return Default::default();
     };

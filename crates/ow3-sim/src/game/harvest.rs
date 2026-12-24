@@ -627,10 +627,11 @@ pub(super) fn at_work_on_trees(state: &State) -> impl Iterator<Item = u32> + '_ 
     })
 }
 
-/// The lumber workers walking at their tree after arriving there, on their
-/// gather order, before their first hit (SPEC-0029; c-SEA-4: peasant 41372
-/// from 168.563507).
-pub(super) fn walking_to_work_spot(state: &State) -> impl Iterator<Item = u32> + '_ {
+/// The lumber workers at their tree after arriving there, on their gather
+/// order, before their first hit: walking to their work spot (SPEC-0029;
+/// c-SEA-4: peasant 41372 from 168.563507) or standing there already (41372 at
+/// 199.608948).
+pub(super) fn before_first_hit(state: &State) -> impl Iterator<Item = u32> + '_ {
     state.units.iter().copied().filter(move |&h| {
         get(state, h).is_some_and(|g| {
             g.at_tree
@@ -640,9 +641,10 @@ pub(super) fn walking_to_work_spot(state: &State) -> impl Iterator<Item = u32> +
                 && g.target.is_some_and(|t| is_tree(state, t))
         }) && state
             .unit(Some(h))
-            .and_then(|u| u.movement)
-            .is_some_and(|m| {
-                m.velocity != [0, 0] && matches!(m.order, super::movement::Order::Gather { .. })
+            .is_some_and(|u| {
+                u.movement.is_none_or(|m| {
+                    matches!(m.order, super::movement::Order::Gather { .. })
+                })
             })
     })
 }

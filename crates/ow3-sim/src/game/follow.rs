@@ -551,28 +551,34 @@ fn others(state: &State, h: u32) -> Others {
         // So is a lumber worker from its arrival at its tree to its return
         // order, walking to its work spot as a moving unit (SPEC-0029;
         // c-SEA-4: peasant 41372 at 168.563507 in peasant 43271's
-        // look-ahead, which waits).
-        for o in super::harvest::walking_to_work_spot(state) {
+        // look-ahead, which waits). Standing there before its
+        // first hit it closes its cells to the searches and the sight of a
+        // point too (c-SEA-4: 41372 at 199.608948, (8336, -10320) not seen).
+        for o in super::harvest::before_first_hit(state) {
             if o == h {
                 continue;
             }
             let Some(u) = state.unit(Some(o)) else {
                 continue;
             };
-            let Some(m) = u.movement else {
-                continue;
-            };
+            let walk = u.movement.filter(|m| m.velocity != [0, 0]);
             let class =
                 path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
-            let at = super::movement::held_at(state, o, &m);
+            let at = walk.map_or_else(
+                || super::movement::relative([u.x, u.y], min),
+                |m| super::movement::held_at(state, o, &m),
+            );
             for cell in path::occupied_cells(to_cells(at), class) {
+                if walk.is_none() {
+                    others.standing.insert(cell);
+                }
                 others.by_cell.entry(cell).or_default().push(o);
             }
             others.units.insert(
                 o,
                 Other {
-                    moving: true,
-                    squared_speed: squared_speed(m.velocity),
+                    moving: walk.is_some(),
+                    squared_speed: walk.map_or(0, |m| squared_speed(m.velocity)),
                     kind: move_kind(state, o),
                     group: None,
                 },

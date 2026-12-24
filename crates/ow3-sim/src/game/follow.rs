@@ -1437,7 +1437,17 @@ fn decide(
     // A chase with a new goal has a new path, which waits for no one. So has a
     // walk to the captain's agent (c-SEA-4: beetle 39552, made to wait at
     // 202.882141 for 20 updates, off again at its new goal of 203.271332).
-    if (walker.chase.is_some() || !shared.captain.is_empty()) && to_cells(walker.order) != follow.order {
+    if (walker.chase.is_some() || !shared.captain.is_empty())
+        && to_cells(walker.order) != follow.order
+    {
+        // Its old path goes with the wait when the throttle holds the new
+        // search: it stands turned to the new goal until then (c-SEA-4: 39552
+        // waiting from 204.768219, its goal new at 204.798157, its search at
+        // 204.858032).
+        if walker.chase.is_none() && follow.wait > 0 && follow.hold_until > tick {
+            follow.local.clear();
+            follow.next = Next::Search;
+        }
         follow.wait = 0;
     }
     if follow.wait > 0 {

@@ -5543,8 +5543,28 @@ fn register_ai_natives(
                     matches!(t, training::EngineTimer::AiResearch { building, .. } if *building == b)
                 })
             });
+            // Nor while each building that trains it is training another type
+            // (c-SEA-4: the Orc's ohun refused at 203.264, its barracks 41593 on
+            // a grunt to 205.264572, started at the next pass of 207.263).
+            let hero = crate::data::is_hero(type_id);
+            let training = trainer.is_some()
+                && !hero
+                && state.units.iter().copied().all(|b| {
+                    ai_producer_busy(&state, b)
+                        || !state.unit(Some(b)).is_some_and(|u| {
+                            u.owner == player
+                                && u.alive
+                                && u.construction.is_none()
+                                && state
+                                    .data
+                                    .units
+                                    .get(&u.type_id)
+                                    .is_some_and(|t| t.trains.contains(&type_id))
+                        })
+                });
             let accepted = !already
                 && !researching
+                && !training
                 && qty > 0
                 && (worker && qty == 1
                     || building
@@ -5561,7 +5581,7 @@ fn register_ai_natives(
                 matches!(t, training::EngineTimer::AiWorker { owner, type_id: id, .. }
                     if *owner == player && *id == type_id)
             });
-            let producer_busy = producer_busy || researching;
+            let producer_busy = producer_busy || researching || training;
             let temporary = !accepted && worker && qty > 1 && !producer_busy;
             let later_temporary_worker = worker
                 && qty == 1

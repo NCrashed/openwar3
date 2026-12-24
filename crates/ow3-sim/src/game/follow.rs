@@ -851,6 +851,8 @@ struct Shared<'a> {
     /// The cell of the captain's agent a unit sent to its captain walks
     /// to: its local search ends touching it.
     captain: Vec<(i32, i32)>,
+    /// The cell of the item it walks to, where its local search ends.
+    item: Vec<(i32, i32)>,
 }
 
 /// What a unit decided at an update, for comparing with the game's
@@ -1287,6 +1289,17 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     } else {
         Vec::new()
     };
+    // A walk to an item ends its search touching the item's cell (c-SEA-4: the
+    // Blood Mage's path of 202.517899 to (2775.5, -7766.5) ending at (2736,
+    // -7824)).
+    let item_cells = state
+        .unit(Some(walker.handle))
+        .and_then(|u| u.movement)
+        .and_then(|m| match m.order {
+            super::movement::Order::PickUp { .. } => Some(path::occupied_cells(order_cells, 0)),
+            _ => None,
+        })
+        .unwrap_or_default();
     let group = super::movement::group_of(state, walker.handle);
     let kind = move_kind(state, walker.handle);
     let mut shared = Shared {
@@ -1314,6 +1327,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             }),
         tree: tree_cells,
         captain: captain_cells,
+        item: item_cells,
         group,
         kind,
         // After a push the end of its walk is its arrival too (c-SEA-2: peon
@@ -1641,6 +1655,9 @@ fn decide(
                 limit,
                 &shared.captain,
             ),
+            _ if follow.final_goal && !shared.item.is_empty() => {
+                path::local_touching(&searched, search_at, follow.goal, class, limit, &shared.item)
+            }
             _ => path::local(&searched, search_at, follow.goal, class, limit),
         };
         // A search that hits the limit costs one more.

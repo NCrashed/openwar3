@@ -1434,8 +1434,10 @@ fn decide(
             occupied: &searched_cells,
         }
     };
-    // A chase with a new goal has a new path, which waits for no one.
-    if walker.chase.is_some() && to_cells(walker.order) != follow.order {
+    // A chase with a new goal has a new path, which waits for no one. So has a
+    // walk to the captain's agent (c-SEA-4: beetle 39552, made to wait at
+    // 202.882141 for 20 updates, off again at its new goal of 203.271332).
+    if (walker.chase.is_some() || !shared.captain.is_empty()) && to_cells(walker.order) != follow.order {
         follow.wait = 0;
     }
     if follow.wait > 0 {

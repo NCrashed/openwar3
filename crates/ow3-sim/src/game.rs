@@ -8402,10 +8402,15 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     let ordered: Vec<u32> = members
         .iter()
         .copied()
-        .filter(|h| !state.captain_walkers.contains_key(h))
+        .filter(|h| {
+            state
+                .captain_walkers
+                .get(h)
+                .is_none_or(|&r| r == movement::GROUP_CAPTAIN_REACH)
+        })
         .collect();
     let gathered = ordered.len() == members.len();
-    for h in ordered {
+    for &h in &ordered {
         state.table.ai_captain_moves.retain(|&(_, m)| m != h);
         state.table.ai_captain_moves.push((now, h));
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
@@ -8445,6 +8450,20 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     // 162.431351, after 75751 .. 75753).
     for e in table::ai_captain_reorders_held(state, now) {
         state.table.defer(e, "AI captain: order");
+    }
+    // A member alone on the order of a group not gathered walks on the captain's
+    // agent itself, within 0.49 cells (SPEC-0027, "The group order on the
+    // captain unit"; c-SEA-4: the Crypt Lord from 201.440140, ghoul 42830 on
+    // its Cannibalize meanwhile).
+    // PROVISIONAL: several members keep the places of their group (c-SEA-4:
+    // 162.441238).
+    let free: Vec<u32> = ordered
+        .iter()
+        .copied()
+        .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.casting.is_none()))
+        .collect();
+    if let (true, &[h]) = (spot.is_some(), free.as_slice()) {
+        state.captain_walkers.insert(h, movement::GROUP_CAPTAIN_REACH);
     }
     state.captain_goal_override.remove(&key);
     state.cluster_lead_goal = None;

@@ -159,6 +159,10 @@ pub(super) const CELL: u32 = 0x3D00_0000;
 const BACK_REACH: u32 = 0x3FC8_0000;
 /// The arrival radius of a point move in cells (0.49, 15.68 world units).
 const ARRIVAL: u32 = 0x3EFA_E148;
+/// The reach of the group order on the captain unit (SPEC-0027), in
+/// `State::captain_walkers`; the walk with it renews its goal 165 updates later
+/// than the others.
+pub(super) const GROUP_CAPTAIN_REACH: u32 = ARRIVAL;
 /// The step at which a walk that makes no progress ends (hub #14: the
 /// first about 0.02 s after it is made, then 11 more 0.03 s apart).
 const WALK_GIVES_UP: u32 = 12;
@@ -4532,43 +4536,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         let Some(mut m) = u.movement else {
             continue;
         };
-        // A member of an attack group whose captain's agent walks, faster
-        // than it and with its next place within its reach plus 4 cells of
-        // its goal, walks at 0.95 of the agent's speed (SPEC-0027; c-SEA-4:
-        // ghoul 42830 at 209.10 at 162.561, 5.00 cells from the agent).
-        // Only one moving on its captain: a member sent to its place walks on
-        // at its own speed (c-SEA-4: ghoul 33702 at 270 to 162.980118, 4.3
-        // cells from its place).
-        let speed = match super::table::captain_key(state, h)
-            .filter(|&k| k >= super::table::ATTACK_CAPTAIN && state.agent_leads.contains(&k))
-            .and_then(|k| state.captain_agents.get(&k))
-        {
-            Some(agent)
-                if agent.on_its_way()
-                    && real_of(speed) > real_of(agent.speed)
-                    && matches!(m.order, Order::Point)
-                    && state.captain_walkers.contains_key(&h) =>
-            {
-                let reach = state.captain_walkers.get(&h).copied().unwrap_or(ARRIVAL);
-                // Its next place: where this update's step puts it, its place
-                // now (c-SEA-4: ghoul 42894 uncapped at 162.560989, 8.90 cells
-                // from the agent, capped at 162.590927, 8.68).
-                let here = relative([u.x, u.y], min);
-                let goal = relative(m.target, min);
-                let next = here;
-                let (dx, dy) = (
-                    mul(sub(goal[0], next[0]), CELL),
-                    mul(sub(goal[1], next[1]), CELL),
-                );
-                let limit = add(reach, 4.0f32.to_bits());
-                if real_of(add(mul(dx, dx), mul(dy, dy))) <= real_of(mul(limit, limit)) {
-                    mul(0.95f32.to_bits(), agent.speed)
-                } else {
-                    speed
-                }
-            }
-            _ => speed,
-        };
+        let before_step = [u.x, u.y];
         // The stored heading at the start of the update (SPEC-0024 below).
         let start_heading = m.heading;
         let class = crate::path::size_class(data.map_or(0, |t| t.collision));
@@ -4679,7 +4647,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             // path searched again; the walk stays (SPEC-0027, "The walk to the
             // captain unit"; c-SEA-4: ghoul 42894 at 162.950201, no record taken).
             let now = agent.place_at(state.move_clock);
-            let left = countdown(m.origin, now);
+            // The group order on the captain unit adds 165 (c-SEA-4: the Crypt
+            // Lord's goal of 201.440140 renewed at 206.898788).
+            let group = state.captain_walkers.get(&h) == Some(&GROUP_CAPTAIN_REACH);
+            let left = countdown(m.origin, now) + if group { 165 } else { 0 };
             state.captain_targets.insert(h, (m.given, left));
             if grid64(now) != grid64(relative(m.target, min)) {
                 m.target = absolute(now, min);
@@ -4688,6 +4659,45 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 }
             }
         }
+        // A member of an attack group whose captain's agent walks, faster
+        // than it and with its next place within its reach plus 4 cells of
+        // its goal, walks at 0.95 of the agent's speed (SPEC-0027; c-SEA-4:
+        // ghoul 42830 at 209.10 at 162.561, 5.00 cells from the agent).
+        // Only one moving on its captain: a member sent to its place walks on
+        // at its own speed (c-SEA-4: ghoul 33702 at 270 to 162.980118, 4.3
+        // cells from its place).
+        // By its goal of this update, renewed before (c-SEA-4: ghoul 43414 at 270
+        // at 203.540771, its new goal 294 away).
+        let speed = match super::table::captain_key(state, h)
+            .filter(|&k| k >= super::table::ATTACK_CAPTAIN && state.agent_leads.contains(&k))
+            .and_then(|k| state.captain_agents.get(&k))
+        {
+            Some(agent)
+                if agent.on_its_way()
+                    && real_of(speed) > real_of(agent.speed)
+                    && matches!(m.order, Order::Point)
+                    && state.captain_walkers.contains_key(&h) =>
+            {
+                let reach = state.captain_walkers.get(&h).copied().unwrap_or(ARRIVAL);
+                // Its next place: where this update's step puts it, its place
+                // now (c-SEA-4: ghoul 42894 uncapped at 162.560989, 8.90 cells
+                // from the agent, capped at 162.590927, 8.68).
+                let here = relative(before_step, min);
+                let goal = relative(m.target, min);
+                let next = here;
+                let (dx, dy) = (
+                    mul(sub(goal[0], next[0]), CELL),
+                    mul(sub(goal[1], next[1]), CELL),
+                );
+                let limit = add(reach, 4.0f32.to_bits());
+                if real_of(add(mul(dx, dx), mul(dy, dy))) <= real_of(mul(limit, limit)) {
+                    mul(0.95f32.to_bits(), agent.speed)
+                } else {
+                    speed
+                }
+            }
+            _ => speed,
+        };
         let Some(Object::Unit(u)) = state.objects.get(&h) else {
             continue;
         };

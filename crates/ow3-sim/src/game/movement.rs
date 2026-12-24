@@ -5817,6 +5817,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         Order::Gather { .. } if tree.is_some() => {
                             Some((super::harvest::tree_reach(state, h), m.heading, false))
                         }
+                        // An acolyte's walk to its haunted mine ends within its
+                        // reach of a waypoint too (c-SEA-4: 33563 standing at
+                        // 209.957428, 263.7 from (8496, 4592)).
+                        Order::Gather { target }
+                            if super::harvest::reaches_by_distance(state, h, target) =>
+                        {
+                            let reach = super::harvest::paid_reach(state, h, target);
+                            Some((mul(reach.to_bits(), CELL), m.heading, false))
+                        }
                         // A mine counts with its reach once it is visible to
                         // the worker's player, before with 0.49; the place is
                         // the segment goal (SPEC-0019; c-RXD-1).

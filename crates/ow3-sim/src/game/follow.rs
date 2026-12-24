@@ -1583,6 +1583,8 @@ fn decide(
                 follow.ai_reassigned = false;
                 follow.advance = true;
                 follow.local.clear();
+            } else if !follow.final_goal {
+                follow.next = Next::Segment;
             }
             return Steer::Hold;
         }

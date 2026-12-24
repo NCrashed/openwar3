@@ -3271,6 +3271,13 @@ impl<'a> Game<'a> {
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
+        // The critters' wanders due before a blight check come first (c-SEA-4:
+        // nsea 40862's at 213.425217 before the ghouls' checks, their rates
+        // freed after its order's records).
+        let blight = widgets::first_blight_check(&self.state.borrow());
+        if blight.is_some() {
+            widgets::critters_before(&mut self.state.borrow_mut(), blight);
+        }
         widgets::blight_checks_before(&mut self.state.borrow_mut(), None);
         // The after-swing walks due before the first of those wanders come
         // first (c-SEA-4: ghoul 33702's at 174.113510 before nsea 40942's

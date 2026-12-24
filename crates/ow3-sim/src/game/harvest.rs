@@ -779,19 +779,10 @@ pub(super) fn reached(state: &State, h: u32, here: [u32; 2], target: u32) -> boo
     // 200 + 50 + 16).
     // PROVISIONAL: inferred from the distances of SPEC-0029.
     if reaches_by_distance(state, h, target) {
-        let (Some(u), Some(m)) = (state.unit(Some(h)), state.unit(Some(target))) else {
+        let Some(m) = state.unit(Some(target)) else {
             return false;
         };
-        let collision = |t: i32| {
-            state
-                .data
-                .units
-                .get(&t)
-                .map_or(0.0, |d| f32::from_bits(d.collision))
-        };
-        let range =
-            ability_of(state, u.type_id, code(b"Aaha")).map_or(0.0, |a| f32::from_bits(a.range));
-        let reach = range + collision(u.type_id) + collision(m.type_id);
+        let reach = paid_reach(state, h, target);
         return squared(here, relative([m.x, m.y], min)) <= reach * reach;
     }
     match state.objects.get(&target) {
@@ -3094,6 +3085,24 @@ fn entangled_for(state: &State, h: u32, mine: u32) -> bool {
     };
     ability_of(state, u.type_id, code(b"Awha")).is_some()
         && ability_of(state, m.type_id, code(b"Aegm")).is_some()
+}
+
+/// The distance from haunted mine `mine`'s centre at which acolyte `h`
+/// reaches it: its ability's range and the two collision sizes.
+pub(super) fn paid_reach(state: &State, h: u32, mine: u32) -> f32 {
+    let (Some(u), Some(m)) = (state.unit(Some(h)), state.unit(Some(mine))) else {
+        return 0.0;
+    };
+    let collision = |t: i32| {
+        state
+            .data
+            .units
+            .get(&t)
+            .map_or(0.0, |d| f32::from_bits(d.collision))
+    };
+    let range =
+        ability_of(state, u.type_id, code(b"Aaha")).map_or(0.0, |a| f32::from_bits(a.range));
+    range + collision(u.type_id) + collision(m.type_id)
 }
 
 /// Whether acolyte `h` reaches haunted mine `mine` by the distance, not by

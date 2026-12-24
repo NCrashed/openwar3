@@ -3204,6 +3204,17 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
     );
 }
 
+/// The time of the first blight check due in this tick, if any.
+pub(super) fn first_blight_check(state: &State) -> Option<u32> {
+    let now = f32::from_bits(add(state.move_clock, crate::timers::TICK));
+    state
+        .blight_checks
+        .iter()
+        .map(|&(at, _)| at)
+        .filter(|&at| f32::from_bits(at) <= now)
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+}
+
 /// The blight checks due in this tick before queue time `before` (all
 /// without it), in order of their times: a unit with blight regeneration
 /// on blight whose blight-only rate is not active starts its life

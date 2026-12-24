@@ -11383,14 +11383,43 @@ fn captain_within(state: &super::State, key: i32, range: f32) -> std::collection
         .collect()
 }
 
+/// The home order of captain `key` to its member `h` on another order (SPEC-0027,
+/// "While the group walks home"; c-SEA-4: the Blood Mage on her move to the
+/// captain unit, 207.000000).
+fn captain_home_again(state: &mut super::State, key: i32, h: u32) {
+    let Some(home) = captain_attack_home(state, key - ATTACK_CAPTAIN) else {
+        return;
+    };
+    let tick = state.table.now;
+    let parts = state.table.take_n(tick, 14, "captain: home order");
+    walk_dropped(state, h);
+    super::movement::captain_home_move(state, h, home);
+    walk_made_at_order(state, h);
+    let old = entries(state, h).map(|e| std::mem::take(&mut e.order)).unwrap_or_default();
+    let frees = [parts[1]]
+        .into_iter()
+        .chain(old)
+        .chain([parts[13]])
+        .chain(parts[8..13].iter().rev().copied());
+    for e in frees {
+        state.table.defer(e, "captain: home order");
+    }
+    if let Some(e) = entries(state, h) {
+        e.captain_attack = false;
+        e.captain_point = false;
+        e.order = [parts[7], parts[6], parts[5], parts[4], parts[3], parts[2], parts[0]].to_vec();
+    }
+}
+
 /// The outer checks of the captains on their way home, at a whole second:
 /// each member that left the outer range, with more than a tenth of the
 /// members outside the inner one, gives the home order again to the members
 /// that do not have it (SPEC-0027, "While the group walks home"; c-SEA-4:
 /// ghoul 42830 and beetle 39552 at 192.000000). One on Cannibalize keeps it
 /// waiting as one record, the new one in the old one's place (84860, 84861).
-/// PROVISIONAL: a member with another order (the Blood Mage at 207.0) is not
-/// built.
+/// One on its way to the captain unit gets it in full, 14 records and a walk
+/// (the Blood Mage at 207.000000, 89546 .. 89562).
+/// PROVISIONAL: members with other orders are left as they are.
 fn captain_strays(state: &mut super::State) {
     let tick = state.table.now;
     let going: Vec<(i32, u32)> = state.captains_retreating.iter().map(|(&k, &r)| (k, r)).collect();
@@ -11410,6 +11439,9 @@ fn captain_strays(state: &mut super::State) {
                     .unit(Some(h))
                     .and_then(|u| u.casting)
                     .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER);
+                if !eats && state.captain_walkers.contains_key(&h) {
+                    captain_home_again(state, key, h);
+                }
                 if !eats {
                     continue;
                 }

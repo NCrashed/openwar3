@@ -5923,7 +5923,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             let on_captain = state.captain_walkers.contains_key(&h)
                                 && super::table::captain_key(state, h)
                                     .is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
-                            if on_captain
+                            // One there by the mark of reach keeps its path, blocked at
+                            // its end when the captain's agent is put elsewhere.
+                            if on_captain && m.gave_up {
+                            } else if on_captain
                                 || matches!(m.order, Order::Gather { target } | Order::Work { target } | Order::Return { building: target } | Order::Resume { building: target } if super::harvest::is_mine(state, target) || state.unit(Some(target)).is_some_and(|b| b.footprint.is_some()))
                             {
                                 state.paths.remove(&h);

@@ -1480,6 +1480,16 @@ fn decide(
         let (dx, dy) = (sub(place[0], walker.here[0]), sub(place[1], walker.here[1]));
         let off = super::facing::angle_difference(super::movement::angle(dx, dy), direction);
         let in_reach = super::movement::within_reach(walker.here, place, reach);
+        // The mark of reach of a walk to the captain goes when its agent is put
+        // elsewhere (c-SEA-4: beetle 39552, marked at 201.380264, blocked at
+        // 201.440140 after the agent's new place of 201.430161).
+        if follow.touching
+            && walker.chase.is_none()
+            && !shared.captain.is_empty()
+            && !touches(&shared.captain, at, class)
+        {
+            follow.touching = false;
+        }
         if in_reach || follow.touching {
             // Not yet turned to it: it stands and turns this update
             // (c-RYP-1: peasant 5 at 1009, arrived at 1015).
@@ -1824,6 +1834,24 @@ fn decide(
                 }
                 follow.advance = true;
                 return Steer::Hold;
+            }
+            // A walk to the captain at the end of its path, out of its reach:
+            // touching the captain's agent it gets the mark of reach and turns
+            // to its goal, else it is blocked (SPEC-0025, "Blocked units";
+            // c-SEA-4: beetle 39552 at 201.380264 and 201.440140).
+            if walker.chase.is_none() && !shared.captain.is_empty() {
+                if touches(&shared.captain, at, class) {
+                    follow.touching = true;
+                    return Steer::Stand(walker.order);
+                }
+                let fresh = follow.patience == 0;
+                count_block(follow, shared, walker, order, at);
+                if fresh && follow.patience > 1 {
+                    follow.patience -= 1;
+                }
+                follow.local.clear();
+                follow.next = Next::Search;
+                return Steer::Stand(walker.order);
             }
             // A member at the end of its path to an old place, its place
             // now elsewhere, counts as blocked (SPEC-0025, "Blocked units";
@@ -3209,11 +3237,15 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
 }
 
 impl CaptainAgent {
-    /// On its way: a goal not reached, whether it stands this update to
-    /// turn or wait (c-SEA-4: the Undead agent standing at 162.531052, ghoul
-    /// 42830 capped at 162.560989).
+    /// On its way: a goal not reached, walking or turned to walk from its next
+    /// update (c-SEA-4: the Undead agent standing at 162.531052, ghoul 42830
+    /// capped at 162.560989; turning to 201.500015, beetle 39552 at its own
+    /// speed until its update of 201.529953).
     pub(super) fn on_its_way(&self) -> bool {
-        self.goal.is_some() && !self.done && !self.arrived
+        self.goal.is_some()
+            && !self.done
+            && !self.arrived
+            && (self.ready || self.velocity != [0, 0])
     }
 }
 

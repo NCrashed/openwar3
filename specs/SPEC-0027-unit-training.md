@@ -468,8 +468,9 @@ vectors
 - **Each group order moves it.** Its target is the order's point. For a
   defense or attack order that is the captain's home, often its own
   place. For `AttackMoveKill` (SPEC-0030) it is the target unit's place.
-- **`AttackMoveKill` can put it next to a member first.** Read twice for
-  the Undead attack captain (`c-SEA-4` 162.431259 and 201.430161):
+- **`AttackMoveKill` can put it next to a member first.** Read
+  twice for the Undead attack captain (`c-SEA-4` 162.431259 and
+  201.430161) and once for the Orc one (below):
   - The centre is the mean of the members' places at the call. A walking
     member counts at its order-time cut place (its place moved on to the
     call).
@@ -485,8 +486,65 @@ vectors
     `c-SEA-4.undead-group-tracks-193.60-202.30.tsv`); at 162.431259 they
     were read directly.
   - Which free cell is taken when several touch the member was not read.
-  - The Human call of 157.765961 left the agent at its own place. What
-    decides between the two was not read.
+  - Third case, Orc attack captain, 211.264709 (vectors
+    `c-SEA-4.orc-captain-tracks-211.26-216.02.tsv`,
+    `c-SEA-4.orc-captain-records-211.26-215.00.tsv`,
+    `c-SEA-4.orc-captain-events-211.00-215.00.tsv`): grunt 43590 at
+    (8967.89, 8936.19) is nearest to the mean (9007.05, 8923.57), agent
+    from its home (8568.69, 8415.78) to (8944, 8880).
+  - **What decides: whether the group is ready.** Every group order
+    without an attack target (from `AttackMoveKill`, from the ready
+    counting, from the captain's own timer below) first starts the
+    agent's walk from where it stands. Then it compares the ready count
+    with the member count:
+    - **Ready** (all members counted): the members get the order in
+      formation (SPEC-0025): one cluster group, then each member. The
+      agent stays where it is.
+    - **Not ready:** a cluster group is made; a member not yet ordered
+      onto the captain unit gets 851988 on the captain unit, a member
+      whose order is already on it gets nothing. Then the agent is put
+      next to the member and its walk starts a second time. So the event
+      has two agent walks (helper, cluster, path each, helper freed at
+      once), with the cluster group between them. A group that got no
+      member goes at the next update cycle.
+    - Undead 201.430161: 5 of 7 ready, the same two walks (88132 ..
+      88134, 88154 .. 88156), the group 88135 and the Crypt Lord's order
+      between them. Orc 211.264709: 0 of 3 ready, all three already on
+      `move` to the captain from `AddAssault`, so no member order.
+    - The Human call of 157.765961 left the agent at its own place, which
+      fits a ready group; its count was not read.
+    - More conditions of the placing (read, no case seen): the AI runs
+      in melee mode, the captain has no attack target, and two more
+      target slots of the AI are empty (meaning not identified).
+- **The captain's own 1.0 s timer drops a target it cannot see.** Each
+  captain has a timer of its own, period 1.0 s (Orc: 210.995270,
+  211.998184, 212.996109, 213.999023, 214.996948; queue time the whole
+  second). It is not one of the range checks and at a whole second it
+  came before them. While the captain holds the unit given by
+  `AttackMoveKill`, the timer tests that unit. If it is dead or (most
+  likely) not visible to the captain's player, the captain forgets the
+  unit and gives the group order again to the point the unit had at
+  `AttackMoveKill`. Later runs find no unit and do nothing, until the
+  script calls `AttackMoveKill` again.
+  - `c-SEA-4`, creep 36371 at (3630.5, 5081.5): called at 211.264709,
+    dropped at 211.998184; called again at 214.263474, dropped at
+    214.996948.
+  - 211.998184, 0 of 3 ready: agent walk from (8844.49, 8872.91), cluster
+    group, agent back to (8944, 8880), second agent walk.
+  - 212.000000 (queue 212.003174), the inner check (range 875, changed
+    from 1100): 38455, 43590 and 43647 are counted, the third makes the
+    group ready, and the group order follows at once: agent walk from
+    (8943.62, 8880), cluster group, one walk helper for the whole group,
+    then per member (43590, 38455, 43647) 14 records: order target, task
+    action, task action, task order parameter, two tasks, task point,
+    five tasks, task action, order. The last member has the group's one
+    cluster and path before its order. The helper goes before that
+    order.
+  - 214.263474 and 214.996948, 3 of 3 ready: agent walk, cluster group and
+    one new order record per member, which keeps its running order. The
+    group holds no cluster and goes at the next cycle.
+  - The agent's speed follows the ready state (SPEC-0025): 208.37 =
+    270 * (68 + 3) / 92 before 212.0, 270 after.
 - **Group search first.** In the order's tick, the walk pair's update
   makes a high-level search with limit 5000 from the captain's point to
   the target (`c-SEA-4` 134.000381: cost 5001, the limit hit). That

@@ -219,13 +219,29 @@ came exactly where the squares differed. For example at 5539 member
 square 185 -> 184, and searched; 864 went from (387.4362, 365.6202) to
 (387.8037, 364.7432), squares (193, 182) both times, and kept its path.
 
-The test has a second part that was not exercised in these data: when
+The place that is compared is the member's own one: the waypoint of its
+group's new high-level path that it walks to, not the group's final
+goal. `c-SEA-4` at 209.149109 (every attempt of the Undead player:
+`c-SEA-4.undead-search-attempts-209.02-209.54.tsv`): three ghouls'
+groups renew to (8499.445, 6422.891), each with a high-level search.
+- 33702: old place (8502.633, 6310.930), new place the waypoint (8496,
+  6320), square (324, 290) both times. It does not search, although it
+  has no throttle stamp, keeps its path of 208.939545, and its old place
+  stays the one compared.
+- 42460: the new place is the goal itself, square (324, 290) -> (324,
+  292), last search 7 cycles old. Refused at 209.149109, 209.179047 and
+  209.208984, walking on its old path; it searches at 209.238922, 10
+  cycles after.
+- 43414: (8560, 6192) -> (8496, 6320), last search 8 cycles old. It
+  searches at 209.208984, 10 cycles after.
+
+The test has a second part, seen in the last two cases above: when
 the squares differ, the member searches only if two per-path times are
 both at least 10 cluster update cycles old; otherwise it keeps its path
 and its old place. The two times are the path's search-throttle stamps:
 the local one of SPEC-0020 step 4 and one of the same kind kept for
-the high-level search (0 when not set). Both were 0 in all the steps
-read. The high-level time fits one later case (`c-SEA-4` Blood Mage
+the high-level search (0 when not set). Both were 0 in all the
+`c-RTW-3` steps. The high-level time fits one later case (`c-SEA-4` Blood Mage
 42608, SPEC-0019 "Waypoints of the chase path"): a high-level search at
 201.500015 that ran to a point it could not reach, a local search
 without a new high-level one at 201.619766, both again at 201.919144. A change of the cluster's goal serial

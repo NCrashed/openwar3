@@ -1434,21 +1434,23 @@ fn decide(
             occupied: &searched_cells,
         }
     };
-    // A chase with a new goal has a new path, which waits for no one. So has a
-    // walk to the captain's agent (c-SEA-4: beetle 39552, made to wait at
-    // 202.882141 for 20 updates, off again at its new goal of 203.271332).
-    if (walker.chase.is_some() || !shared.captain.is_empty())
-        && to_cells(walker.order) != follow.order
-    {
-        // Its old path goes with the wait when the throttle holds the new
-        // search: it stands turned to the new goal until then (c-SEA-4: 39552
-        // waiting from 204.768219, its goal new at 204.798157, its search at
-        // 204.858032).
-        if walker.chase.is_none() && follow.wait > 0 && follow.hold_until > tick {
-            follow.local.clear();
-            follow.next = Next::Search;
-        }
+    // A chase with a new goal has a new path, which waits for no one.
+    if walker.chase.is_some() && to_cells(walker.order) != follow.order {
         follow.wait = 0;
+    }
+    // On a walk to its captain's agent the first search allowed to a new goal
+    // ends a wait of either kind. Refused, the wait runs on, the unit turned to
+    // the new goal, and after it the old path goes on (SPEC-0021, "A new goal
+    // during a wait"; c-SEA-4: ghoul 42460 off again at 205.312088, 33702 on its
+    // old path at 205.701279, beetle 39552 at 203.271332).
+    if walker.chase.is_none() && !shared.captain.is_empty() && follow.wait > 0 {
+        let new_goal = to_cells(walker.order) != follow.order;
+        if (new_goal || follow.next == Next::Search) && tick >= follow.hold_until {
+            follow.wait = 0;
+        } else if new_goal {
+            follow.wait -= 1;
+            return Steer::Stand(walker.order);
+        }
     }
     if follow.wait > 0 {
         follow.wait -= 1;

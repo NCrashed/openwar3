@@ -60,7 +60,8 @@ range. Read for trolls 35710, 39916 and 40034 at 221.37 .. 222.37: 200
 without a target, 500 (their weapon range) with one, measured from the
 creep's own place, plus the two sizes as usual. 35710's check without a
 target of 221.378677 took ghoul 42460 at 152.3; 40034's of 221.867661
-found nothing, the nearest enemies being 289.1 and 305.7 away.
+found nothing, the nearest enemies being ghoul 42894 at 268.5 (limit
+263) and beetle 39552 at 289.1 (limit 248).
 
 ### Creep groups
 

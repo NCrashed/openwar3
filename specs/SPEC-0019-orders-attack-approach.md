@@ -1181,6 +1181,14 @@ An idle unit with a weapon attacks an enemy unit on its own:
   - between enemies equal by these rules the strictly nearer one is
     better, measured from the unit's centre (a tie keeps the one found
     first, the current target before the others).
+  Which enemies are looked at: those whose centre is within the radius
+  plus both collision sizes, by the squared distance in path cells
+  between the last committed places of both units (equal is inside). No
+  place is moved on to the clock of the check, neither the walking
+  enemy's nor the checking unit's own: `c-SEA-4` ghoul 42830's check of
+  220.510483 uses its place of the update of 220.490524. A check whose
+  queue time is later than the updates of the same tick sees the places
+  after them. Vector `c-SEA-4.check-candidates-221.37-221.88.tsv`.
   The distance compared is the squared plane distance in path cells
   (world / 32) between the two units' path agents (their positions at
   their last commits, not their drawn positions). `c-SBJ-1`, ogre 4's

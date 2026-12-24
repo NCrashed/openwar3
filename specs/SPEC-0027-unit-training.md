@@ -407,6 +407,17 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      an attack order get the member record only. 43219, on a `move`
      (851986, its move away), gets the full attack order on 36818 as
      well.
+     A case that starts from a call for help, 220.575348 (vector
+     `c-SEA-4.troll-fight-events-220.50-221.20.tsv`): 39916's shot hits
+     beetle 39552, which calls. The call itself is answered first: the
+     Crypt Lord, 43414, 33702 and 42894 leave 35710 for 39916, 42460 and
+     39552 keep 35710. Then the enemy step runs with 39916. The target is
+     35710, the next target 40034. Step 1a does not switch: 39916 is 305
+     from the captain's point and 35710 is 192, and 35710, which is
+     casting Ensnare then, most likely counts as attacking. Step 5 offers
+     39916 to all seven (nobody changes), finds the Crypt Lord on 39916,
+     and makes 39916 the target and 35710 the next target. The group step
+     follows without a new order, walk first (305 > 232).
   - An enemy is "new" only at the first fire that finds it; it is not
     offered again at later fires, except by the 10 s hand-out. 40642, new for the Undead small check
     at 171.000000, was attacking no unit then (its camp took ghoul 43329
@@ -1134,6 +1145,11 @@ The test is made when the unit takes damage (more than 0) from a unit
 it can attack. It is made only if all of these hold:
 
 - the unit belongs to a computer player and is not an illusion;
+- it is not a summoned unit (`UNIT_TYPE_SUMMONED`). So a Carrion Beetle
+  never moves away: `c-SEA-4` 39552, hit by trolls 39916 and 40034 at
+  220.575348 and 220.615265, stops at this test, before its life is
+  looked at;
+- it is not casting a spell at that moment (read, not isolated);
 - it is not already moving away (its current order is not 851986
   move). So there is no other cooldown;
 - its player's AI has the option for it:

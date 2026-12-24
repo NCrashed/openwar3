@@ -164,7 +164,13 @@ choice of attacks, not for this.
     - held, launched 191.520767 from (466.640625, 121.718750) at
       (469.262451, 139.520309), 17.9936 cells: no step at all, due
       191.904630, arrival 191.904968.
-  - The launch place is not the creep's own place. 36788 stood at
+  - **A near target.** The test "less than one step (150) left" is made
+    at the launch too, whatever the target's speed. When it holds, the
+    net arrives in the next tick. `c-SEA-4` 35710 on 39552, which stood
+    137.1 away: launched at 220.859756 from the troll's own place,
+    arrived at 220.864746. A standing target at 150 or more gets the
+    launch timer of distance / 1500.
+  - The launch place is not always the creep's own place. 36788 stood at
     (467.143066, 122.223778), so the missile started 0.71 cells (22.8)
     away from it, on the far side from the target; from its own place the
     net would arrive two ticks earlier. The offset rule was not read.

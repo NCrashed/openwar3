@@ -187,6 +187,19 @@ same steps seen for the Orc and Undead players):
      captain gives its group order: the AI move (851988) to the
      captain's point, to every member of the group in turn (the newest
      first in the one case with two members).
+- The kind of that order is the captain's last kind, 851988 only while
+  the captain attacks. A captain walking home repeats `move` (851986)
+  to the home, and its agent walks on to it with a reach of 200 (500 in
+  the home order itself). No enemy is needed. Read in `c-SEA-4` for the
+  Human attack captain at 222.000000 (vector
+  `c-SEA-4.human-captain-events-214.90-226.05.tsv`): no target of any
+  kind, agent standing at (7918.60, -9225.74) since 214.907135; members
+  counted 41519 and 42667 (220.0), 42608 (221.0), 43219 (222.0, the
+  fourth of 4). Records: agent walk (helper freed at once, cluster,
+  path), cluster group, one order record per member (43219, 41519,
+  42667, 42608). The members already have this order, so they keep it
+  with its walk and make no search; their new records stay until the
+  next order (223.763809). The cluster group goes at the next update.
 - So the group is ordered again when its last member not yet counted
   becomes ready. Members standing at the captain are ordered with the
   others (footman 11951 at 119.0, standing with no order since
@@ -889,6 +902,11 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
   down. The same test is made when a home order is given and when the
   captain arrives. A new target also clears it (rule read, not seen as
   the cause here).
+- Human, the home order of 202.418106: the captain arrived at
+  214.907135 with 0 of 4 inside. Two are needed: 41519 and 42667 entered
+  at 220.000000, and the second cleared the state (`CaptainRetreating`
+  2 at 218.764114, 0 at 220.764954). The group order of 222.0 has no
+  part in it.
 - The captain's arrival alone does not clear it. Undead: 3 members, so
   1 is needed; at the arrival (193.282104) 0 were inside, because the
   captain is faster than its group. The Crypt Lord entered at 194.000000

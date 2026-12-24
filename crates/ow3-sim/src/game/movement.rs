@@ -4630,22 +4630,26 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             continue;
         }
         // A move on the captain follows the captain's own agent: its target
-        // point is the agent's place at its first update and again every
-        // 0.5 s (c-SEA-4: ghoul 43329 at 162.441238 within reach of the
+        // point is the agent's place at its first update and again at each
+        // renewal of a chase, the countdown by its distance (SPEC-0019,
+        // "Schedule"; c-SEA-4: ghoul 43329 at 162.441238 within reach of the
         // agent put at (9008, 4752), turning in place; ghoul 42830 measuring
         // to (9008, 4752) to 162.920242, its search of 162.950180 to the
         // agent walked on to (9111.53, 4769.92)).
-        // PROVISIONAL: the 0.5 s refresh is read on this one pair.
-        let due = state.captain_targets.get(&h).is_none_or(|&(given, at)| {
-            given != m.given || real_of(sub(state.move_clock, at)) >= 0.5
-        });
+        // Beetle 39552, sent from 65 cells off at 193.67, renews at 201.739517.
+        let due = match state.captain_targets.get_mut(&h) {
+            Some((given, left)) if *given == m.given && *left > 0 => {
+                *left -= 1;
+                false
+            }
+            _ => true,
+        };
         if m.order == Order::Point
             && due
             && state.captain_walkers.contains_key(&h)
             && let Some(key) = super::table::captain_key(state, h)
             && let Some(agent) = state.captain_agents.get(&key)
         {
-            state.captain_targets.insert(h, (m.given, state.move_clock));
             let min = [state.world_bounds[0], state.world_bounds[1]];
             // The agent's place now, moved on from its last update, the agents
             // updating after the units (c-SEA-4: ghoul 43414 at 162.950180 to
@@ -4654,6 +4658,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             // path searched again; the walk stays (SPEC-0027, "The walk to the
             // captain unit"; c-SEA-4: ghoul 42894 at 162.950201, no record taken).
             let now = agent.place_at(state.move_clock);
+            let left = countdown(m.origin, now);
+            state.captain_targets.insert(h, (m.given, left));
             if grid64(now) != grid64(relative(m.target, min)) {
                 m.target = absolute(now, min);
                 if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
@@ -5923,11 +5929,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             let on_captain = state.captain_walkers.contains_key(&h)
                                 && super::table::captain_key(state, h)
                                     .is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
-                            // One there by the mark of reach keeps its path, blocked at
-                            // its end when the captain's agent is put elsewhere.
-                            if on_captain && m.gave_up {
-                            } else if on_captain
-                                || matches!(m.order, Order::Gather { target } | Order::Work { target } | Order::Return { building: target } | Order::Resume { building: target } if super::harvest::is_mine(state, target) || state.unit(Some(target)).is_some_and(|b| b.footprint.is_some()))
+                            // It keeps its path too, walking on along it when the
+                            // captain's agent has left (c-SEA-4: beetle 39552 at
+                            // 201.739517, its search held to 201.769455).
+                            if on_captain {
+                            } else if matches!(m.order, Order::Gather { target } | Order::Work { target } | Order::Return { building: target } | Order::Resume { building: target } if super::harvest::is_mine(state, target) || state.unit(Some(target)).is_some_and(|b| b.footprint.is_some()))
                             {
                                 state.paths.remove(&h);
                             } else {

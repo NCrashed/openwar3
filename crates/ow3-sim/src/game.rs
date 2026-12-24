@@ -1628,8 +1628,8 @@ pub struct State {
     /// Units walking on a move to their captain object (`training`), with
     /// the reach in cells they arrive within at their cluster's places.
     captain_walkers: BTreeMap<u32, u32>,
-    /// The order and movement clock at which each unit moving on its
-    /// captain last took the agent's place as its target point.
+    /// The order of each unit moving on its captain and its updates left to
+    /// the next renewal of its goal, the place of the captain's agent.
     captain_targets: BTreeMap<u32, (u64, u32)>,
     /// Per attack captain, the units its small range check found at its
     /// last run (`table::captain_small_check`).

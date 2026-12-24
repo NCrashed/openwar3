@@ -369,6 +369,31 @@ high-level nodes); the first of cost 2 in the visiting order was tree
 10216). There its arrival check failed (both tests) at 12580, and 0.5 s
 later (12680) it took tree 1 again, starting at 12700.
 
+**A tree felled while a worker walks to it.** The worker keeps its order
+and walks on. The only effect on the way is a new local search to the
+same point at its next movement update (most likely because the target
+object of the walk is gone); the felled tree's cells are open then, so
+the path can lead to the tree's own point. The walk ends by the ordinary
+arrival test, with its turn part. At the arrival the harvest finds no
+tree, and in that same update:
+- a **computer player's** worker gets 851974 (no target), which is over
+  at once; it is idle, and its AI sends it to wood: the cursor of the
+  AI's wood list ("The melee AI's wood order") moves on one place and
+  the worker gets the order 851971 on that place's tree. No search for
+  another tree is made. This is the same switch as for a computer
+  player's worker whose arrival check fails, without the 0.5 s. The new
+  tree is also the one it returns to after its delivery;
+- a human player's worker: not seen; most likely "Another tree" above.
+
+Read in the game, `c-SEA-4` Human peasant 33135 (vector
+`c-SEA-4.peasant33135-felled-tree-208.46-211.76.tsv`): sent to
+(8064, -10304) at 207.831848, felled at 208.520416 by 41372; new local
+search at 208.550354 (26 iterations); arrival at 210.047241 at
+(8109.330, -10182.361), 129.8 from the tree's point. The AI's list was
+refilled at 209.099213 (the felled tree out): 9643 (26), 9783 (27), 9692
+(27), 1873 (27), 9685 (27), 9342 (28), 9300 (28), 9804 (28). The cursor
+goes 7 -> 0, the first place: 9643 at (7808, -10048).
+
 **Entering the gathering cycle.** A gold worker enters the cycle at
 its first exit from a mine (below). A lumber worker changes its set of
 closing kinds for searches (SPEC-0020, "Trees in the local search") in

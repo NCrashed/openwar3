@@ -111,6 +111,8 @@ pub(super) fn cancel_timer(state: &mut State, timer: EngineTimer) {
 pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     // Where the deferred frees of the first worker completion start.
     let mut worker_frees = None;
+    // The expiry of the last timer fired, and where its deferred frees start.
+    let mut last: Option<(u32, usize)> = None;
     loop {
         // A revive ends on the world clock (c-SBQ-1, c-SBU-1: its start's
         // time plus the revive time, to the bit).
@@ -132,6 +134,25 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         let Some((key, timer)) = due else {
             break;
         };
+        // The 0.0001 s frees of a timer before it come first, then the mines'
+        // payments due by then (c-SEA-4: archer 39111 at 213.596451, its frees
+        // at 213.596542, the payment at 213.598724, wisp 42666 at 213.598969).
+        if let Some((at, from)) = last
+            && f32::from_bits(sub(key.0, at)) > 0.0001
+        {
+            let mut s = state.borrow_mut();
+            let tick = s.table.now;
+            s.table.flush_due_since(from, tick);
+            let from = s.table.deferred_count();
+            super::harvest::pay_mines_before_engine(&mut s, clock, key.0);
+            s.table.flush_due_since(from, tick);
+            worker_frees = None;
+            last = None;
+        }
+        last = Some(match last {
+            Some((_, from)) => (key.0, from),
+            None => (key.0, state.borrow().table.deferred_count()),
+        });
         state.borrow_mut().engine_timers.remove(&key);
         if !matches!(timer, EngineTimer::Revive(_)) {
             state.borrow_mut().move_clock = key.0;

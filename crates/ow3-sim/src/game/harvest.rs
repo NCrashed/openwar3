@@ -3602,6 +3602,12 @@ pub(super) fn pay_mines_after_engine(state: &mut State) {
     pay_mines_to(state, end, None);
 }
 
+/// The payments due by `end` before a timer of the engine at `engine` that
+/// follows another in its tick.
+pub(super) fn pay_mines_before_engine(state: &mut State, end: u32, engine: u32) {
+    pay_mines_to(state, end, Some(engine));
+}
+
 fn pay_mines_to(state: &mut State, end: u32, before: Option<u32>) {
     let due = |at: u32| {
         f32::from_bits(at) <= f32::from_bits(end)

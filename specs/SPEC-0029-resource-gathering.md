@@ -1468,6 +1468,34 @@ The melee AI's wood order, read in `c-SEA-4` (Night Elf on the full
       gets place 4, tree 1117.
     At the next assignment (165.096) all 8 trees live and nothing
     changes.
+  - **More than one building.** The refill goes over the AI's own
+    finished buildings that take lumber, the town hall and also a lumber
+    building such as the Orc War Mill (the "hall" above is each such
+    building in turn, with its own centre for the 1200 circle, the
+    buckets, the path values and the footprint taken out):
+    - At each building the places are checked first. If none is empty,
+      the whole refill ends there, **without the sort**. If one is
+      empty, the tree search is made around that building and fills the
+      list by the rule above.
+    - The sort is made only when the last building has been gone
+      through. So with one building a refilled list is always sorted;
+      with two, the first building's search usually fills the list, the
+      second building ends the refill, and the list stays as it was
+      filled.
+    - The values of the trees already in the list are kept, also when
+      they were made from another building.
+    - `c-SEA-4` Orc (vector `c-SEA-4.orc-wood-refills-164-200.tsv`):
+      164.097794 and 167.096558, War Mill 43266 (8672, 8096) not used
+      (it was started at 102.35, so most likely not finished yet): the
+      search is made around the Great Hall (8768, 8640), and the list is
+      sorted. 200.097931: the search is made around the War Mill, only
+      there. 4064 (26) ends in the emptied place 0, 5002 (27) replaces
+      5072 (28) in place 6, 3966 (24) replaces 5065 (28) in place 7. The
+      list stays 26 26 26 27 27 27 27 24, and the pick of 202.098770
+      (place 7) is 3966.
+    - Order of the buildings: the War Mill came before the older Great
+      Hall, here and for a returning peon at 173.01; newest first fits
+      both (a guess).
   - The trees are handed out in turn. The AI keeps per player a cursor
     over the 8 places of the list, set before the first place at the
     start.

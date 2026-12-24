@@ -306,6 +306,27 @@ start) a full 0.5 step to 2.753035, at 4609 to the direction of its
 place (399.5, 401.5), 2.7184253, not to that of its path point (415.5,
 401.5), 2.4266458.
 
+**A new goal during a wait.** When a member's place has changed (a new
+goal of its group, SPEC-0025) and it has not searched to it yet, the
+search is tried at every update, also while the member waits. The first
+update at which the search throttle (SPEC-0020, step 4) allows it ends
+the wait, of either kind: the member searches and walks in that update,
+whatever is left of the 5 or 20 updates. While the throttle refuses it,
+the wait runs on as usual (the member stands and turns to its new
+place), and if the wait runs out first, the member walks on along its
+**old** path until the search is allowed. Read in `c-SEA-4` (vector
+`c-SEA-4.undead-ghouls-waits-204.46-205.80.tsv`; the last local search
+is the one that left its stamp):
+
+| Ghoul | Wait set | New goal | Last search | New search | Standing updates |
+|---|---|---|---|---|---|
+| 42460 | 204.468842 (5) | 204.558655 | before 204.10 | 204.558655 | 3 |
+| 43414 | 204.678406 (20, made to wait) | 205.067596 | 204.648468 | 205.067596 | 12 |
+| 42460 | 205.247223 (5) | 205.067596 | 205.007721 | 205.312088, 10 cycles after | 2 |
+| 33702 | 205.551590 (5) | 205.581528 | 205.431839 | 205.731216, 10 cycles after | 5; walks on the old path at 205.701279 |
+
+33702 at 205.097534 waits its full 5 updates, with no new goal.
+
 Speeds that are equal by `spd` differ slightly through the movement
 arithmetic of SPEC-0018. In a head-on meeting of two footmen on an
 east-west line, the one walking west had the larger squared speed

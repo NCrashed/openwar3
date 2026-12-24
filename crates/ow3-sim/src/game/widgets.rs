@@ -948,6 +948,7 @@ fn died(vm: &mut Vm, state: &Rc<RefCell<State>>, widget: u32, killer: Option<u32
         // A dead destructable blocks by its texture of death, a dead
         // building no more (SPEC-0022).
         super::obstacles::died(&mut state, widget);
+        super::follow::target_felled(&mut state, widget);
         // A destructable's pathing parts go at once (c-RYP-1: tree 2 at
         // 50.03; c-SEA-4: tree 20899's 20903 .. 20905 at the ghoul's hit of
         // 44.878551, before the deferred run).

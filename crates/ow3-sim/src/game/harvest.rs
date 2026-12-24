@@ -277,6 +277,12 @@ pub(super) fn is_tree(state: &State, h: u32) -> bool {
         if d.alive && state.data.trees.contains(&d.type_id))
 }
 
+/// Whether destructable `h` is a tree that was felled.
+fn is_felled(state: &State, h: u32) -> bool {
+    matches!(state.objects.get(&h), Some(Object::Destructable(d))
+        if !d.alive && state.data.trees.contains(&d.type_id))
+}
+
 /// Whether building `h` takes `resource` from player `owner`.
 pub(super) fn takes(state: &State, h: u32, owner: i32, resource: Resource) -> bool {
     let Some(Object::Unit(u)) = state.objects.get(&h) else {
@@ -937,6 +943,8 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             sit_on_tree(&mut s, h, target);
         } else if is_tree(&s, target) {
             arrive_at_tree(&mut s, h, target);
+        } else if is_felled(&s, target) {
+            arrive_at_felled(&mut s, h);
         } else {
             drop(s);
         }
@@ -1044,28 +1052,52 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
             // A computer's worker takes it at once, its wait dropped (c-SEA-4:
             // peasant 43733 at 117.173813, from tree 9643 to tree 9755).
             // PROVISIONAL: read on this one.
-            let computer = s
-                .unit(Some(h))
-                .and_then(|u| s.setup.slots.get(u.owner as usize))
-                .is_some_and(|slot| slot.controller == super::players::CONTROL_COMPUTER);
-            if computer {
-                // The next tree of its AI's wood list by the cursor, with no
-                // search (c-SEA-4: the Human list's slot 0, tree 9755, after
-                // slot 7).
-                if let Some(tree) = super::ai_wood_tree(s, h) {
-                    // It is the tree it remembers from here (c-SEA-4: peon
-                    // 42019 back at it after its delivery of 183.14).
-                    if let Some(mut g) = get(s, h) {
-                        g.origin = None;
-                        g.home = None;
-                        set(s, h, Some(g));
-                    }
-                    take_tree(s, h, tree);
-                }
+            if of_computer(s, h) {
+                take_listed_tree(s, h);
                 super::table::tree_switched_at_once(s, h);
             }
         }
     }
+}
+
+/// Whether worker `h` is a computer player's.
+fn of_computer(s: &State, h: u32) -> bool {
+    s.unit(Some(h))
+        .and_then(|u| s.setup.slots.get(u.owner as usize))
+        .is_some_and(|slot| slot.controller == super::players::CONTROL_COMPUTER)
+}
+
+/// Worker `h` of a computer takes the next tree of its AI's wood list by the
+/// cursor, with no search (c-SEA-4: the Human list's slot 0, tree 9755, after
+/// slot 7).
+fn take_listed_tree(s: &mut State, h: u32) {
+    let Some(tree) = super::ai_wood_tree(s, h) else {
+        return;
+    };
+    // It is the tree it remembers from here (c-SEA-4: peon 42019 back at it
+    // after its delivery of 183.14).
+    if let Some(mut g) = get(s, h) {
+        g.origin = None;
+        g.home = None;
+        set(s, h, Some(g));
+    }
+    take_tree(s, h, tree);
+}
+
+/// Worker `h` reaches the place of a tree felled while it walked there
+/// (SPEC-0029, "A tree felled while a worker walks to it"; c-SEA-4: peasant
+/// 33135 at 210.047241): a computer's takes the next tree of its AI's list.
+/// PROVISIONAL: a player's worker takes another tree as after a lost one; no
+/// case seen.
+fn arrive_at_felled(s: &mut State, h: u32) {
+    super::table::tree_arrival_ended(s, h);
+    super::table::felled_arrived(s, h);
+    if of_computer(s, h) {
+        take_listed_tree(s, h);
+    } else {
+        take_another_tree(s, h, false);
+    }
+    super::table::tree_switched_at_once(s, h);
 }
 
 /// Worker `h` its AI sent home for an assault, within reach of its
@@ -1099,7 +1131,7 @@ pub(super) fn tree_reached_at_update(state: &mut State, h: u32) {
         .position(|&(w, target, delivering)| {
             w == h
                 && !delivering
-                && is_tree(state, target)
+                && (is_tree(state, target) || is_felled(state, target))
                 && !is_mine(state, target)
                 && !pays_for(state, h, target)
         })
@@ -1111,6 +1143,8 @@ pub(super) fn tree_reached_at_update(state: &mut State, h: u32) {
     // 1.049999, before the walks of the units updated after it).
     if wisp_tree(state, h, target) {
         sit_on_tree(state, h, target);
+    } else if is_felled(state, target) {
+        arrive_at_felled(state, h);
     } else {
         arrive_at_tree(state, h, target);
     }

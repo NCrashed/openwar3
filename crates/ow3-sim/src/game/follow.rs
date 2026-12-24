@@ -1265,7 +1265,8 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     let tree_cells = walker
         .tree
         .and_then(|t| match state.objects.get(&t) {
-            Some(super::Object::Destructable(d)) => {
+            // A felled one has none left.
+            Some(super::Object::Destructable(d)) if d.alive => {
                 let later: HashSet<(i32, i32)> = state
                     .objects
                     .iter()
@@ -2519,6 +2520,28 @@ pub(super) fn came_out(state: &mut State, h: u32) {
 pub(super) fn keep_path(state: &mut State, h: u32, order: [u32; 2]) {
     if let Some(f) = state.paths.get_mut(&h) {
         f.order = to_cells(order);
+    }
+}
+
+/// Tree `tree` was felled: those on their way to it search a new local path
+/// to the same point at their next update (SPEC-0029, "A tree felled while a
+/// worker walks to it"; c-SEA-4: peasant 33135 at 208.550354).
+pub(super) fn target_felled(state: &mut State, tree: u32) {
+    let walking: Vec<u32> = state
+        .moving
+        .iter()
+        .copied()
+        .filter(|&h| {
+            state
+                .unit(Some(h))
+                .and_then(|u| u.movement)
+                .is_some_and(|m| m.order == super::movement::Order::Gather { target: tree })
+        })
+        .collect();
+    for h in walking {
+        if let Some(f) = state.paths.get_mut(&h) {
+            f.next = Next::Search;
+        }
     }
 }
 

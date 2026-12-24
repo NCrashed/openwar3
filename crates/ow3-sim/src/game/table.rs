@@ -5603,6 +5603,17 @@ pub(super) fn tree_dropped(state: &mut super::State, h: u32) {
     }
 }
 
+/// Worker `h` arrives where its tree was felled: the two parts of its harvest
+/// order that go at an arrival and with a dropped tree (c-SEA-4: peasant
+/// 33135's 89795, 89794 at 210.047333).
+pub(super) fn felled_arrived(state: &mut super::State, h: u32) {
+    harvest_arrived(state, h);
+    let six = entries(state, h).and_then(|e| (!e.order.is_empty()).then(|| e.order.remove(0)));
+    if let Some(o) = six {
+        state.table.defer(o, "harvest: order start");
+    }
+}
+
 /// Worker `h` takes another tree after its wait (c-RYP-1: peasant 4 at
 /// 1343): the wait's object goes, the new order's object is made, the old
 /// order's kept parts go, then its 12 parts (8 .. 11 freed 0.0001 s

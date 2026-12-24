@@ -3763,6 +3763,9 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
             let turned = off_tree(state, h, tree).is_none_or(|(d, _)| f32::from_bits(d).abs() <= TREE_ANGLE);
             g.switch_at = turned.then_some(state.ticks);
             set(state, h, Some(g));
+            if !turned {
+                super::table::walk_taken_back(state, h);
+            }
             wisp_switched(state, h);
         }
         return;
@@ -4230,6 +4233,12 @@ fn off_tree(state: &State, h: u32, tree: u32) -> Option<(u32, u32)> {
     let to = movement::angle(sub(x, u.x), sub(y, u.y));
     let rate = state.data.units.get(&u.type_id)?.turn_rate;
     Some((super::facing::angle_difference(to, u.facing), rate))
+}
+
+/// Whether wisp `h` stands turning to a tree another wisp sits in.
+pub(super) fn wisp_turning(state: &State, h: u32) -> bool {
+    get(state, h).is_some_and(|g| g.wisp_switch.is_some() && g.switch_at.is_none())
+        && state.unit(Some(h)).is_some_and(|u| u.alive && u.movement.is_none())
 }
 
 /// The wisps at a tree another wisp sits in, not yet facing it, turn to its own

@@ -985,6 +985,54 @@ pub(super) fn regroup(
     !taken.is_empty()
 }
 
+/// The clusters of the walk request of `units` (SPEC-0025, "Clusters"): joined
+/// when the high-level path from one to the other costs at most `limits.0`, the
+/// search ending below `limits.1` iterations; without a pathing map by the
+/// straight distance in cells. The unit just added tests the remaining ones.
+pub(super) fn walk_clusters(state: &State, units: &[u32], limits: (u32, u32)) -> Vec<Vec<u32>> {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let cells: BTreeMap<u32, [u32; 2]> = units
+        .iter()
+        .map(|&h| {
+            let at = position_of(state, h).unwrap_or([0, 0]);
+            (h, mul_both(relative(at, min), CELL))
+        })
+        .collect();
+    let joined = |a: u32, b: u32| {
+        let (s, g) = (cells[&a], cells[&b]);
+        let Some(grid) = state.grid.as_ref() else {
+            let (dx, dy) = (sub(s[0], g[0]), sub(s[1], g[1]));
+            let d = real_of(floor(sqrt(add(mul(dx, dx), mul(dy, dy)))));
+            return d <= limits.0 as f32;
+        };
+        let class = state
+            .unit(Some(a))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .map_or(0, |t| crate::path::size_class(t.collision));
+        crate::path::high_level_path_cost(grid, s, g, class, limits.1)
+            .is_some_and(|(_, cost)| cost <= limits.0)
+    };
+    fn adds(from: u32, left: &mut Vec<u32>, found: &mut Vec<u32>, joined: &dyn Fn(u32, u32) -> bool) {
+        for h in left.clone() {
+            if left.contains(&h) && joined(from, h) {
+                left.retain(|&o| o != h);
+                found.push(h);
+                adds(h, left, found, joined);
+            }
+        }
+    }
+    let mut left = units.to_vec();
+    let mut clusters = Vec::new();
+    while !left.is_empty() {
+        let first = left.remove(0);
+        let mut found = vec![first];
+        adds(first, &mut left, &mut found, &joined);
+        // In the order of the request.
+        clusters.push(units.iter().copied().filter(|h| found.contains(h)).collect());
+    }
+    clusters
+}
+
 /// The clusters of a group order to `taken` (SPEC-0025), first updating at
 /// `first`, the group counted as one order, the newest.
 pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2], first: u64) {
@@ -1012,16 +1060,35 @@ pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2], 
         }
     }
     let mut seen = Vec::new();
+    let mut clusters = Vec::new();
     for &c in &cluster_of {
         if seen.contains(&c) {
             continue;
         }
         seen.push(c);
-        let members: Vec<u32> = (0..taken.len())
-            .filter(|&i| cluster_of[i] == c)
-            .map(|i| taken[i])
-            .collect();
-        if members.len() > 1 {
+        clusters.push(
+            (0..taken.len())
+                .filter(|&i| cluster_of[i] == c)
+                .map(|i| taken[i])
+                .collect(),
+        );
+    }
+    form_clusters_of(state, clusters, target, first, false);
+}
+
+/// The given clusters of a group order (`form_clusters`); with `apart`, those
+/// of a captain's walk requests, each an order of its own, the later ones
+/// newer, one member walking as a cluster too (c-SEA-4: 42830 at 217.516708).
+pub(super) fn form_clusters_of(
+    state: &mut State,
+    clusters: Vec<Vec<u32>>,
+    target: [u32; 2],
+    first: u64,
+    apart: bool,
+) {
+    for members in clusters {
+        let taken = members.clone();
+        if members.len() > 1 || apart {
             let at_order: Vec<[u32; 2]> = cluster_members(
                 state,
                 &members,
@@ -1068,11 +1135,14 @@ pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2], 
                 walked: std::collections::BTreeSet::new(),
             });
         }
-    }
-    // The group counts as one order, the newest (SPEC-0025).
-    let given = state.orders_given;
-    state.group_orders.insert(given);
-    for &h in taken {
+        // The group counts as one order, the newest (SPEC-0025).
+        if apart {
+            state.orders_given += 1;
+            state.ai_group_orders.insert(state.orders_given);
+        }
+        let given = state.orders_given;
+        state.group_orders.insert(given);
+        for &h in &taken {
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
             && let Some(m) = u.movement.as_mut()
         {
@@ -1084,6 +1154,7 @@ pub(super) fn form_clusters(state: &mut State, taken: &[u32], target: [u32; 2], 
                 kept.0 = given;
             }
             m.given = given;
+        }
         }
     }
 }

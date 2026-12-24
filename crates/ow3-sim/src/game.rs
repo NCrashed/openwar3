@@ -8467,7 +8467,7 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     if let Some(t) = target {
         state.ai_attack_held.insert(key, t);
     }
-    attack_group_ordered(state, key, point);
+    attack_group_ordered(state, key, point, None);
 }
 
 /// The attack captains' own timers of 1.0 s that expire before queue time
@@ -8505,7 +8505,7 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
         let from = state.table.late_frees.len();
         let point = state.ai_attack_points.get(&key).copied();
         if let Some(point) = point {
-            attack_group_ordered(state, key, point);
+            attack_group_ordered(state, key, point, None);
         }
         // Before the updates of the tick, its frees come with them.
         if bound.is_some() {
@@ -8515,8 +8515,9 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
     }
 }
 
-/// Attack captain `key` orders its group to `point`, with no unit to attack.
-fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2]) {
+/// Attack captain `key` orders its group to `point`, with no unit to attack; its
+/// whole group with a target taken at queue time `on_target`.
+fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target: Option<u32>) {
     let player = key - table::ATTACK_CAPTAIN;
     let from = state.table.late_frees.len();
     let speed = attack_agent_speed(state, key, point);
@@ -8525,7 +8526,7 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2]) {
     }
     // Its moves go at the order's world time (c-SEA-4: ghoul 33702's walk cut
     // at 162.431261, 0.01996 s after its update).
-    let now = state.move_clock;
+    let now = on_target.unwrap_or(state.move_clock);
     let members: Vec<u32> = state
         .table
         .captain_members
@@ -8537,9 +8538,10 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2]) {
     // giving the Crypt Lord and ghouls 33702, 42460 alone).
     // A group ready, all its members counted, is ordered whole.
     let gathered = !members.is_empty()
-        && members
-            .iter()
-            .all(|h| state.table.captain_counted.contains(h));
+        && (on_target.is_some()
+            || members
+                .iter()
+                .all(|h| state.table.captain_counted.contains(h)));
     let ordered: Vec<u32> = members
         .iter()
         .copied()

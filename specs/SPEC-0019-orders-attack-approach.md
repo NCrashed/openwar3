@@ -729,8 +729,10 @@ time to time:
   units of 32), and it goes down by one at each of the attacker's
   updates. The next goal is taken at the update at which it has run
   out, so for distances below 48 units of 32 (1536) a new goal comes
-  every 17 updates, 102 ticks. (Static analysis: 165 is added to the
-  countdown in one mode of the mover that was not seen in the tests.)
+  every 17 updates, 102 ticks. In one mode of the mover 165 is added to
+  the countdown. Read in the game for the group order on the captain unit
+  (SPEC-0027, "The group order on the captain unit"): 181 instead of 16,
+  a new goal at the 182nd update after the one before.
   A goal taken outside the attacker's updates (at the end of a reaction
   delay, below) starts the countdown at the attacker's first update
   after it, the update of its search, which does not count: in

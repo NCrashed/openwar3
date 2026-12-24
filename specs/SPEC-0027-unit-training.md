@@ -890,6 +890,29 @@ the captain's agent as the target:
   300 and 50 were read, with no case seen. In some captain state 200 is
   added to the range (what sets it was not read; not set in 182 .. 210).
   The follow range 300 of SPEC-0019 does not apply here.
+- **The group order on the captain unit.** `AttackMoveKill` gave Crypt
+  Lord 43213, an idle member, the AI move (851988) on the captain unit at
+  201.430161 (vector `c-SEA-4.cryptlord-captain-walk-201.44-210.00.tsv`).
+  This walk has the same target, the captain's agent, but other numbers
+  than the calls above:
+  - Its reach is 0.49 cells, not a range from the captain.
+  - Its goal is renewed after 182 updates instead of 17 (SPEC-0019,
+    "Schedule"): goal (9200, 5136) from 201.440140, then (8598.67, 6030.76)
+    at 206.898788, the agent's place at that update. The other members, on
+    `move` (851986), took new goals every 17 updates with reach 155.
+  - The local search still aims at the old goal, but it ends where it
+    touches the agent as it stands now. So the member trails the agent: of
+    the 13 searches of 201.44 .. 207.14 that did not hit the limit, each
+    ended one step before the agent's cell. The three that hit the limit
+    (206.180283, 206.479660, 206.779037, the agent 370 to 490 away)
+    ended at the cell closest to the old goal, and the member turned back.
+  - Each path end is a stop with a new search at the next update, counter
+    by SPEC-0025: 2 without a draw up to 384 from the goal, a draw beyond.
+    At a path end where it touches the agent (204.379028) it is marked,
+    turns, and passes the arrival test at 204.558655. The order and the
+    walk go on: next update blocked, then a new search.
+  - Which orders use this mode was not read beyond this case. The calls of
+    a single member that left the inner range (also 851988) do not.
 - **The captain's agent in the search.** The local search ends as a
   chase search does, at the first expanded cell from which a step test
   touches the agent's one cell (size class 0, above). The three searches of 42608,

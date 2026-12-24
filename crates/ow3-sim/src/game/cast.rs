@@ -968,6 +968,14 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
     // In range and turned to it the cast starts with the order, with no walk
     // (c-SEA-4: 35710 on 39552 at 220.360794).
     if turned && let Some(at) = at && within(state, h, target, at) {
+        // Its attack is over with the order: after the cast it acquires as an
+        // idle one, with a reaction delay (c-SEA-4: 35710 at 221.378677, its
+        // walk at 221.508408).
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+            && let Some(m) = u.movement.take()
+        {
+            u.facing = m.heading;
+        }
         super::table::creep_ensnare_ordered(state, h, true);
         let tick = state.ticks;
         start(state, h, tick);

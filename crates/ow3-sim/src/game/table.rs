@@ -2626,6 +2626,9 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
             finish_effect: if building.is_some()
                 && (state.table.ai_other_constructing
                     || state.table.ai_wisp_constructing
+                    // (c-SEA-4: the Hunter's Hall's 75095 .. 75099 at
+                    // 221.159225.)
+                    || state.table.ai_hall_constructing
                     || state.table.ai_ancient_constructing)
             {
                 // A supply building's are one record earlier (c-SEA-1: the Moon
@@ -12483,29 +12486,40 @@ fn formation_onto_target(state: &super::State, key: i32) -> bool {
     target.is_some() && state.table.captain_formations.get(&key) == target.as_ref()
 }
 
-/// The members of attack captain `key` walking in formation onto its target
-/// that start their attack at its agent's arrival (`captain_agent_arrived`).
+/// The members of attack captain `key` on a group order in formation, without
+/// a target, that take the captain's target at its agent's arrival
+/// (`captain_agent_arrived`): those within 2000 of it with both collision
+/// sizes added (SPEC-0027; c-SEA-4: ghoul 42830 not at 2182.9, but at 1991.7
+/// at 221.418594).
+/// PROVISIONAL: the limit lies between these two.
 fn formation_starts(state: &super::State, key: i32, members: &[u32]) -> Vec<u32> {
-    if !formation_onto_target(state, key) {
-        return Vec::new();
-    }
-    let Some(agent) = state.captain_agents.get(&key) else {
+    let Some(target) = state
+        .table
+        .attack_targets
+        .get(&key)
+        .and_then(|&t| state.unit(Some(t)))
+        .filter(|t| t.alive)
+    else {
         return Vec::new();
     };
-    let min = [state.world_bounds[0], state.world_bounds[1]];
-    let at = super::movement::absolute(agent.origin, min);
-    let range = 1000.0 + 25.0 * members.len() as f32;
+    let size = |u: &super::Unit| {
+        state.data.units.get(&u.type_id).map_or(0.0, |d| f32::from_bits(d.collision))
+    };
     members
         .iter()
         .copied()
         .filter(|&h| {
             state.unit(Some(h)).is_some_and(|u| {
                 let (dx, dy) = (
-                    f32::from_bits(u.x) - f32::from_bits(at[0]),
-                    f32::from_bits(u.y) - f32::from_bits(at[1]),
+                    f32::from_bits(u.x) - f32::from_bits(target.x),
+                    f32::from_bits(u.y) - f32::from_bits(target.y),
                 );
-                u.alive && u.casting.is_none() && dx * dx + dy * dy <= range * range
-            }) && walks_in_formation(state, key, h)
+                let reach = 2000.0 + size(u) + size(target);
+                u.alive
+                    && u.casting.is_none()
+                    && dx * dx + dy * dy <= reach * reach
+                    && u.movement.is_some_and(|m| state.group_orders.contains(&m.given))
+            }) && attack_target_of(state, h).is_none()
         })
         .collect()
 }
@@ -12534,8 +12548,10 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                 state
                     .unit(Some(h))
                     .and_then(|u| u.movement)
-                    .is_some_and(|m| m.order_id() == super::movement::ORDER_MOVE)
-                    && !walks_in_formation(state, key, h)
+                    .is_some_and(|m| {
+                        m.order_id() == super::movement::ORDER_MOVE
+                            && !state.group_orders.contains(&m.given)
+                    })
             })
             .collect();
         // On a group order in formation onto the captain's target, the members
@@ -12616,9 +12632,33 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             .and_then(|t| super::movement::position_of(state, t))
             .unwrap_or_default();
         let mut formation_walks = Vec::new();
+        let mut alone_walks = Vec::new();
+        // One left alone in its cluster steps in this tick still, and its
+        // walk goes there (c-SEA-4: ghoul 42830's 92324, 92323 at
+        // 221.418594); those of a cluster of several go at the next update.
+        let alone: Vec<u32> = started
+            .iter()
+            .copied()
+            .filter(|h| {
+                state
+                    .clusters
+                    .iter()
+                    .find(|c| c.members.contains(h))
+                    .is_none_or(|c| c.members.len() == 1)
+                    && state
+                        .unit(Some(*h))
+                        .and_then(|u| u.movement)
+                        .is_some_and(|m| m.next_update <= state.ticks)
+            })
+            .collect();
         for &h in members.iter().filter(|h| away.contains(h) || started.contains(h)) {
             if started.contains(&h) && let Some(e) = entries(state, h) {
-                formation_walks.push(std::mem::take(&mut e.captain_walk));
+                let walk = std::mem::take(&mut e.captain_walk);
+                if alone.contains(&h) {
+                    alone_walks.push(walk);
+                } else {
+                    formation_walks.push(walk);
+                }
                 e.group_walk = false;
             }
             // Its update in this tick, if still to come, steps on its old walk,
@@ -12655,6 +12695,9 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             && let Some((_, old)) = state.table.captain_group_late.remove(&key)
         {
             state.table.group_sweeps.push((old, 2));
+        }
+        for e in alone_walks.into_iter().flatten() {
+            state.table.free(tick, e, "AI captain: attack walk");
         }
         // The clusters' walks of that order go there too, the newest first.
         for e in formation_walks.into_iter().rev().flatten() {

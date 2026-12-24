@@ -4334,19 +4334,24 @@ pub(super) fn wisp_switched(state: &mut State, h: u32) -> bool {
 /// Necropolis at 101.452454, 7.000 cells against 196 + 31).
 /// PROVISIONAL: read on this one.
 pub(super) fn drop_off_reached(state: &State, h: u32, here: [u32; 2], building: u32) -> bool {
-    let (Some(u), Some(b)) = (state.unit(Some(h)), state.unit(Some(building))) else {
+    let Some(b) = state.unit(Some(building)) else {
         return false;
     };
-    let collision = |t: i32| {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let reach = drop_off_reach(state, h, building);
+    squared(here, relative([b.x, b.y], min)) <= reach * reach
+}
+
+/// The reach of worker `h`'s walk back to drop-off `building`: both collision
+/// sizes (SPEC-0029).
+pub(super) fn drop_off_reach(state: &State, h: u32, building: u32) -> f32 {
+    let collision = |h: u32| {
         state
-            .data
-            .units
-            .get(&t)
+            .unit(Some(h))
+            .and_then(|u| state.data.units.get(&u.type_id))
             .map_or(0.0, |d| f32::from_bits(d.collision))
     };
-    let min = [state.world_bounds[0], state.world_bounds[1]];
-    let reach = collision(u.type_id) + collision(b.type_id);
-    squared(here, relative([b.x, b.y], min)) <= reach * reach
+    collision(h) + collision(building)
 }
 
 /// Worker `h` at its update: its work at a tree starting now, it is placed

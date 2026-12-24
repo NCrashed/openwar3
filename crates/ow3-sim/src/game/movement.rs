@@ -6031,10 +6031,13 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                                 .is_some_and(|u| super::fog::unit_visible(state, target, u.owner));
                             Some((if visible { MINE_REACH } else { ARRIVAL }, m.heading, false))
                         }
-                        // The walk back to the town hall, reach 6.0 (c-RXD-1,
-                        // SPEC-0019).
-                        Order::Return { .. } if !state.assault_return_kept.contains_key(&h) => {
-                            Some((HALL_REACH, m.heading, false))
+                        // The walk back to a drop-off, reach both collision
+                        // sizes (SPEC-0029): 6.0 cells to a town hall (c-RXD-1,
+                        // SPEC-0019), 5.0 to a War Mill (c-SEA-4: peon 43345
+                        // at 221.358719).
+                        Order::Return { building } if !state.assault_return_kept.contains_key(&h) => {
+                            let reach = super::harvest::drop_off_reach(state, h, building);
+                            Some((mul(reach.to_bits(), CELL), m.heading, false))
                         }
                         // A walk to a point that gave up with the mark of reach
                         // arrives once turned to the point (SPEC-0025).
@@ -6712,9 +6715,6 @@ const FOLLOW_RANGE: u32 = 0x4396_0000;
 const FOLLOWER_FIRST_RENEWAL: u32 = 18;
 /// Updates from a follower's renewal to the next one, less one.
 const FOLLOWER_RENEWAL: u32 = 16;
-/// The reach of the walk back with a load in cells: 192 / 32 (`c-RXD-1`,
-/// SPEC-0019).
-const HALL_REACH: u32 = 0x40C0_0000;
 /// The reach of a harvest order on a gold mine in cells: 66 / 32
 /// (`c-RXD-1`, SPEC-0019).
 const MINE_REACH: u32 = 0x4004_0000;

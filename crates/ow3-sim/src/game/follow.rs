@@ -2174,18 +2174,14 @@ fn decide(
                         .events
                         .push(event(PathEventKind::MadeWait, b, walker.handle));
                 }
-                // So is a captain's own agent no faster than the walker (SPEC-0027;
-                // c-SEA-4: footman 41519 at 158.120224, both at 270), its wait
-                // set after the decision; a faster one is waited for (beetle
-                // 39552 at 209 for the agent at 220, 201.859268).
-                // PROVISIONAL: the tolerance stands for the last bits of 270.
-                // A standing one waits for it instead (c-SEA-4: the Crypt Lord
-                // blocked at 169.102386, waiting for the walking Undead agent
-                // from 169.132324).
-                // PROVISIONAL: read on these two.
-                None if b >= AGENT_BASE
-                    && walker.squared_speed != 0
-                    && real(other.squared_speed) <= real(walker.squared_speed) + 0.001 => {
+                // So is a captain's own agent slower than the walker (SPEC-0027;
+                // c-SEA-4: footman 41519 at 158.120224, 428e60e5 against its
+                // 428e60e2), its wait set after the decision; one at least as fast
+                // is waited for (beetle 39552 at 209 for the agent at 220,
+                // 201.859268; grunt 43590 at 220.605286, both 428e60e3), also by
+                // a standing unit (the Crypt Lord blocked at 169.102386, waiting
+                // for the walking Undead agent from 169.132324).
+                None if b >= AGENT_BASE && !faster => {
                     shared
                         .events
                         .push(event(PathEventKind::MadeWait, b, walker.handle));

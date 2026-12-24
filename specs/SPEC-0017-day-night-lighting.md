@@ -190,6 +190,16 @@ Each unit in its turn, at dusk:
    - A new order ends an unfinished fade 0.01 s after it: 40021, fade
      from 217.257248, ordered at 217.596542, both records freed at
      217.606613.
+     A completed fade ends the same way: `earc` 42659 and 40844 and
+     `Emoo` 42414, hidden and ordered at 218.000000, are visible again
+     0.01 s later.
+   - **Not before 0.5 s.** The 0.01 s event of an order also starts a
+     0.5 s timer. When it fires, an idle unit starts its fade; a unit
+     with an order does nothing. An order that ends while this timer
+     runs does not start the 0.01 s of its own. Read for the order of
+     218.000000 to five units (timer 218.010681 -> 218.509644): 40844,
+     whose order ended at 218.479706, fades at 218.509644; the four whose
+     orders ended later fade 0.01 s after the end.
    - By day an idle unit starts none (arrivals of 124.944542,
      126.503685, 146.269867 and 166.403).
 4. **Sleep** of creeps (SPEC-0030).

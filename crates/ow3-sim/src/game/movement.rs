@@ -674,6 +674,17 @@ pub(super) fn position_of(state: &State, widget: u32) -> Option<[u32; 2]> {
     }
 }
 
+/// The movement clock of a captain's order under way: the whole second of its
+/// check, else this tick's clock, also before the tick's step (c-SEA-4: the
+/// Undead members stopped at 220.575348, not at the clock before it).
+pub(super) fn order_clock(state: &State) -> u32 {
+    match state.captain_second {
+        Some(second) => second,
+        None if state.stepped != state.ticks => add(state.move_clock, crate::timers::TICK),
+        None => state.move_clock,
+    }
+}
+
 /// The place of `widget` at the captain's order under way: at a whole
 /// second's check a walking unit's at the second itself (c-SEA-4: murloc
 /// 36720 at (2564.553, -8412.701) at 181.0).
@@ -4342,6 +4353,7 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
 /// movement clock advances and each unit stands at its committed position
 /// moved on by its velocity (SPEC-0018).
 pub(super) fn step(state: &mut State) {
+    state.stepped = state.ticks;
     // In tick k the clock is the sum of k - 1 ticks (SPEC-0018).
     if state.ticks > 1 {
         state.last_move_clock = state.move_clock;
@@ -4592,7 +4604,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             early = later;
             let keys: Vec<i32> = now.into_iter().map(|(_, key)| key).collect();
             going.extend(agents_going(state, &keys));
-            follow::agents_update(state, &keys);
+            follow::agents_step(state, &keys);
             stepped.extend(keys);
         }
         // Before the units' own steps too (c-SEA-4: the Undead agent at
@@ -4657,7 +4669,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             }
             state.ai_builds = later;
             for plan in due {
-                start_ai_build(state, plan);
+                if let Some(plan) = site_occupied(state, plan) {
+                    start_ai_build(state, plan);
+                }
             }
         }
         // A worker that delivered in its update takes its new order at its
@@ -6532,6 +6546,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     state.moving = still;
     // The other captains' own agents update after the units (SPEC-0027).
     if state.update_now {
+        follow::agent_walks_freed(state, &stepped);
         let keys: Vec<i32> = state
             .captain_agents
             .keys()
@@ -10793,6 +10808,24 @@ fn units_on_site(
     Some((on, (left, right, bottom, top)))
 }
 
+/// `units_on_site` with the place itself in the square.
+fn units_inside_site(
+    state: &State,
+    builder: u32,
+    type_id: i32,
+    site: [u32; 2],
+) -> Option<(Vec<u32>, (f32, f32, f32, f32))> {
+    let (mut on, square) = units_on_site(state, builder, type_id, site, 0.0)?;
+    let (left, right, bottom, top) = square;
+    on.retain(|&h| {
+        state.unit(Some(h)).is_some_and(|u| {
+            let (x, y) = (real_of(u.x), real_of(u.y));
+            left <= x && x <= right && bottom <= y && y <= top
+        })
+    });
+    Some((on, square))
+}
+
 /// Sends units `on` just outside the square (`clear_site`).
 fn clear_site_of(
     state: &mut State,
@@ -10858,8 +10891,7 @@ fn clear_site_of(
 
 /// The start checks of AI plans due in this tick's step: with a unit still
 /// near the site's square (two cells round it, PROVISIONAL) the check
-/// draws a move-away point for each (not ordered again: it walks off
-/// already), takes one record and comes again 0.5 s later; else the
+/// fails (`start_check_failed`) and comes again 0.5 s later; else the
 /// building starts (SPEC-0026; c-SEA-4: the Orc barracks at q 81.387230
 /// and 81.887230).
 pub(super) fn ai_build_checks_due(state: &mut State) {
@@ -10886,10 +10918,8 @@ pub(super) fn ai_build_checks_due(state: &mut State) {
             continue;
         };
         let (type_id, site) = (state.ai_builds[i].2, state.ai_builds[i].3);
-        let near = units_on_site(state, worker, type_id, site, 64.0)
-            .map(|(on, _)| on)
-            .unwrap_or_default();
-        if near.is_empty() {
+        let near = units_on_site(state, worker, type_id, site, 24.0).filter(|(on, _)| !on.is_empty());
+        let Some((near, square)) = near else {
             let plan = state.ai_builds.remove(i);
             // The failed checks' records go first in the start's run (c-SEA-4:
             // 57792 at 81.883308).
@@ -10902,34 +10932,72 @@ pub(super) fn ai_build_checks_due(state: &mut State) {
             }
             start_ai_build(state, plan);
             continue;
-        }
-        for _ in &near {
-            state.random.fraction();
-            state.random.fraction();
-        }
-        let tick = state.table.now;
-        let record = state.table.take(tick, "AI build: start check");
-        state
-            .ai_build_check_records
-            .entry(worker)
-            .or_default()
-            .push(record);
-        // At the first, its build order's record goes 0.0001 s later and
-        // the last two at its next update (c-SEA-4: 57756 at 81.383583,
-        // 57765, 57764 at 81.413467).
-        let plan = &mut state.ai_builds[i];
-        if plan.5 != u32::MAX {
-            let (order, followup) = (plan.5, std::mem::take(&mut plan.6));
-            plan.5 = u32::MAX;
-            state.table.defer(order, "build order");
-            state
-                .ai_check_followups
-                .push((state.ticks + UPDATE, followup));
-        }
-        state
-            .ai_build_checks
-            .push((add(at, 0.5f32.to_bits()), worker));
+        };
+        let mut plan = state.ai_builds.remove(i);
+        start_check_failed(state, &mut plan, near, square, at);
+        state.ai_builds.insert(i, plan);
     }
+}
+
+/// A builder at its site with units on the building's square does not start:
+/// they are sent off it, and the start is tried again 0.5 s later
+/// (SPEC-0026; c-SEA-4: peon 43046 at its Voodoo Lounge at 221.927536, peon
+/// 43345 on the site, started at 222.431488). Returns the plan of one that
+/// starts.
+/// PROVISIONAL: the units whose place is in the square (a peon at its tree
+/// 12.9 left of the burrow's square at 189.350281, does not count).
+fn site_occupied(state: &mut State, mut plan: super::AiBuild) -> Option<super::AiBuild> {
+    let (worker, type_id, site) = (plan.1, plan.2, plan.3);
+    let Some((near, square)) =
+        units_inside_site(state, worker, type_id, site).filter(|(on, _)| !on.is_empty())
+    else {
+        return Some(plan);
+    };
+    let clock = state.move_clock;
+    stop_at(state, worker, clock);
+    let at = state.timers.time();
+    start_check_failed(state, &mut plan, near, square, at);
+    // The checks start it from here on.
+    plan.0 = u64::MAX;
+    state.ai_builds.push(plan);
+    None
+}
+
+/// The start check of AI plan `plan` at queue time `at` finds units `near` its
+/// site's `square`: each that does not walk off it yet is sent off
+/// (`clear_site_of`), for the others two script draws; the check's record is
+/// taken and it comes again 0.5 s later.
+fn start_check_failed(
+    state: &mut State,
+    plan: &mut super::AiBuild,
+    near: Vec<u32>,
+    square: (f32, f32, f32, f32),
+    at: u32,
+) {
+    let worker = plan.1;
+    for h in near {
+        if state.unit(Some(h)).is_some_and(|u| !u.entries.site_move.is_empty()) {
+            state.random.fraction();
+            state.random.fraction();
+        } else {
+            clear_site_of(state, vec![h], square);
+        }
+    }
+    // At the first, its build order's record goes 0.0001 s later and the last
+    // two at its next update (c-SEA-4: 57756 at 81.383583, 57765, 57764 at
+    // 81.413467; 91686 at 221.927628, 91695, 91694 at 221.957474).
+    let order = (plan.5 != u32::MAX).then_some(plan.5);
+    if order.is_some() {
+        plan.5 = u32::MAX;
+        state
+            .ai_check_followups
+            .push((state.ticks + UPDATE, std::mem::take(&mut plan.6)));
+    }
+    let tick = state.table.now;
+    let record = state.table.site_check_failed(tick, order);
+    super::table::site_moves_taken(state);
+    state.ai_build_check_records.entry(worker).or_default().push(record);
+    state.ai_build_checks.push((add(at, 0.5f32.to_bits()), worker));
 }
 
 /// Unit `h`, given a new walk while it walks, steps on at its search,
@@ -10957,11 +11025,15 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
     if let Some(t) = target
         && let Some(point) = position_of(state, t)
     {
-        let clock = state.captain_second.unwrap_or(state.move_clock);
+        let clock = order_clock(state);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
             && let Some(m) = u.movement.as_mut()
         {
             m.commit(clock);
+            // It stops where the order finds it, to its next update (c-SEA-4:
+            // the Crypt Lord, 42894, 43414 and 33702 at 220.575348, five sixths
+            // of a step made at 220.580338).
+            m.velocity = [0, 0];
             [u.x, u.y] = absolute(m.origin, min);
             u.rel = Some(m.origin);
         }

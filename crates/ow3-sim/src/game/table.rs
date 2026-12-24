@@ -646,12 +646,9 @@ impl ObjectTable {
         self.ai_produce(tick);
     }
 
-    fn ai_produce(&mut self, tick: u64) {
-        // The builder's first two, then for each unit moved off the site
-        // one kept and 16 (the 14th freed at once), then the rest (SPEC-0026,
-        // "Units on the site are moved away"; c-SEA-4: ghoul 42830's 45013 ..
-        // 45029 between the acolyte's 45012 and 45030).
-        let mut made = self.take_n(tick, 2, "SetProduce");
+    /// The records of the units moved off a site (`movement::clear_site_of`):
+    /// for each one kept and 16, the 14th freed at once.
+    fn site_moves_made(&mut self, tick: u64) -> Vec<(u32, Vec<u32>)> {
         let mut moved = Vec::new();
         for h in std::mem::take(&mut self.site_moves) {
             let mut records = vec![self.take(tick, "site move")];
@@ -659,6 +656,41 @@ impl ObjectTable {
             self.free(tick, records[14], "site move");
             moved.push((h, records));
         }
+        moved
+    }
+
+    /// A start check of an AI's building that found units on its site: the
+    /// moved units' records, then the check's own, returned; the build order's
+    /// record goes first at the end of the tick (c-SEA-4: 93636 .. 93653 at
+    /// 221.927536, 91686 first at 221.927628).
+    pub(super) fn site_check_failed(&mut self, tick: u64, build_order: Option<u32>) -> u32 {
+        let moved = self.site_moves_made(tick);
+        let record = self.take(tick, "AI build: start check");
+        if let Some(order) = build_order {
+            self.defer(order, "build order");
+        }
+        for (_, records) in &moved {
+            self.defer(records[1], "site move");
+        }
+        for entry in std::mem::take(&mut self.site_move_cleanup) {
+            self.defer(entry, "site move: old order");
+        }
+        for (_, records) in &moved {
+            for &entry in records[8..14].iter().rev() {
+                self.defer(entry, "site move");
+            }
+        }
+        self.site_moved.extend(moved);
+        record
+    }
+
+    fn ai_produce(&mut self, tick: u64) {
+        // The builder's first two, then for each unit moved off the site
+        // one kept and 16 (the 14th freed at once), then the rest (SPEC-0026,
+        // "Units on the site are moved away"; c-SEA-4: ghoul 42830's 45013 ..
+        // 45029 between the acolyte's 45012 and 45030).
+        let mut made = self.take_n(tick, 2, "SetProduce");
+        let moved = self.site_moves_made(tick);
         made.extend(self.take_n(tick, 15, "SetProduce"));
         self.free(tick, made[14], "SetProduce");
         let final_record = self.take(tick, "SetProduce");
@@ -11090,7 +11122,11 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
                 }
             }
         }
-        if all && newly && !targeted {
+        let homeward = owner >= ATTACK_CAPTAIN
+            && state.captain_agents.get(&owner).is_some_and(|a| a.homeward);
+        if all && newly && !targeted && homeward {
+            captain_home_repeated(state, owner);
+        } else if all && newly && !targeted {
             let at = second.to_bits();
             for &h in &members {
                 state.table.ai_captain_moves.retain(|&(_, m)| m != h);
@@ -11651,6 +11687,43 @@ fn captain_home_again(state: &mut super::State, key: i32, h: u32) {
     }
 }
 
+/// The group order of captain `key` on its way home, its last member counted:
+/// its last order again (SPEC-0027; c-SEA-4: the Human captain at 222.000000,
+/// 93698 .. 93705). Its agent walks on to the home; the members have the order,
+/// so each keeps its walk and takes one record, held to its next order.
+fn captain_home_repeated(state: &mut super::State, key: i32) {
+    let Some(home) = captain_attack_home(state, key - ATTACK_CAPTAIN) else {
+        return;
+    };
+    let tick = state.table.now;
+    let speed = super::attack_agent_speed(state, key, home);
+    if let Some(agent) = state.captain_agents.get(&key) {
+        let min = [state.world_bounds[0], state.world_bounds[1]];
+        let owner = agent.owner;
+        let from = super::movement::absolute(agent.origin, min);
+        super::follow::agent_order(state, key, owner, from, home, speed);
+        super::follow::agent_quiet(state, key);
+        if let Some(agent) = state.captain_agents.get_mut(&key) {
+            agent.homeward = true;
+        }
+    }
+    let helper = state.table.take(tick, "walk: search helper");
+    let walk = state.table.take_n(tick, 2, "captain: agent walk");
+    state.table.free(tick, helper, "walk: search helper");
+    if let Some(old) = state.table.agent_walks.insert(key, walk) {
+        state.table.agent_walks_gone.push((key, old));
+    }
+    let group = state.table.take(tick, "captain: home group");
+    let next = super::movement::next_update_tick(state);
+    state.table.late_frees.push((next, group));
+    for h in state.table.attack_members.get(&key).cloned().unwrap_or_default() {
+        let record = state.table.take(tick, "captain: home order");
+        if let Some(e) = entries(state, h) {
+            e.order.insert(0, record);
+        }
+    }
+}
+
 /// The outer checks of the captains on their way home, at a whole second:
 /// each member that left the outer range, with more than a tenth of the
 /// members outside the inner one, gives the home order again to the members
@@ -12093,6 +12166,18 @@ fn captain_retargeted(state: &mut super::State, key: i32) {
             let old = entries(state, h).and_then(|e| e.current.replace(a[0]));
             late.extend(old);
             late.push(a[1]);
+        } else if current.is_none()
+            && attack_target_of(state, h).is_some_and(|c| {
+                c != new && super::movement::notice_takes(state, h, c, new)
+            })
+            && state
+                .unit(Some(h))
+                .is_some_and(|u| u.entries.captain_attack && u.casting.is_none())
+        {
+            // One still walking to another target too (c-SEA-4: ghoul 42830,
+            // out of the call's radius, from 39916 to troll 35710 at 221.967453,
+            // 93685 .. 93689; 93558, 93686 go last).
+            late.extend(captain_member_switched(state, h, new, point));
         }
     }
     // Last the agent's walk to the target (c-SEA-4: 81584 .. 81586).
@@ -12728,6 +12813,40 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
     }
 }
 
+/// The records of unit `h`'s attack of its own and of its order go at the end of
+/// the tick, for a new order.
+fn own_attack_over(state: &mut super::State, h: u32) {
+    let old = entries(state, h).map(|e| {
+        let mut old: Vec<u32> = Vec::new();
+        if std::mem::take(&mut e.own_attack) {
+            old.extend(e.current.take());
+            old.extend(
+                std::mem::take(&mut e.target_death)
+                    .into_iter()
+                    .map(|(_, o)| o),
+            );
+        }
+        old.extend(std::mem::take(&mut e.order));
+        old
+    });
+    for e in old.unwrap_or_default() {
+        state.table.defer(e, "acquisition: attack object");
+    }
+}
+
+/// Creep `h`'s Ensnare order on a hero ends at its start (SPEC-0050; c-SEA-4:
+/// troll 40034 at 221.857681, 93618, 93619): the order target and a task
+/// action; the action, the old attack's records and the order target go at
+/// the end of the tick.
+pub(super) fn creep_ensnare_refused(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "ensnare order: target");
+    let action = state.table.take(tick, "ensnare order: task action");
+    state.table.defer(action, "ensnare order: task action");
+    own_attack_over(state, h);
+    state.table.defer(order, "ensnare order: target");
+}
+
 /// Creep `h` is ordered to cast Ensnare (SPEC-0050, "The cast"; c-SEA-4:
 /// troll 40642 at 171.502396, 77743 .. 77759): the order target, a task
 /// action, the ability's task action and two tasks, a task order parameter,
@@ -12770,22 +12889,7 @@ pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32, at_once: b
         walk_made_at_order(state, h);
     }
     state.table.defer(action, "ensnare order: task action");
-    let old = entries(state, h).map(|e| {
-        let mut old: Vec<u32> = Vec::new();
-        if std::mem::take(&mut e.own_attack) {
-            old.extend(e.current.take());
-            old.extend(
-                std::mem::take(&mut e.target_death)
-                    .into_iter()
-                    .map(|(_, o)| o),
-            );
-        }
-        old.extend(std::mem::take(&mut e.order));
-        old
-    });
-    for e in old.unwrap_or_default() {
-        state.table.defer(e, "acquisition: attack object");
-    }
+    own_attack_over(state, h);
     for &e in rest.iter().rev() {
         state.table.defer(e, "ensnare order: tasks");
     }

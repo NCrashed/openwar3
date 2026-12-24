@@ -1372,6 +1372,9 @@ pub struct State {
     /// a commit made by them is at that time (SPEC-0019; c-SEA-4: footman
     /// 43219 at 190.000000, inside the tick from 189.998932).
     pub(super) captain_second: Option<u32>,
+    /// The tick whose step has moved the units (`movement::step`): before it
+    /// the movement clock is still the last tick's.
+    pub(super) stepped: u64,
     /// Whether every AddAssault since a player's InitAssault was met.
     pub(super) ai_assault_full: BTreeMap<i32, bool>,
     /// Group members sent to their waypoint, their place being on a
@@ -1863,6 +1866,7 @@ impl State {
             kept_agents: BTreeMap::new(),
             ai_group_orders: BTreeSet::new(),
             captain_second: None,
+            stepped: 0,
             ai_assault_full: BTreeMap::new(),
             members_at_waypoint: BTreeSet::new(),
             walking_arrivals: BTreeSet::new(),
@@ -2840,6 +2844,11 @@ impl<'a> Game<'a> {
         if self.state.borrow().ticks > 1 {
             self.state.borrow_mut().move_clock = add(clock, crate::timers::TICK);
         }
+        let stepped = {
+            let mut s = self.state.borrow_mut();
+            let ticks = s.ticks;
+            std::mem::replace(&mut s.stepped, ticks)
+        };
         self.ai.borrow_mut().first_skills(&self.state);
         let from = self.state.borrow().table.deferred_count();
         training::fire_engine_timers(&mut self.vm, &self.state);
@@ -2857,6 +2866,7 @@ impl<'a> Game<'a> {
             s.table.flush_clock(tick, limit);
         }
         self.state.borrow_mut().move_clock = clock;
+        self.state.borrow_mut().stepped = stepped;
         let mut s = self.state.borrow_mut();
         s.ticks -= 1;
         s.table.now = s.ticks;

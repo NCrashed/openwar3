@@ -740,9 +740,7 @@ fn others(state: &State, h: u32) -> Others {
         // ordered at 201.430161 and just come to (669, 546)); one ordered with
         // it updates before (footman 41519 at 158.120224).
         // PROVISIONAL: a turn or stop of the agent in that update is not seen.
-        let given = state
-            .captain_walkers
-            .contains_key(&h)
+        let given = own_captain_walk(state, h)
             .then(|| state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.given))
             .flatten();
         for agent in state.captain_agents.values() {
@@ -2668,6 +2666,8 @@ pub struct CaptainAgent {
     /// The count of orders given at its last order or re-order: the units
     /// whose orders are older update after it.
     given: u64,
+    /// Its captain's last order is the way home (`agent_home`).
+    pub(super) homeward: bool,
 }
 
 impl CaptainAgent {
@@ -2768,6 +2768,7 @@ pub(super) fn agent_order(
     agent.reach = AGENT_REACH;
     agent.renew_at = RENEW_NEXT;
     agent.renewed = false;
+    agent.homeward = false;
 }
 
 /// Captain `key`'s group order of queue time `at` on its way to an attack
@@ -2945,6 +2946,18 @@ pub(super) fn agent_walk_goes(state: &mut State, key: i32, creation: u32) {
     }
 }
 
+/// Whether unit `h` walks on an order of its own from its captain: to the
+/// captain, or to the target it was offered (c-SEA-4: ghoul 42894, ordered at
+/// 220.575348 before the group step, met the Undead agent's new place at
+/// 220.789902).
+fn own_captain_walk(state: &State, h: u32) -> bool {
+    state.captain_walkers.contains_key(&h)
+        || state.unit(Some(h)).is_some_and(|u| {
+            u.entries.captain_attack
+                && u.movement.is_some_and(|m| !state.group_orders.contains(&m.given))
+        })
+}
+
 /// The captains whose agents update among the units in this tick, each with
 /// the count of orders of its walk: before the first unit whose order is no newer
 /// (SPEC-0027, "Update order"; c-SEA-4: the Undead agent before all its members
@@ -2957,7 +2970,7 @@ pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
         .filter(|(key, agent)| {
             let members = state.table.captain_members.get(key).into_iter().flatten();
             members
-                .filter(|h| state.captain_walkers.contains_key(h))
+                .filter(|&&h| own_captain_walk(state, h))
                 .filter_map(|&h| state.unit(Some(h)).and_then(|u| u.movement))
                 .any(|m| m.given <= agent.given)
         })
@@ -2970,11 +2983,16 @@ pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
 /// The updates of the agents of captains `keys` (SPEC-0027, "The captain's own
 /// agent").
 pub(super) fn agents_update(state: &mut State, keys: &[i32]) {
+    agent_walks_freed(state, keys);
+    agents_step(state, keys);
+}
+
+/// The walks the captains `keys` gave up that still wait go, at their agents'
+/// update or, for one that stepped among the units, after them (c-SEA-4: peon
+/// 42626's delivery at 177.589737 before the Undead agent's 77559, though
+/// its members were on newer orders than the peon).
+pub(super) fn agent_walks_freed(state: &mut State, keys: &[i32]) {
     for &key in keys {
-        let clock = state.move_clock;
-        let Some(mut agent) = state.captain_agents.get(&key).cloned() else {
-            continue;
-        };
         // A walk its captain gave up goes at its update, path first (c-SEA-4:
         // 77559, 77558 at 177.589737).
         let tick = state.table.now;
@@ -2987,6 +3005,16 @@ pub(super) fn agents_update(state: &mut State, keys: &[i32]) {
                 state.table.free(tick, e, "captain: agent walk");
             }
         }
+    }
+}
+
+/// The steps of the agents of captains `keys` alone.
+pub(super) fn agents_step(state: &mut State, keys: &[i32]) {
+    for &key in keys {
+        let clock = state.move_clock;
+        let Some(mut agent) = state.captain_agents.get(&key).cloned() else {
+            continue;
+        };
         // Its place by its velocity since its last update.
         let dt = sub(clock, agent.since);
         agent.step = dt;
@@ -3434,6 +3462,7 @@ pub(super) fn agent_home(state: &mut State, key: i32) {
     agent_quiet(state, key);
     if let Some(agent) = state.captain_agents.get_mut(&key) {
         agent.reach = AGENT_HOME_REACH;
+        agent.homeward = true;
     }
 }
 

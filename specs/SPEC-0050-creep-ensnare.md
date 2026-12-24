@@ -185,11 +185,16 @@ choice of attacks, not for this.
   - the buff: its record and two timing parts, kept to the buff's end
     (freed at 183.497543 = arrival + 10.0);
   - a walk for the target: helper freed at once, cluster and path freed
-    at that walk's next cluster update (173.513214);
+    at that walk's next cluster update (173.513214). It is made only
+    when the target has a walk at the hit. A target that stands in range
+    of its attack target has none, and nothing is made here;
   - two effect images of four parts each. The first four are freed at
     the end of the tick; the other four are kept.
   - a detection record and a shared-vision record (the target is
-    revealed to the caster's side), kept;
+    revealed to the caster's side), kept. A unit gets each of them once:
+    they stay after the buff's end, and a later net on the same unit
+    makes none. `c-SEA-4` beetle 39552: made at 182.634247, still there
+    at 220.864746;
   - a short order of the target, made and ended in the same tick: an
     order, task action, four tasks and a task action, all freed at the
     end of the tick;
@@ -222,6 +227,32 @@ choice of attacks, not for this.
   and then after the buff. The first makes its call for help (SPEC-0019)
   and starts the call timer. The second finds that timer running and
   makes no call. Seen at 173.498245, 189.295395 and 191.904968.
+  - **The second notice can give an attack target.** The buff's short
+    order drops the target's attack target, and the new order is the old
+    one given again: same order, same point, no target unit (ghoul
+    43329, hit in a Cannibalize order, got its captain's attack point
+    instead). The second
+    notice then offers the caster to a unit without a target. The unit
+    takes it if the caster is in range with the held range (128 plus
+    both sizes, see the edge cases), otherwise it stays without one.
+    `c-SEA-4` 220.864746: 35710 is 137.1 from beetle 39552, taken. At
+    173.498245 (446.6 away), 182.634247, 186.246735 and 189.295395 the
+    range test fails, also for the beetle of 182.634247, whose target
+    before the hit was the caster itself.
+  - Taking it makes seven records after the new order's walk: a task
+    action, two tasks, a task target, a task, a task target and a task
+    action (93412 .. 93418). The last two go at the end of the tick, the
+    last one first. The fifth (93416) is freed at the end of the tick in
+    which the reaction delay ends (world 220.919632). The first four stay.
+  - The usual acquired attack follows (SPEC-0019), with the walk of a
+    held unit: reaction delay 0.058291 from the arrival, end at
+    220.919632; no path is followed, the "in range" of 220.939590 is the
+    facing test (0.2 rad). The attack cooldown runs on through the net:
+    it ends at 221.029404, the swing starts there and hits at 221.358719.
+  - The acquisition check starts anew: 0.01 s after the arrival
+    (220.874725), then 1.0 s after each check while it has a target
+    (221.872650). Vectors `c-SEA-4.ensnare-hits-state-173.50-220.86.tsv`
+    and `c-SEA-4.beetle39552-after-net-220.86-222.54.tsv`.
 - **The target's mark.** The first Ensnare order on a unit makes a mark
   on it; further orders on the same unit share it, and it goes with the
   end of the last of them. `c-SEA-4` 41519: made at 188.003082 by 36758's

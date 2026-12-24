@@ -3267,48 +3267,12 @@ pub(super) fn blight_checks_before(state: &mut State, before: Option<u32>) {
     }
 }
 
-/// Whether unit `h` stands on blight: the terrain tile (128 x 128) of the
-/// cell under its place is blighted (SPEC-0013), here a tile whose four
-/// corners lie within the area of a living unit's blight ability (base
-/// `Abli`: the necropolis' and haunted mine's `Abgl`) plus 226.5.
-/// PROVISIONAL: the ground's blight is not kept and the rule that picks the
-/// tiles is not read; the margin fits the Altar of Darkness of c-SEA-4
-/// (corners within 992.5 .. 996.6 for area 768: the Crypt Lord on blight
-/// at (10205.13, 5418.53) at 168.43, 932 from its centre).
+/// Whether unit `h` stands on blight: that of the ground under its place
+/// (SPEC-0013).
 fn on_blight(state: &State, h: u32) -> bool {
-    const MARGIN: f32 = 226.5;
-    let Some(u) = state.unit(Some(h)) else {
-        return false;
-    };
-    let min = state.world_bounds.map(f32::from_bits);
-    let tile = |v: f32, m: f32| ((v - m) / 128.0).floor() * 128.0 + m;
-    let (x, y) = (
-        tile(f32::from_bits(u.x), min[0]),
-        tile(f32::from_bits(u.y), min[1]),
-    );
-    state.units.iter().any(|&o| {
-        let Some(b) = state.unit(Some(o)).filter(|b| b.alive) else {
-            return false;
-        };
-        let Some(t) = state.data.units.get(&b.type_id) else {
-            return false;
-        };
-        t.abilities.iter().any(|a| {
-            state.data.abilities.get(a).is_some_and(|d| {
-                d.code == i32::from_be_bytes(*b"Abli")
-                    && d.per_level.first().is_some_and(|l| {
-                        let reach = f32::from_bits(l.area) + MARGIN;
-                        [(0.0, 0.0), (128.0, 0.0), (0.0, 128.0), (128.0, 128.0)]
-                            .iter()
-                            .all(|&(cx, cy)| {
-                                let dx = f32::from_bits(b.x) - (x + cx);
-                                let dy = f32::from_bits(b.y) - (y + cy);
-                                dx * dx + dy * dy <= reach * reach
-                            })
-                    })
-            })
-        })
-    })
+    state
+        .unit(Some(h))
+        .is_some_and(|u| super::blight::blighted(state, u.x, u.y))
 }
 
 /// A critter's wait to its next wander: 5 + 5 x a fraction of one draw of

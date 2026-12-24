@@ -50,6 +50,7 @@ pub use boards::Button;
 pub use creeps::CREEPS;
 mod attack;
 mod auras;
+mod blight;
 mod creeps;
 mod enumerate;
 mod facing;
@@ -1565,6 +1566,8 @@ pub struct State {
     /// The end of this tick's step of the timer queue: what comes due up to it
     /// fires in the tick.
     pub(super) step_end: u32,
+    /// The blight of the ground (SPEC-0026).
+    blight: blight::Blight,
     /// The second of the attack captains' last own timers
     /// (`captain_targets_checked`).
     captain_targets_at: u32,
@@ -1917,6 +1920,7 @@ impl State {
             no_deliver_kept: BTreeMap::new(),
             ai_human_returns: Vec::new(),
             step_end: 0,
+            blight: blight::Blight::default(),
             captain_targets_at: 0,
             night_at: 0,
             pushed: BTreeMap::new(),
@@ -3017,6 +3021,7 @@ impl<'a> Game<'a> {
             // Moving units advance every tick, before the timers (SPEC-0018).
             movement::step(state);
             construction(state, tick);
+            blight::step(state);
             state.turning.retain(|h| {
                 let Some(Object::Unit(unit)) = state.objects.get_mut(h) else {
                     return false;
@@ -7747,6 +7752,7 @@ fn register_natives(
     players::register(&mut add, state);
     widgets::register(&mut add, state);
     regions::register(&mut add, state);
+    blight::register(&mut add, state);
     heroes::register(&mut add, state);
 
     movement::register(&mut add, state);

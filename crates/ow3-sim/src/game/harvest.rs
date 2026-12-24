@@ -1064,7 +1064,7 @@ fn of_computer(s: &State, h: u32) -> bool {
 /// cursor, with no search (c-SEA-4: the Human list's slot 0, tree 9755, after
 /// slot 7).
 fn take_listed_tree(s: &mut State, h: u32) {
-    let Some(tree) = super::ai_wood_tree(s, h) else {
+    let Some(tree) = super::ai_wood_tree_picked(s, h, false) else {
         return;
     };
     // It is the tree it remembers from here (c-SEA-4: peon 42019 back at it
@@ -1073,6 +1073,18 @@ fn take_listed_tree(s: &mut State, h: u32) {
         g.origin = None;
         g.home = None;
         set(s, h, Some(g));
+    }
+    // One felled stays the tree it remembers; the search is round it, the paths
+    // from its point (c-SEA-4: 43689 from 9692 to 9629).
+    if is_felled(s, tree) {
+        if let Some(mut g) = get(s, h) {
+            g.target = Some(tree);
+            g.home = Some(tree);
+            g.origin = Some(tree);
+            set(s, h, Some(g));
+        }
+        take_another_tree(s, h, true);
+        return;
     }
     take_tree(s, h, tree);
 }

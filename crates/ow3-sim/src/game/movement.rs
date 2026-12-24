@@ -1556,6 +1556,40 @@ fn member_step_search(state: &mut State, h: u32, size: usize, tick: u64) {
     };
     follow::search(state, &walker, tick);
 }
+/// For each group walk of an AI captain, its members due in this update that
+/// stand within reach of their places at the last waypoint, in the cluster's
+/// order; only groups with more than one such member.
+fn members_ending(state: &State, tick: u64) -> Vec<Vec<u32>> {
+    if !state.update_now {
+        return Vec::new();
+    }
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    state
+        .clusters
+        .iter()
+        .filter(|c| c.members.len() > 1 && c.current + 1 == c.waypoints.len())
+        .map(|c| {
+            c.members
+                .iter()
+                .copied()
+                .filter(|&h| {
+                    state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
+                        m.next_update <= tick
+                            && !m.arrived
+                            && state.ai_group_orders.contains(&m.given)
+                            && within_reach(
+                                m.position(state.move_clock),
+                                relative(m.target, min),
+                                ARRIVAL,
+                            )
+                    })
+                })
+                .collect::<Vec<u32>>()
+        })
+        .filter(|g| g.len() > 1)
+        .collect()
+}
+
 /// Sends each member of `cluster` to its place: the current waypoint plus
 /// its offset.
 fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
@@ -1592,7 +1626,9 @@ fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
             None => state.building_cells.contains_key(&cell).then_some(w),
         };
         let blocked = moved.is_some();
-        state.member_now.insert(h, place);
+        // Its place now is the replaced one: it arrives there (c-SEA-4: archer
+        // 42659 at (8556.88, -6551.44) by (8544, -6560), 218.779083).
+        state.member_now.insert(h, moved.unwrap_or(place));
         if blocked {
             state.members_at_waypoint.insert(h);
         } else {
@@ -2516,21 +2552,7 @@ fn start_construction(state: &mut State, h: u32, type_id: i32, site: [u32; 2]) -
         }
         false
     } else {
-        let before = state.unit(Some(h)).map(|u| [u.x, u.y]);
-        let moved = move_off_footprint(state, h);
-        // A Human builder moved far walks there (c-SEA-2: peasant 12272
-        // by about 141 at the barracks of 21.327421); one moved near is
-        // only put there (12342 by 19.8 at the altar of 1.949998).
-        // PROVISIONAL: the limit (here one cell) is not read; farm 10068 of
-        // 50.665371 walked after a move of 39.
-        let far = before
-            .zip(state.unit(Some(h)).map(|u| [u.x, u.y]))
-            .is_some_and(|(a, b)| {
-                let (dx, dy) = (real_of(sub(a[0], b[0])), real_of(sub(a[1], b[1])));
-                dx * dx + dy * dy > 32.0 * 32.0
-            });
-        state.table.human_moved_off = moved && far && race == "human";
-        moved
+        move_off_footprint(state, h)
     };
     let moved = moved && !other;
     // An Ancient uses its wisp up: the wisp counts as alive no more from
@@ -2560,6 +2582,12 @@ fn start_construction(state: &mut State, h: u32, type_id: i32, site: [u32; 2]) -
     };
     let begin = state.ticks + delay;
     state.table.human_work_delay = delay;
+    // A Human builder that must turn to the building first walks there; one
+    // facing it from its new place works at once (c-SEA-2: peasant 12272 at
+    // the barracks of 21.327421 and farm 10068 of 50.665371 turn, 12342 at the
+    // altar of 1.949998 does not; c-SEA-4: 43271 at the farm of 219.228149,
+    // 0.03 off, does not).
+    state.table.human_moved_off = delay > 0 && race == "human";
     let mut construction = super::Construction::new(base, rate, max, build_time, begin);
     construction.builder = h;
     construction.turning = delay > 0;
@@ -4320,6 +4348,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             }
         }
     }
+    let ending = members_ending(state, tick);
     let control = update_clusters(state, tick);
     let min = [state.world_bounds[0], state.world_bounds[1]];
     // Units updating in the same tick go by their orders, the newest first,
@@ -4386,6 +4415,19 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         (std::cmp::Reverse(given), std::cmp::Reverse(kept), member)
     };
     moving.sort_by_key(key);
+    // The members of a group whose moves end in this update end in the cluster's
+    // order, as its step tests them (c-SEA-4: archer 39111 before the Keeper at
+    // 218.898834, though the Keeper is ahead in the list).
+    for group in &ending {
+        let slots: Vec<usize> = (0..moving.len())
+            .filter(|&i| group.contains(&moving[i]))
+            .collect();
+        if slots.len() == group.len() {
+            for (&i, &h) in slots.iter().zip(group) {
+                moving[i] = h;
+            }
+        }
+    }
     // The given-up walks are visited at their own movements' places in
     // the list, newest first, before a current movement of the same key
     // (SPEC-0018, "Order within the batch").

@@ -285,7 +285,9 @@ fn idle_hider(state: &State, h: u32) -> Option<bool> {
     has_shadowmeld(state, h).then(|| {
         u.attack.is_none()
             && u.attack_move.is_none()
-            && u.movement.is_none()
+            // One arrived whose body still turns is idle (c-SEA-4: the Keeper at
+            // 218.898834, its fade at 218.908813).
+            && u.movement.is_none_or(|m| m.arrived && m.order == super::movement::Order::Point)
             && u.casting.is_none()
             && u.harvest.is_none()
     })

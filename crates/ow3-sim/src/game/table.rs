@@ -12603,14 +12603,14 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         if away.is_empty() {
             state.table.late_frees.push((next_cycle, group));
         }
-        // The group record of that order goes an update after them (c-SEA-4:
+        // The group record of that order goes at the second update (c-SEA-4:
         // 92219 at 218.689270).
         // PROVISIONAL: the ready request's group; a member that walks on in the
         // other one does not hold it.
         if !started.is_empty()
             && let Some((_, old)) = state.table.captain_group_late.remove(&key)
         {
-            state.table.group_sweeps.push((old, 3));
+            state.table.group_sweeps.push((old, 2));
         }
         // The clusters' walks of that order go there too, the newest first.
         for e in formation_walks.into_iter().rev().flatten() {

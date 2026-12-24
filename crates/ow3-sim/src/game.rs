@@ -4911,6 +4911,14 @@ fn ai_nearest_tree(state: &State, worker: u32) -> Option<u32> {
 /// order"; c-SEA-4: ghoul 42830 gets the first tree at 2.1, the second at
 /// 4.1).
 fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
+    ai_wood_tree_picked(state, worker, true)
+}
+
+/// The next place of the town list for `worker`. Unless `checked`, the list is
+/// not looked over first and a place may give a tree felled since (SPEC-0029, "A
+/// tree felled while a worker walks to it"; c-SEA-4: peasant 43689 at
+/// 218.359955, tree 9692 again).
+fn ai_wood_tree_picked(state: &mut State, worker: u32, checked: bool) -> Option<u32> {
     let owner = state.unit(Some(worker))?.owner;
     if !state.ai_tree_lists.contains_key(&owner) {
         let made = ai_tree_list_filled(state, worker, &[]);
@@ -4920,7 +4928,9 @@ fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
         let list = made.into_iter().map(|(_, h)| h).collect();
         state.ai_tree_lists.insert(owner, (list, usize::MAX));
     }
-    ai_tree_list_check(state, worker);
+    if checked {
+        ai_tree_list_check(state, worker);
+    }
     let (list, cursor) = state.ai_tree_lists.get(&owner)?.clone();
     // One taking its lumber back is sent on to the hall: the cursor stays
     // (c-SEA-4: peasant 41372 at 129.095581, the next pick at 132.099335
@@ -4934,7 +4944,7 @@ fn ai_wood_tree(state: &mut State, worker: u32) -> Option<u32> {
     for _ in 0..list.len() {
         place = place.wrapping_add(1) % list.len();
         let tree = list[place];
-        if matches!(state.objects.get(&tree), Some(Object::Destructable(t)) if t.alive) {
+        if !checked || matches!(state.objects.get(&tree), Some(Object::Destructable(t)) if t.alive) {
             state.ai_tree_lists.insert(owner, (list, place));
             state.ai_tree_holders.insert(worker, tree);
             return Some(tree);

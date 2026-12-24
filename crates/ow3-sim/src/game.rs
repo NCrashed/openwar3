@@ -1659,6 +1659,14 @@ pub struct State {
     /// Per creep with Ensnare, the units its range event found at its last
     /// run (`creeps::ensnare_checks`).
     ensnare_seen: BTreeMap<u32, std::collections::BTreeSet<u32>>,
+    /// The creeps woken with an Ensnare, in the order of their waking, and the
+    /// world clock of their watch's next run.
+    ensnare_runs: Vec<(u32, u32)>,
+    /// The world clock to which the neutral player refuses its creeps' requests.
+    ensnare_pause: u32,
+    /// The sleeping creeps near one hit in this event, waking after its answer
+    /// (`movement::retaliate`).
+    camp_woken: Vec<u32>,
     /// The heroes each shop with shop sharing has taken a shared-vision
     /// record for (`table::shop_vision`).
     shop_seen: std::collections::BTreeSet<(u32, u32)>,
@@ -1960,6 +1968,9 @@ impl State {
             captain_small_seen: BTreeMap::new(),
             agent_arrivals: Vec::new(),
             ensnare_seen: BTreeMap::new(),
+            ensnare_runs: Vec::new(),
+            ensnare_pause: 0,
+            camp_woken: Vec::new(),
             shop_seen: std::collections::BTreeSet::new(),
             shop_scans: Vec::new(),
             heroes_take_items: std::collections::BTreeSet::new(),
@@ -3000,10 +3011,10 @@ impl<'a> Game<'a> {
             for e in old {
                 state.table.free(tick, e, "AI captain: order");
             }
-            // At each half second the creeps' Ensnare range events (SPEC-0050).
-            if (f32::from_bits(next) * 2.0).floor() > f32::from_bits(now) * 2.0 {
-                creeps::ensnare_checks(state);
-            }
+            // The creeps' Ensnare range events (SPEC-0050): at each half second,
+            // or every half second from their waking.
+            let whole = (f32::from_bits(next) * 2.0).floor() > f32::from_bits(now) * 2.0;
+            creeps::ensnare_checks(state, whole, next);
             harvest::standby(state);
         }
         // The time-of-day events the running clock passes in this tick

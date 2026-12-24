@@ -3030,6 +3030,39 @@ pub(super) fn night_fell(state: &mut super::State, asleep: &[u32]) {
     }
 }
 
+/// Creep `h` wakes: the watches that went when it fell asleep are made again,
+/// one on the mana of each spell and an Ensnare's on the units in range
+/// (SPEC-0030, "What a woken camp does"; c-SEA-4: 93080, 93081 of 35710).
+pub(super) fn creep_woken(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let Some((type_id, mana)) = state
+        .unit(Some(h))
+        .map(|u| (u.type_id, f32::from_bits(u.mana.value())))
+    else {
+        return;
+    };
+    if state.table.day_of.get(&h).is_some_and(|(own, _)| !own.is_empty()) {
+        return;
+    }
+    let costs = day_watch_costs(state, type_id);
+    let (_, count, ensnare) = day_parts(state, type_id);
+    let own = state.table.take_n(tick, count, "unit state: limit watch");
+    let rest = ensnare.then(|| state.table.take(tick, "unit state: other"));
+    for (&cost, &watch) in costs.iter().zip(&own).filter(|c| *c.0 > 0) {
+        let above = mana >= cost as f32;
+        if let Some(e) = entries(state, h) {
+            e.mana_watches.push((cost, watch, above));
+        }
+        if !above {
+            watch_scheduled(state, h, watch);
+        }
+    }
+    let day = state.table.day_of.entry(h).or_default();
+    day.0 = own.clone();
+    day.1.extend(rest);
+    state.table.day.extend(own.into_iter().chain(rest));
+}
+
 /// The mana costs of unit type `type_id`'s spells that make a watch at
 /// the change to day, in the order of `day_parts`.
 fn day_watch_costs(state: &super::State, type_id: i32) -> Vec<i32> {

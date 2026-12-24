@@ -8524,6 +8524,35 @@ pub(super) fn retaliate(
     attacker: u32,
     impact: Option<([u32; 2], f32)>,
 ) {
+    retaliate_hit(state, victim, attacker, impact);
+    // The creeps the hit wakes round its victim, each after the one before:
+    // its watches, its attack on the attacker, the draw of its delay.
+    for h in std::mem::take(&mut state.camp_woken) {
+        super::creeps::woken(state, h);
+        let Some(at) = position_of(state, attacker) else {
+            continue;
+        };
+        if !order(state, h, Order::Attack { target: attacker }, 0, at) {
+            continue;
+        }
+        state.call_acquired.push(h);
+        super::table::call_answered(state, h);
+        let delay = mul(
+            state.game_random[REACTION].fraction(),
+            state.combat.reaction_delay,
+        );
+        let now = state.event_time.unwrap_or_else(|| state.timers.time());
+        react_until(state, h, add(now, delay));
+        super::creeps::enter_fight(state, h, state.move_clock);
+    }
+}
+
+fn retaliate_hit(
+    state: &mut State,
+    victim: u32,
+    attacker: u32,
+    impact: Option<([u32; 2], f32)>,
+) {
     let tick = state.ticks;
     let (Some(v), Some(a)) = (state.unit(Some(victim)), state.unit(Some(attacker))) else {
         return;
@@ -8551,7 +8580,7 @@ pub(super) fn retaliate(
     }
     // A sleeping creep wakes in this tick with the sleeping creeps near it,
     // and answers; one going home does not answer (SPEC-0030).
-    super::creeps::wake_on_hit(state, victim, attacker);
+    super::creeps::wake_on_hit(state, victim);
     // A unit that cannot attack, with no order, runs from its attacker:
     // order 851983 to the point 300 straight away from it, ended on
     // arrival; hits on the way give no new order (c-SBJ-1: the Crypt Lord

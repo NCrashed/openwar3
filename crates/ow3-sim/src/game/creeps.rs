@@ -242,8 +242,9 @@ pub(super) fn enter_fight(state: &mut State, h: u32, at: u32) {
 
 /// `victim` was hit by `attacker`: a sleeping victim wakes, and with it,
 /// in this tick, every sleeping creep within the wake radius, which join
-/// the fight. The victim then answers the hit as an idle unit.
-pub(super) fn wake_on_hit(state: &mut State, victim: u32, attacker: u32) {
+/// the fight after it has answered the hit as an idle unit (`State::camp_woken`;
+/// c-SEA-4: 35710, then 39916 and 40034 at 219.856842).
+pub(super) fn wake_on_hit(state: &mut State, victim: u32) {
     let Some(v) = state.unit(Some(victim)) else {
         return;
     };
@@ -267,15 +268,20 @@ pub(super) fn wake_on_hit(state: &mut State, victim: u32, attacker: u32) {
             _ => false,
         })
         .collect();
-    for &h in std::iter::once(&victim).chain(&others) {
-        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
-            u.creep.sleeping = false;
-        }
+    woken(state, victim);
+    state.camp_woken = others;
+}
+
+/// Creep `h` wakes: its spells' watches are made again.
+pub(super) fn woken(state: &mut State, h: u32) {
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.creep.sleeping = false;
     }
-    for h in others {
-        movement::join_fight(state, h, attacker, None);
-        enter_fight(state, h, state.move_clock);
-    }
+    super::table::creep_woken(state, h);
+    state.ensnare_seen.remove(&h);
+    let next = add(state.move_clock, 0.5f32.to_bits());
+    state.ensnare_runs.retain(|r| r.0 != h);
+    state.ensnare_runs.push((h, next));
 }
 
 /// The idle creeps within `CreepCallForHelp` and their collision size of
@@ -882,13 +888,34 @@ const ENSNARE_REACH: f32 = 700.0;
 /// and for the first one that passes, being neutral, its spell ready, the
 /// creep attacking and the unit no ally, it is ordered to ensnare it
 /// (SPEC-0050; c-SEA-4: troll 40642 on ghoul 42460 at 171.502396).
-pub(super) fn ensnare_checks(state: &mut State) {
+///
+/// The watch of a creep that woke runs every 0.5 s from its waking (c-SEA-4:
+/// 35710, 39916, 40034 due at 220.356842); the others at each `whole` half
+/// second. An accepted request starts a pause of 1.0 s in which the neutral
+/// player refuses all others, which are lost.
+/// PROVISIONAL: the pause is that of normal difficulty.
+pub(super) fn ensnare_checks(state: &mut State, whole: bool, clock: u32) {
+    let mut due: Vec<u32> = Vec::new();
+    for run in &mut state.ensnare_runs {
+        if f32::from_bits(run.1) <= f32::from_bits(clock) {
+            run.1 = add(run.1, 0.5f32.to_bits());
+            due.push(run.0);
+        }
+    }
+    if !whole && due.is_empty() {
+        return;
+    }
     let aens = i32::from_be_bytes(*b"Aens");
+    let own = |h: &u32| state.ensnare_runs.iter().any(|r| r.0 == *h);
     let casters: Vec<(u32, i32)> = state
         .units
         .iter()
+        .filter(|h| whole && !own(h))
+        .chain(&due)
         .filter_map(|&h| {
-            let u = state.unit(Some(h)).filter(|u| u.alive && !u.hidden)?;
+            let u = state
+                .unit(Some(h))
+                .filter(|u| u.alive && !u.hidden && !u.creep.sleeping)?;
             let ability = state.data.units.get(&u.type_id)?.abilities.iter().copied().find(|a| {
                 state
                     .data
@@ -924,7 +951,7 @@ pub(super) fn ensnare_checks(state: &mut State) {
                                 .units
                                 .get(&e.type_id)
                                 .map_or(0.0, |t| f32::from_bits(t.collision));
-                        e.alive && !e.hidden && dx * dx + dy * dy <= reach * reach
+                        e.alive && !e.hidden && dx * dx + dy * dy < reach * reach
                     })
             })
             .collect();
@@ -932,9 +959,9 @@ pub(super) fn ensnare_checks(state: &mut State) {
             .ensnare_seen
             .insert(h, near.iter().copied().collect())
             .unwrap_or_default();
-        // The newest unit first. PROVISIONAL: the order of handing is not read
-        // (c-SEA-4: 42460, trained at 153.43, before 42894 of 135.43).
-        for o in near.into_iter().rev().filter(|o| !seen.contains(o)) {
+        // In the order of a call for help backwards: the highest row first, in it
+        // the highest column (c-SEA-4: 42460 before 42894 at 171.5).
+        for o in movement::call_order(state, near).into_iter().rev().filter(|o| !seen.contains(o)) {
             if owner < CREEPS || !attacking || !super::cast::creep_ready(state, h, ability, 1) {
                 break;
             }
@@ -942,6 +969,11 @@ pub(super) fn ensnare_checks(state: &mut State) {
             if !movement::enemies(state, owner, other) {
                 continue;
             }
+            // Refused, its other units too: no other creep's either.
+            if f32::from_bits(clock) < f32::from_bits(state.ensnare_pause) {
+                break;
+            }
+            state.ensnare_pause = add(clock, 1.0f32.to_bits());
             super::cast::creep_ensnare(state, h, ability, o);
             break;
         }

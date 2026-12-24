@@ -1103,6 +1103,8 @@ pub struct UnitEntries {
     pub ensnare: Vec<u32>,
     /// The end of that buff (movement clock).
     pub ensnare_until: u32,
+    /// The parts of its effect image kept past its end (`ensnare_images_kept`).
+    pub ensnare_images: Vec<u32>,
     /// The record its Ensnare's end keeps (`ensnare_ended`).
     pub ensnare_kept: Option<u32>,
     /// The point of the attack-move it was given at that hit (`ensnared`).
@@ -1305,6 +1307,9 @@ pub struct UnitEntries {
     pub buff_end_waiting: Option<u32>,
     /// The object of a channel under way (Blizzard).
     pub channel: Option<u32>,
+    /// The watch for full life and the heal of its Cannibalize
+    /// (`cannibalize_corpse_removed`).
+    pub eating: Vec<u32>,
     /// The object of a Blizzard wave's buff on it.
     pub blizzard_buff: Option<(u32, u32)>,
     /// The kept records of its move off an AI building's site, the newest
@@ -3414,15 +3419,9 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
 ///
 /// PROVISIONAL: read on this one, the rule of whole seconds a guess; when
 /// the kept ones go is not read.
-pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) {
-    let tick = state.table.now;
-    for e in ai_captain_reorders_held(state, next) {
-        state.table.free(tick, e, "AI captain: order");
-    }
-}
-
-/// The same, the old orders' parts given back to be freed by the caller.
-pub(super) fn ai_captain_reorders_held(state: &mut super::State, next: u32) -> Vec<u32> {
+///
+/// The old orders' parts are given back to be freed by the caller.
+pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u32> {
     ai_captain_checks(state, next);
     let due: Vec<(u32, u32)> = state
         .table
@@ -6520,7 +6519,6 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
     walk_dropped(state, h);
     // A Cannibalize's channel: a part freed at the end of the tick and two
     // kept (SPEC-0051; c-SEA-4: ghoul 42830 at 187.728653, 83167 .. 83169).
-    // PROVISIONAL: the kept ones' frees at the channel's end are not built.
     let eats = state
         .unit(Some(h))
         .and_then(|u| u.casting)
@@ -6529,6 +6527,9 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
         let tick = state.table.now;
         let parts = state.table.take_n(tick, 3, "cannibalize: channel");
         state.table.defer(parts[0], "cannibalize: channel");
+        if let Some(e) = entries(state, h) {
+            e.eating = vec![parts[2], parts[1]];
+        }
         // The corpse's death objects still waiting go, the newest first
         // (c-SEA-4: troll 40672's 81346 .. 81344).
         let corpse = super::cast::cast_target(state, h);
@@ -12595,6 +12596,12 @@ pub(super) fn ensnared_again(state: &mut super::State, target: u32, missile: &[u
     if let Some(e) = entries(state, target) {
         e.ensnare_until = ow3_math::add(at, 10.0f32.to_bits());
     }
+    // Its image stays with the longer time.
+    let images = entries(state, target)
+        .map(|e| std::mem::take(&mut e.ensnare_images))
+        .unwrap_or_default();
+    state.table.timed_q.retain(|t| !images.contains(&t.1));
+    ensnare_images_kept(state, target, images, at);
 }
 
 /// Ensnare's missile of `caster` arrives at `target` (SPEC-0050, "The
@@ -12632,7 +12639,7 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     for k in [2, 3, 1, 0] {
         state.table.defer(images[k], "ensnare: effect images");
     }
-    ensnare_images_kept(state, &images, at);
+    ensnare_images_kept(state, target, vec![images[6], images[7], images[5], images[4]], at);
     state.table.defer(short[1], "ensnare: short order");
     let old = entries(state, target).map(|e| {
         // Its last target's object first (c-SEA-4: footman 41519's 83740 at
@@ -12776,7 +12783,7 @@ fn ensnared_cannibalizing(state: &mut super::State, target: u32, at: u32) {
     frees.extend(rest);
     frees.extend(parts[6..].iter().rev());
     frees.extend([images[2], images[3], images[1], images[0]]);
-    ensnare_images_kept(state, &images, at);
+    ensnare_images_kept(state, target, vec![images[6], images[7], images[5], images[4]], at);
     frees.push(parts[5]);
     frees.push(stop[1]);
     frees.extend(parts[..5].iter().rev());
@@ -12852,6 +12859,97 @@ pub(super) fn cannibalize_ordered(state: &mut super::State, h: u32) {
             .chain(parts[..4].iter().copied())
             .chain([parts[5], record])
             .collect();
+    }
+}
+
+/// The corpse `corpse` unit `h` ate is used up (SPEC-0051, "The end at full
+/// life"; c-SEA-4: 89963 and 89964 at 208.528641): the watch for full life
+/// and the heal go (83169, 83168), then the corpse with its order's ability
+/// target (82949), as at a removal by beetles.
+pub(super) fn cannibalize_corpse_removed(state: &mut super::State, h: u32, corpse: u32) {
+    let channel = entries(state, h).map(|e| {
+        // The order's records: the order, four parts, the ability target, what
+        // waits behind it (`cannibalize_ordered`).
+        if e.order.len() == 7 {
+            e.impact = vec![e.order.remove(5)];
+        }
+        std::mem::take(&mut e.eating)
+    });
+    for e in channel.unwrap_or_default() {
+        state.table.defer(e, "cannibalize: channel");
+    }
+    beetles_corpse_removed(state, h, corpse);
+}
+
+/// Whether captain `key` gives its member `h`, without an order now, `move` on
+/// itself (SPEC-0027, "A member without an order"): outside the inner range
+/// always (c-SEA-4: ghoul 42830 at 208.540375), inside it while the captain
+/// is on its way home.
+/// PROVISIONAL: the order for the captain's target to one inside is not given.
+fn captain_calls_idle(state: &super::State, key: i32, h: u32) -> bool {
+    let Some(members) = state.table.captain_members.get(&key) else {
+        return false;
+    };
+    let inner = 800.0 + 25.0 * members.len().min(7) as f32;
+    members.contains(&h)
+        && (!captain_within(state, key, inner).contains(&h)
+            || (state.captains_retreating.contains_key(&key)
+                && !super::follow::agent_at_goal(state, key)))
+}
+
+/// The Cannibalize order of unit `h` ends (SPEC-0051, "The end at full life";
+/// c-SEA-4: ghoul 42830 at 208.540375, 89965 .. 90000): the order waiting
+/// behind it is over at once, one task; then the ability's 851974, three
+/// records. Each time its captain may give it `move` (`captain_calls_idle`). At the end of the tick go the old order's parts from the last
+/// and its order, the first task, the waiting order, the first move's records,
+/// the second order's between them, and the second move's transient ones.
+pub(super) fn cannibalize_order_ended(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let place = captain_key(state, h)
+        .filter(|&k| captain_calls_idle(state, k, h))
+        .and_then(|k| state.captain_agents.get(&k))
+        .map(|a| super::movement::absolute(a.origin, min));
+    let mut old = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default();
+    let waiting = if old.len() > 1 { old.pop() } else { None };
+    walk_dropped(state, h);
+    let captain_move = |state: &mut super::State| -> Vec<u32> {
+        let Some(place) = place else {
+            return Vec::new();
+        };
+        let parts = state.table.take_n(tick, 13, "captain: member's move");
+        super::movement::captain_home_move(state, h, place);
+        if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+            let reach = super::training::captain_reach(state, type_id);
+            state.captain_walkers.insert(h, reach);
+        }
+        walk_made_at_order(state, h);
+        parts
+    };
+    let idle = state.table.take(tick, "cannibalize: idle");
+    let first = captain_move(state);
+    walk_dropped(state, h);
+    let again = state.table.take_n(tick, 3, "cannibalize: second order");
+    let second = captain_move(state);
+    let mut ended: Vec<u32> = old.into_iter().rev().chain([idle]).chain(waiting).collect();
+    if first.is_empty() {
+        ended.extend([again[1], again[2], again[0]]);
+    } else {
+        ended.extend(first[7..].iter().rev());
+        ended.push(again[1]);
+        ended.extend(first[..7].iter().rev());
+        ended.extend([again[2], again[0]]);
+        ended.extend(second[7..].iter().rev());
+    }
+    for e in ended {
+        state.table.defer(e, "cannibalize: order ended");
+    }
+    if let Some(e) = entries(state, h) {
+        e.captain_attack = false;
+        e.captain_point = false;
+        e.order = second.into_iter().take(7).rev().collect();
     }
 }
 
@@ -14503,14 +14601,18 @@ pub(super) fn captain_stray_ordered(state: &mut super::State, h: u32) {
     }
 }
 
-/// The second effect image of an Ensnare's arrival at queue time `at`
-/// goes 14.5 s later (c-SEA-4: ghoul 42460's 78312, 78313, 78311, 78310
-/// of 173.498245, freed at 187.998184).
-/// PROVISIONAL: the 14.5 s is read on this one.
-fn ensnare_images_kept(state: &mut super::State, images: &[u32], at: u32) {
+/// The second effect image of the Ensnare on `target`, `images` in the order
+/// they go, 4.5 s after the end of a net that arrived at queue time `at`
+/// (c-SEA-4: ghoul 42460's 78312, 78313, 78311, 78310 of 173.498245, freed at
+/// 187.998184; footman 41519's of 189.295395, hit again at 191.904968, at
+/// 206.404907).
+fn ensnare_images_kept(state: &mut super::State, target: u32, images: Vec<u32>, at: u32) {
     let end = ow3_math::add(at, 14.5f32.to_bits());
-    for k in [6, 7, 5, 4] {
-        state.table.free_at_q(end, images[k], "ensnare: effect images");
+    for &e in &images {
+        state.table.free_at_q(end, e, "ensnare: effect images");
+    }
+    if let Some(e) = entries(state, target) {
+        e.ensnare_images = images;
     }
 }
 

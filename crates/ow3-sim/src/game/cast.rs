@@ -1399,6 +1399,7 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         starfalls(s, &mut deferred);
         tranquilities(s);
         bladestorms(s, &mut deferred);
+        cannibalize_stopped(s);
         let early = std::mem::take(&mut s.early_effects);
         let early_ends = std::mem::take(&mut s.early_ends);
         for (h, mut c) in casting {
@@ -1434,26 +1435,11 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                     blizzard_shards(s);
                 }
                 waves(s, h, &c, since, &mut deferred);
-                // A Cannibalize heals DataA a second, ending at full life
-                // (SPEC-0051; c-SEA-4: ghoul 42830 10.0 a second, full at
-                // 208.540375).
-                // PROVISIONAL: its start and steps are not read.
                 if c.order_id == CANNIBALIZE_ORDER
                     && tick < c.end_at
-                    && let Some(Object::Unit(u)) = s.objects.get_mut(&h)
+                    && let Some(end) = cannibalize_full(s, h, tick)
                 {
-                    let per = mul(n_heal(&s.data, c.ability), crate::timers::TICK);
-                    let life = add(u.life.value(), per);
-                    if f32::from_bits(life) >= f32::from_bits(u.life.max) {
-                        let max = u.life.max;
-                        u.life.set(max);
-                        c.end_at = tick;
-                        if let Some(k) = u.casting.as_mut() {
-                            k.end_at = tick;
-                        }
-                    } else {
-                        u.life.set(life);
-                    }
+                    c.end_at = end;
                 }
                 // The channel's object goes at its last wave, after the
                 // wave's hits (c-RZJ-1: 1621 at 9.139997).
@@ -1462,6 +1448,10 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 }
             }
             if c.effect_at.is_some() && tick >= c.end_at && !early_ends.contains(&h) {
+                if let Some(eating) = s.eating.remove(&h) {
+                    cannibalize_ended(s, h, eating, tick);
+                    continue;
+                }
                 // Its own area's hits come first: a computer player's hero
                 // they send away keeps its cast order for the move to replace
                 // (SPEC-0027, "Damage from an ally or from itself"; c-SEA-4:
@@ -1860,6 +1850,9 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
         .map_or(c.ability, |a| a.code);
     let seconds = |hero: bool| if hero { n.hero_duration } else { n.duration };
     let duration = |hero: bool| super::attack::ticks(seconds(hero));
+    if c.order_id == CANNIBALIZE_ORDER {
+        cannibalize_heals(s, h, c);
+    }
     match &base.to_be_bytes() {
         // The summon stands Area in front of the caster, placed as by
         // `CreateUnit`, and dies 12006 ticks after the effect
@@ -4704,6 +4697,123 @@ pub(super) fn cannibalize(state: &mut State, h: u32, ability: i32, corpse: u32) 
         u.casting = Some(casting);
     }
     super::table::cannibalize_ordered(state, h);
+}
+
+/// A Cannibalize whose heal has started (`cannibalize_heals`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Eating {
+    /// The corpse, until it is used up.
+    corpse: Option<u32>,
+    /// The life a second.
+    heal: u32,
+    /// The queue time of the arrival after the life's stamp.
+    lag: u32,
+    /// The queue time of its order's end, once at full life.
+    end_q: Option<u32>,
+}
+
+/// Unit `h` at its corpse heals DataA a second (SPEC-0051, "Channel and
+/// heal"; c-SEA-4: ghoul 42830 from 122.0 at 187.728653).
+fn cannibalize_heals(s: &mut State, h: u32, c: &Casting) {
+    let heal = n_heal(&s.data, c.ability);
+    // Its stamp is the world clock at its event, that of the tick before the
+    // one whose step has the event.
+    let clock = if f32::from_bits(s.move_clock) > f32::from_bits(c.effect_q) {
+        sub(s.move_clock, crate::timers::TICK)
+    } else {
+        s.move_clock
+    };
+    if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
+        let rate = add(u.life.rate(), heal);
+        u.life.retarget(rate);
+        u.life.stamp = Some(clock);
+    }
+    s.eating.insert(h, Eating {
+        corpse: c.target,
+        heal,
+        lag: sub(c.effect_q, clock),
+        end_q: None,
+    });
+}
+
+/// The heal of eating unit `h` is over: its rate goes, the corpse is used up.
+fn cannibalize_heal_over(s: &mut State, h: u32, eating: &mut Eating) {
+    let Some(corpse) = eating.corpse.take() else {
+        return;
+    };
+    if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
+        let rate = sub(u.life.rate(), eating.heal);
+        u.life.retarget(rate);
+    }
+    super::table::cannibalize_corpse_removed(s, h, corpse);
+    s.units.retain(|&u| u != corpse);
+}
+
+/// If eating unit `h` is at full life in tick `tick`, its corpse goes and
+/// its order ends 0.01 s later (SPEC-0051, "The end at full life"; c-SEA-4:
+/// ghoul 42830 at 208.528641 and 208.540375). Gives the tick of that end.
+fn cannibalize_full(s: &mut State, h: u32, tick: u64) -> Option<u64> {
+    let mut eating = *s.eating.get(&h)?;
+    let life = s.unit(Some(h))?.life;
+    if eating.corpse.is_none() || life.value() != life.max {
+        return None;
+    }
+    // The queue time of the event: the stamp and the time to the maximum, as
+    // much later than the world clock as the arrival's.
+    let healed = f32::from_bits(sub(life.max, life.base)) / f32::from_bits(life.rate);
+    let full = add(life.stamp.unwrap_or(s.move_clock), healed.to_bits());
+    let end_q = add(add(full, eating.lag), 0.01f32.to_bits());
+    let mut end = tick + 1;
+    let mut covered = add(s.step_end, crate::timers::TICK);
+    while f32::from_bits(covered) < f32::from_bits(end_q) {
+        covered = add(covered, crate::timers::TICK);
+        end += 1;
+    }
+    cannibalize_heal_over(s, h, &mut eating);
+    eating.end_q = Some(end_q);
+    s.eating.insert(h, eating);
+    if let Some(Object::Unit(u)) = s.objects.get_mut(&h)
+        && let Some(k) = u.casting.as_mut()
+    {
+        k.end_at = end;
+    }
+    Some(end)
+}
+
+/// The order of a Cannibalize ends, at full life or after its Dur.
+fn cannibalize_ended(s: &mut State, h: u32, mut eating: Eating, tick: u64) {
+    cannibalize_heal_over(s, h, &mut eating);
+    let q = eating.end_q.unwrap_or(s.step_end);
+    movement::end_cast_at(s, h, q);
+    if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
+        u.casting = None;
+    }
+    super::table::cannibalize_order_ended(s, h);
+    s.table.now = tick;
+}
+
+/// The Cannibalizes ended by something else since the last tick: another
+/// order, a stop, a death. Each corpse is used up too (SPEC-0051, "Other
+/// ends").
+/// PROVISIONAL: no case seen; the records may come up to a tick late.
+fn cannibalize_stopped(s: &mut State) {
+    let stopped: Vec<u32> = s
+        .eating
+        .keys()
+        .copied()
+        .filter(|&h| {
+            !s.unit(Some(h)).is_some_and(|u| {
+                u.alive
+                    && u.casting
+                        .is_some_and(|c| c.order_id == CANNIBALIZE_ORDER && c.effect_at.is_some())
+            })
+        })
+        .collect();
+    for h in stopped {
+        if let Some(mut eating) = s.eating.remove(&h) {
+            cannibalize_heal_over(s, h, &mut eating);
+        }
+    }
 }
 
 /// The life a second of Cannibalize `ability` (`DataA`, SPEC-0051).

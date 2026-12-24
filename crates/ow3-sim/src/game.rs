@@ -1236,6 +1236,8 @@ pub struct State {
     /// The timer checks of Cannibalize of the computer players' ghouls, by
     /// ghoul: the queue time of the next (`cast::cannibalize_checks_due`).
     cannibalize_checks: BTreeMap<u32, u32>,
+    /// The units healing on a corpse (`cast::cannibalize_heals`).
+    eating: BTreeMap<u32, cast::Eating>,
     /// The units poisoned by an Envenomed Weapons hit, to the clock its
     /// poison ends (SPEC-0027; c-SEA-4: footman 41519 at 181.731125).
     poisoned: BTreeMap<u32, u32>,
@@ -1786,6 +1788,7 @@ impl State {
             picked_events: Vec::new(),
             beetle_checks: BTreeMap::new(),
             cannibalize_checks: BTreeMap::new(),
+            eating: BTreeMap::new(),
             poisoned: BTreeMap::new(),
             poison_ticks: BTreeMap::new(),
             cast_tests_from: BTreeMap::new(),
@@ -2953,7 +2956,10 @@ impl<'a> Game<'a> {
                 }
             }
             table::recycled_guards_prepare(state);
-            table::ai_captain_reorders(state, next);
+            // The old orders' parts go after the checks of the same second
+            // (c-SEA-4: the Orc group's 89503 .. 89537 after the Blood Mage's
+            // home order, 207.000092).
+            let old = table::ai_captain_reorders(state, next);
             // At each whole and half second, the small range checks
             // (SPEC-0027, "Timers"; c-SEA-4: the Human attack captain at
             // 180.500000).
@@ -2963,6 +2969,9 @@ impl<'a> Game<'a> {
                 state.captain_second = Some(second);
                 table::captain_small_checks(state, second);
                 state.captain_second = None;
+            }
+            for e in old {
+                state.table.free(tick, e, "AI captain: order");
             }
             // At each half second the creeps' Ensnare range events (SPEC-0050).
             if (f32::from_bits(next) * 2.0).floor() > f32::from_bits(now) * 2.0 {
@@ -8466,7 +8475,7 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     // The old orders' parts go 0.0001 s later, after the attack group's and
     // the agent's takes (c-SEA-4: 75624 .. 75693, then 75708 .. 75742 at
     // 162.431351, after 75751 .. 75753).
-    for e in table::ai_captain_reorders_held(state, now) {
+    for e in table::ai_captain_reorders(state, now) {
         state.table.defer(e, "AI captain: order");
     }
     // A member alone on the order of a group not gathered walks on the captain's

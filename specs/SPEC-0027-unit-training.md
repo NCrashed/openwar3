@@ -867,6 +867,13 @@ the inner range, all members get the home order again, except those with
 the timed life buff. A member that already has that order is skipped, so
 usually nothing changes. Seen at 192.0 (Undead), 207.0, 208.0 and 209.0
 (Human; at 207.0 it changed the Blood Mage's order).
+This goes to the members only: the captain's agent gets no new walk and
+keeps the one from its own home order. So the agent makes no 5000 / 800
+search and does not depend on that table. Read at 207.0, 208.0 and
+209.0; the budgets of 207.018539 (vector
+`c-SEA-4.human-path-budgets-206.66-207.29.tsv`) show one 5001 charge, for
+the Blood Mage's new walk, and the agent, standing at a waypoint, searches
+with the 400 / 900 and local tables in the same update and the next.
 
 **Orders a member already has.** A captain's order is skipped when the
 member's current order has the same id and the same target unit; two

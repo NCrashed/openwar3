@@ -57,6 +57,11 @@ const HIGH_BUDGET: u32 = 300;
 /// moves (SPEC-0021, "High-level budgets"; SPEC-0020, "Local search").
 const WANDER_HIGH_BUDGET: u32 = 900;
 const WANDER_HIGH_LIMIT: u32 = 400;
+/// The square of 2 x 2 cells of point `p`, in cells.
+fn square(p: [u32; 2]) -> [i32; 2] {
+    p.map(|c| (f32::from_bits(c) * 0.5).floor() as i32)
+}
+
 /// Updates a unit waits for a moving one, and makes a slower one wait.
 const WAIT: u32 = 5;
 const MADE_TO_WAIT: u32 = 20;
@@ -1438,19 +1443,60 @@ fn decide(
     if walker.chase.is_some() && to_cells(walker.order) != follow.order {
         follow.wait = 0;
     }
-    // On a walk to its captain's agent the first search allowed to a new goal
-    // ends a wait of either kind. Refused, the wait runs on, the unit turned to
-    // the new goal, and after it the old path goes on (SPEC-0021, "A new goal
-    // during a wait"; c-SEA-4: ghoul 42460 off again at 205.312088, 33702 on its
-    // old path at 205.701279, beetle 39552 at 203.271332).
-    if walker.chase.is_none() && !shared.captain.is_empty() && follow.wait > 0 {
-        let new_goal = to_cells(walker.order) != follow.order;
-        if (new_goal || follow.next == Next::Search) && tick >= follow.hold_until {
-            follow.wait = 0;
-        } else if new_goal {
-            follow.wait -= 1;
-            return Steer::Stand(walker.order);
+    // On a walk to its captain's agent a new goal gives the unit a new place:
+    // the waypoint W of the new list, or the goal itself. In the same square of
+    // 2 x 2 cells as the old one it is not changed: the unit keeps its path and
+    // the old place (SPEC-0025, "When a member searches again"; c-SEA-4: ghoul
+    // 33702 at 209.149109, footman 42667 at 198.561127). Else it asks for a
+    // search to it, which the throttle may hold (SPEC-0027, "Waypoints on the
+    // way"; c-SEA-4: the Blood Mage at 200.542007, from the captain's place to
+    // (2768, -7728), searched at 200.781509).
+    let order = to_cells(walker.order);
+    if walker.chase.is_none() && !shared.captain.is_empty() && order != follow.order {
+        // The mark of reach was for the old goal.
+        follow.touching = false;
+        let (waypoints, reached) = path::high_level(grid, at, order, class).map_or_else(
+            || (Vec::new(), false),
+            |found| (found.points, found.reached),
+        );
+        let (j, w) = next_segment(&waypoints, 0);
+        let old_place = follow.stop_at.unwrap_or(follow.order);
+        follow.cluster = waypoints.clone();
+        follow.w = j.unwrap_or(0);
+        follow.order = order;
+        if square(w.unwrap_or(order)) == square(old_place) {
+            follow.stop_at = w.map(|_| old_place);
+        } else {
+            follow.stop_at = w;
+            if let Some(w) = w {
+                let found = path::high_level(grid, at, w, class);
+                follow.reached = found.as_ref().is_some_and(|f| f.reached);
+                follow.waypoints = found.map(|f| f.points).unwrap_or_default();
+            } else {
+                follow.way = Way::Tested;
+                follow.waypoints = waypoints;
+                follow.reached = reached;
+            }
+            follow.current = 0;
+            follow.take_segment(order);
+            follow.next = Next::Search;
+            if follow.waypoints.is_empty() {
+                return Steer::Walk(walker.order);
+            }
         }
+    }
+    // The first search allowed to a new place ends a wait of either kind.
+    // Refused, the wait runs on, the unit turned to the new place, and after it
+    // the old path goes on (SPEC-0021, "A new goal during a wait"; c-SEA-4:
+    // ghoul 42460 off again at 205.312088, 33702 on its old path at 205.701279,
+    // beetle 39552 at 203.271332).
+    if walker.chase.is_none()
+        && !shared.captain.is_empty()
+        && follow.wait > 0
+        && follow.next == Next::Search
+        && tick >= follow.hold_until
+    {
+        follow.wait = 0;
     }
     if follow.wait > 0 {
         follow.wait -= 1;
@@ -1462,44 +1508,14 @@ fn decide(
         }
         return Steer::Stand(member_place(follow, to_world(follow.goal)));
     }
-    let order = to_cells(walker.order);
     // A chase with a new goal: a new chase path; the attacker's own path
     // stays when its waypoint does (SPEC-0019).
-    // So too a walk to its captain's agent (SPEC-0027; c-SEA-4: footman 42667
-    // keeping its path at 198.561127).
-    if (walker.chase.is_some() || !shared.captain.is_empty()) && order != follow.order {
+    if walker.chase.is_some() && order != follow.order {
         let (waypoints, reached) = path::high_level(grid, at, order, class).map_or_else(
             || (Vec::new(), false),
             |found| (found.points, found.reached),
         );
         let (old_goal, old_final) = (follow.goal, follow.final_goal);
-        // On its way to its captain the walk's own waypoint W is taken anew
-        // from the new list: the same point keeps the unit's path, another
-        // one asks for a search to it, which the throttle may hold (SPEC-0027,
-        // "Waypoints on the way"; c-SEA-4: the Blood Mage at 200.542007, from
-        // the captain's place to (2768, -7728), searched at 200.781509).
-        if walker.chase.is_none() {
-            // The mark of reach was for the old goal.
-            follow.touching = false;
-            let (j, w) = next_segment(&waypoints, 0);
-            let old_w = follow.stop_at.unwrap_or(follow.order);
-            follow.cluster = waypoints.clone();
-            follow.w = j.unwrap_or(0);
-            follow.order = order;
-            if let Some(w) = w {
-                if w != old_w {
-                    follow.stop_at = Some(w);
-                    let found = path::high_level(grid, at, w, class);
-                    follow.reached = found.as_ref().is_some_and(|f| f.reached);
-                    follow.waypoints = found.map(|f| f.points).unwrap_or_default();
-                    follow.current = 0;
-                    follow.take_segment(order);
-                    follow.next = Next::Search;
-                }
-                return decide(follow, grid, others, shared, walker, tick, limit);
-            }
-            follow.stop_at = None;
-        }
         follow.way = Way::Tested;
         follow.waypoints = waypoints;
         follow.reached = reached;

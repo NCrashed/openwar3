@@ -383,9 +383,12 @@ tree, and in that same update:
   place and the worker gets the order 851971 on that place's tree. No
   search for another tree is made. This is the same switch as for a
   computer player's worker whose arrival check fails, without the 0.5 s.
-  The new tree is also the one it returns to after its delivery. If the
-  tree of that place is felled too, the harvest searches round it
-  (radius 900) and takes the tree found (one case);
+  The new tree is also the one it returns to after its delivery. The
+  list is not checked at this point, so the place can hold a tree felled
+  since the last refill. The order then names the felled tree, and the
+  harvest makes the search of "Another tree" at once, with the circle of
+  900 and the start of the paths at that tree's point; the felled tree
+  becomes the remembered one (one case, 43689 below);
 - every other worker (a computer player's with some lumber; read, not
   seen: a human player's with any load) makes the search of "Another
   tree" above at once, with the circle of 900 and the start of the paths
@@ -404,7 +407,11 @@ felled by 33669 at 216.349136, its own hit at 216.563690 brings nothing,
 and at the end of the swing, 217.127518, it takes 9692 (cost 4). That one
 is felled by 43733 at 217.147476; at the arrival, 217.611511, it takes
 9629 (cost 6, the first of three). At 218.359955 peasant 43689 arrives at
-9692 with no lumber and gets its tree from the AI's list.
+9692 with no lumber. The AI's list gives it 9692 again (place 1, refilled
+at 217.097580 when 9692 still stood), and the search round 9692 takes
+9629 (cost 4; 9636 has the same cost and is visited later). It works
+there from 218.988647, vector
+`c-SEA-4.peasant43689-felled-to-9629-218.21-218.99.tsv`.
 
 Read in the game, `c-SEA-4` Human peasant 33135 (vector
 `c-SEA-4.peasant33135-felled-tree-208.46-211.76.tsv`): sent to

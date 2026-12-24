@@ -3471,13 +3471,18 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         // alone).
         // So does an attack group on its order in formation (c-SEA-4: the Orc
         // 91386 .. 91388 at 214.263474).
-        let point = if key < ATTACK_CAPTAIN {
-            state.ai_captains.get(&key).copied()
-        } else {
-            state.table.captain_formations.get(&key).copied()
-        };
+        // Its members walk to their own places there.
+        let point = state
+            .ai_captains
+            .get(&key)
+            .copied()
+            .filter(|_| key < ATTACK_CAPTAIN);
+        let formed = key >= ATTACK_CAPTAIN
+            && state.table.captain_formations.contains_key(&key)
+            && state.table.captain_formations.get(&key) == state.ai_attack_points.get(&key);
         let (same, fresh): (Vec<_>, Vec<_>) = group.into_iter().partition(|&(_, h)| {
             point.is_some_and(|p| super::movement::on_captain_move(state, h, p))
+                || formed && super::movement::on_group_move(state, h)
         });
         let group = fresh;
         let same: Vec<u32> = same.into_iter().map(|(_, h)| h).collect();

@@ -10006,6 +10006,16 @@ pub(super) fn on_captain_move(state: &State, h: u32, target: [u32; 2]) -> bool {
     })
 }
 
+/// Whether unit `h` is on the move of its captain's group order, to its own
+/// place in the formation.
+pub(super) fn on_group_move(state: &State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        u.shown_order.is_some_and(|(id, _)| id == 851_988)
+            && u.attack.is_none()
+            && u.movement.is_some_and(|m| m.order == Order::Point)
+    })
+}
+
 /// Unit `h`'s attack and attack-move end for another order.
 pub(super) fn attack_given_up(state: &mut State, h: u32) {
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {

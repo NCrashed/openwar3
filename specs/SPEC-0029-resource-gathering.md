@@ -518,6 +518,17 @@ At 168.563507 peasant 43271 (cycle-only cells) waits for 41372 walking
 to its work spot. From 167.9 to 168.4 the two walk side by side, down to
 5.9 apart, both cycle-only, and neither sees the other.
 
+Such a worker also changes where a cycle worker cuts its path ("Seeing a
+point", SPEC-0020): while it stands it closes the cells there too.
+`c-SEA-4` 199.608948: peasant 43271, on its way to its tree, does not see
+(8336, -10320), because peasant 41372 stands on cell (643, 63), at (8304.668,
+-10238.292). At its search of 199.459259 41372 was still walking to that
+place, so the path goes through. The cells of a felled tree close nothing
+from its death on: at 202.248459 the search goes through those of tree 9790,
+which still closed its cells at 201.739517. All 8 cuts of this walk follow
+the rule (vectors `c-SEA-4.peasant43271-walk-199.30-204.02.tsv`,
+`c-SEA-4.peasant41459-walks-199.30-203.25.tsv`).
+
 **Place set again from the world position.** At some steps of the cycle
 the game puts the worker's movement place back to the unit's position in
 world units:

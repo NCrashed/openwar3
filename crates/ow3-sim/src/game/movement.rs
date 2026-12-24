@@ -1190,7 +1190,30 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let mut control = BTreeMap::new();
     let mut clusters = std::mem::take(&mut state.clusters);
-    for cluster in &mut clusters {
+    let grouped: std::collections::BTreeSet<u32> = clusters
+        .iter()
+        .filter(|c| c.members.len() > 1)
+        .flat_map(|c| c.members.iter().copied())
+        .collect();
+    // The groups step by their orders, the newest first, as their entries stand
+    // in the list (SPEC-0018, "Order within the batch"; c-SEA-4 at 217.516708:
+    // 43414 and the Crypt Lord, ordered after the four others, search first).
+    let mut stepping: Vec<(u64, usize)> = clusters
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let given = c
+                .members
+                .iter()
+                .filter_map(|&h| state.unit(Some(h)).and_then(|u| u.movement))
+                .map(|m| m.given)
+                .max();
+            (given.map_or(0, u64::from), i)
+        })
+        .collect();
+    stepping.sort_by_key(|&(given, i)| (std::cmp::Reverse(given), i));
+    for (_, i) in stepping {
+        let cluster = &mut clusters[i];
         if tick < cluster.first || !state.update_now {
             continue;
         }
@@ -1358,6 +1381,9 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         } else {
             super::formation::holds(&members, &arrived, cluster.angle)
         };
+        if cluster.updates == 0 {
+            lone_searches(state, &cluster.members, &grouped, tick);
+        }
         // Members neither held nor walking yet are marked for the steps of
         // this update: local searches pass them by (SPEC-0025, "Members in
         // each other's searches").
@@ -1527,6 +1553,51 @@ fn cluster_path(state: &State, from: [u32; 2], goal: [u32; 2], class: u8) -> Vec
     }
 }
 
+/// The first searches of an AI captain's units ordered after the group of
+/// `members` and walking alone: their entries are newer than the group's, so
+/// they are visited, and take the search budget, before it (SPEC-0018, "Order
+/// within the batch"; c-SEA-4 at 217.516708: ghoul 42830 first, the cluster of
+/// four last, its beetle using the budget up).
+fn lone_searches(
+    state: &mut State,
+    members: &[u32],
+    grouped: &std::collections::BTreeSet<u32>,
+    tick: u64,
+) {
+    let walk = |state: &State, h: u32| state.unit(Some(h)).and_then(|u| u.movement);
+    let Some(given) = members.first().and_then(|&h| walk(state, h)).map(|m| m.given) else {
+        return;
+    };
+    if !state.ai_group_orders.contains(&given) {
+        return;
+    }
+    let key = super::table::captain_key(state, members[0]);
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let lone: Vec<u32> = state
+        .moving
+        .iter()
+        .copied()
+        .filter(|h| {
+            !grouped.contains(h)
+                && walk(state, *h).is_some_and(|m| m.given >= given && m.next_update <= tick)
+                && super::table::captain_key(state, *h) == key
+                && key.is_some()
+        })
+        .collect();
+    for h in lone {
+        let Some(m) = walk(state, h) else {
+            continue;
+        };
+        // One within its reach of the captain makes no search.
+        let near = state.captain_walkers.get(&h).is_some_and(|&reach| {
+            within_reach(m.position(state.move_clock), relative(m.target, min), reach)
+        });
+        if !near && !state.ai_heroes_held.contains(&h) {
+            member_step_search(state, h, 1, tick);
+        }
+    }
+}
+
 /// The search of member `h`'s new place in its cluster's member step, before
 /// the units' own updates (SPEC-0025, "Order of these searches"; c-SEA-4:
 /// the Undead attack cluster at 169.341888, 42830, 43414, 43329 searching,
@@ -1562,7 +1633,7 @@ fn member_step_search(state: &mut State, h: u32, size: usize, tick: u64) {
         wisp: false,
         cast: false,
         arrive: None,
-        place: state.member_now.get(&h).copied(),
+        place: (size > 1).then(|| state.member_now.get(&h).copied()).flatten(),
     };
     follow::search(state, &walker, tick);
 }

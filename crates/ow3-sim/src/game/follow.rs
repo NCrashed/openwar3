@@ -142,6 +142,9 @@ pub struct Follow {
     ai_reassigned: bool,
     /// It walks to build (`decide`).
     build_walk: bool,
+    /// Its place is new and its own list to it not made yet: that search
+    /// comes with the local one (`decide`).
+    own_list: bool,
     /// How a chase that reached a waypoint of its path goes on (`Way`).
     way: Way,
 }
@@ -1247,6 +1250,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             // A new path after a melee-AI reassignment (`ai_reassigned_fresh`).
             ai_reassigned: reassigned_fresh,
             build_walk: false,
+            own_list: false,
             way: Way::Tested,
         };
         follow.take_segment(order_cells);
@@ -1480,6 +1484,7 @@ fn decide(
             follow.current = 0;
             follow.take_segment(order);
             follow.next = Next::Search;
+            follow.own_list = true;
             if follow.waypoints.is_empty() {
                 return Steer::Walk(walker.order);
             }
@@ -1622,6 +1627,22 @@ fn decide(
     if follow.next == Next::Segment {
         follow.take_segment(order);
         follow.next = Next::Search;
+    }
+    // The unit's own list to its new place is made with the local search, from
+    // where it is then (SPEC-0020, "Two searches"; c-SEA-4: ghoul 42460 at
+    // 209.238922, its place new since 209.149109, to the waypoint (8496, 6384)).
+    if follow.own_list
+        && follow.next == Next::Search
+        && tick >= follow.hold_until
+        && shared.budget.used[usize::from(shared.kind & 0xF)] <= BUDGET
+    {
+        follow.own_list = false;
+        if let Some(found) = path::high_level(grid, at, follow.stop_at.unwrap_or(order), class) {
+            follow.reached = found.reached;
+            follow.waypoints = found.points;
+            follow.current = 0;
+            follow.take_segment(order);
+        }
     }
     let segment_goal = to_world(follow.goal);
     // While its search is held the unit walks on along its old local path,

@@ -8485,7 +8485,7 @@ fn agent_spot(state: &State, members: &[u32]) -> Option<[u32; 2]> {
     }
     let (near, _) = nearest?;
     let at = state.unit(Some(near)).map(|u| [u.x, u.y])?;
-    Some(widgets::marker_place(state, at))
+    Some(widgets::agent_place(state, at))
 }
 
 /// The speed of attack captain `key`'s own agent walking to `point` at a

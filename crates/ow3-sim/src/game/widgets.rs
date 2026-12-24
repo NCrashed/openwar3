@@ -345,6 +345,14 @@ pub(super) fn marker_place(state: &State, at: [u32; 2]) -> [u32; 2] {
     [x, y]
 }
 
+/// Where a captain's agent is put by a member at `at`: the same search, on
+/// cells the pathing map leaves open (c-SEA-4: (9200, 5136) by ghoul 42460 at
+/// 201.430161, the three cells east of it closed by the altar).
+pub(super) fn agent_place(state: &State, at: [u32; 2]) -> [u32; 2] {
+    let (x, y) = ring_place_on(state, 0, at, None, state.grid.as_ref());
+    [x, y]
+}
+
 fn ring_place_on(
     state: &State,
     class: u8,

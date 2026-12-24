@@ -716,11 +716,27 @@ fn others(state: &State, h: u32) -> Others {
     // The melee AI captains' own agents, one cell each, moving while they
     // walk (SPEC-0027, "The captain's own agent").
     if !to_tree {
+        // A unit on an older move to its captain updates after the agent and
+        // meets it where its step of this update put it (c-SEA-4: beetle
+        // 39552, sent at 193.67, waiting from 201.859268 for the agent
+        // ordered at 201.430161 and just come to (669, 546)); one ordered with
+        // it updates before (footman 41519 at 158.120224).
+        // PROVISIONAL: a turn or stop of the agent in that update is not seen.
+        let given = state
+            .captain_walkers
+            .contains_key(&h)
+            .then(|| state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.given))
+            .flatten();
         for agent in state.captain_agents.values() {
             if agent.handle == h {
                 continue;
             }
-            for cell in path::occupied_cells(to_cells(agent.origin), 0) {
+            let place = if given.is_some_and(|g| g <= agent.given) {
+                agent.place_at(state.move_clock)
+            } else {
+                agent.origin
+            };
+            for cell in path::occupied_cells(to_cells(place), 0) {
                 // Standing, it closes its cell for searches with the ground
                 // kind (c-SEA-4: an AImove to a captain's point ending at the
                 // nearest node), not for a worker's harvest walk (c-SEA-4:
@@ -2083,14 +2099,18 @@ fn decide(
                         .events
                         .push(event(PathEventKind::MadeWait, b, walker.handle));
                 }
-                // So is a captain's own agent, whatever its speed (SPEC-0027;
+                // So is a captain's own agent no faster than the walker (SPEC-0027;
                 // c-SEA-4: footman 41519 at 158.120224, both at 270), its wait
-                // set after the decision.
+                // set after the decision; a faster one is waited for (beetle
+                // 39552 at 209 for the agent at 220, 201.859268).
+                // PROVISIONAL: the tolerance stands for the last bits of 270.
                 // A standing one waits for it instead (c-SEA-4: the Crypt Lord
                 // blocked at 169.102386, waiting for the walking Undead agent
                 // from 169.132324).
                 // PROVISIONAL: read on these two.
-                None if b >= AGENT_BASE && walker.squared_speed != 0 => {
+                None if b >= AGENT_BASE
+                    && walker.squared_speed != 0
+                    && real(other.squared_speed) <= real(walker.squared_speed) + 0.001 => {
                     shared
                         .events
                         .push(event(PathEventKind::MadeWait, b, walker.handle));
@@ -2546,6 +2566,9 @@ pub struct CaptainAgent {
     /// later one (c-SEA-4: the Undead agent's update in the tick of its
     /// arrival event of 179.480804 does not count).
     renew_set: u64,
+    /// The count of orders given at its last order or re-order: the units
+    /// whose orders are older update after it.
+    given: u64,
 }
 
 impl CaptainAgent {
@@ -2604,6 +2627,7 @@ pub(super) fn agent_order(
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let heading = state.captain_headings.get(&key).copied().unwrap_or(0);
     let clock = state.move_clock;
+    let given = state.orders_given;
     let agent = state
         .captain_agents
         .entry(key)
@@ -2631,6 +2655,7 @@ pub(super) fn agent_order(
     }
     agent.goal = Some(super::movement::relative(goal, min));
     agent.speed = speed;
+    agent.given = given;
     agent.group_search = true;
     agent.searched = false;
     agent.reblocked = false;
@@ -2651,12 +2676,14 @@ pub(super) fn agent_order(
 /// W at its next update (c-SEA-4: the Undead agent at 163.000076, searching
 /// at 163.010056).
 pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
+    let given = state.orders_given;
     let Some(agent) = state.captain_agents.get_mut(&key) else {
         return;
     };
     if agent.goal.is_none() {
         return;
     }
+    agent.given = given;
     if agent.done {
         return;
     }

@@ -2648,6 +2648,8 @@ pub struct CaptainAgent {
     segment: [u32; 2],
     /// Blocked at its last update: its next search is the local one alone.
     reblocked: bool,
+    /// The tick its next local search may come at, as a unit's.
+    hold_until: u64,
     /// It has waited and not walked since.
     waited: bool,
     /// Its patience counter (SPEC-0025, "Blocked units").
@@ -3133,6 +3135,16 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             next_segment(&waypoints, 0).1.unwrap_or(w)
         };
         agent.segment = segment;
+        // Held after a long search as a unit is, it stands and turns to its
+        // segment goal (SPEC-0021; c-SEA-4: the Orc agent searching at
+        // 211.998184, ordered again at 212.0, its next search at 212.297562).
+        if state.ticks < agent.hold_until {
+            agent.reblocked = reblocked;
+            let velocity = std::mem::take(&mut agent.velocity);
+            agent.heading = agent_turn(agent, velocity, to_world(segment));
+            agent.ready = false;
+            return;
+        }
         let searched = WithUnits {
             grid,
             occupied: &others.standing,
@@ -3162,6 +3174,9 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         } else {
             found.iterations
         };
+        if state.budget.used[kind] >= LONG_SEARCH {
+            agent.hold_until = state.ticks + HOLD;
+        }
         agent.target = if found.clear {
             found.points.len().saturating_sub(1)
         } else {

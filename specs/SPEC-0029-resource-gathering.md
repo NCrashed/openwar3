@@ -119,6 +119,18 @@ left in it.
   from (-1500, 0) to (-300, 0) through the same mine (test RXK) got a
   high-level path to the north side of the mine and a local path along
   it that met the red cells.
+- **Lumber to a War Mill: by distance.** The walk ends at the first
+  update at which the place before the update is within the building's
+  `collision` plus the worker's of its centre (144 + 16 = 160 for the
+  Orc War Mill and a peon) and the direction to the centre is within 0.2
+  of the heading. The worker is then still walking: it does not go to the
+  end of its path and makes no stand. In the same event it gives its load
+  and gets its next harvest order. `c-SEA-4` peon 43345, War Mill 43266
+  at (8672, 8096), 221.358719: 158.724 away (164.370 one update before),
+  0.1246 off; the end of its path, (8560, 8144), was still 37 away
+  (vector `c-SEA-4.peon43345-return-218.30-221.39.tsv`). Whether the same
+  distance test ends a walk to a mine or a town hall before its stand was
+  not read here.
 - **A tree** is reached at the first update at which the distance
   between the peasant's position and the tree's is at most
   `Rng + 16` = 132 (the reach of `Ahar` plus the peasant's collision

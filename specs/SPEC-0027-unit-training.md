@@ -753,6 +753,13 @@ offers the target to each member's attack, in group order. The answer is
 the one to a call for help (SPEC-0019), with the target rating of
 SPEC-0048:
 
+- a member that can move takes nothing when the target is too far from
+  it. The limit lies between 1992 and 2183 between centres, most likely
+  2000 plus both collision sizes (48 for a ghoul and a troll). `c-SEA-4`
+  ghoul 42830, without a target, offered 39916 as the captain's target: at
+  220.575348 it was 2182.9 away and took nothing (twice), at 221.418594
+  1991.7 away and took it (vector
+  `c-SEA-4.undead-captain-events-219.85-223.50.tsv`);
 - a member without an attack target takes it;
 - a member with one takes it only if it rates higher than its current
   target;

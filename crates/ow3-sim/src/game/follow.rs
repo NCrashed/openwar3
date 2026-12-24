@@ -120,6 +120,10 @@ pub struct Follow {
     w: usize,
     /// W in cells when it is not the order point.
     stop_at: Option<[u32; 2]>,
+    /// The place the last renewal found in the square of the one kept, with the
+    /// kept one: a wait turns the unit to it (c-SEA-4: ghoul 33702 to
+    /// (8496, 6320) from 209.358673, its path to (8502.63, 6310.93) kept).
+    turn_to: Option<([u32; 2], [u32; 2])>,
     /// Its chase group was made anew (`fn new_group`): while its search is
     /// held it does not walk the old path.
     new_group: bool,
@@ -1241,6 +1245,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             cluster: plan.0,
             w: plan.1,
             stop_at: plan.2,
+            turn_to: None,
             advance: false,
             at_w: false,
             new_group: held.is_some(),
@@ -1471,6 +1476,7 @@ fn decide(
         follow.order = order;
         if square(w.unwrap_or(order)) == square(old_place) {
             follow.stop_at = w.map(|_| old_place);
+            follow.turn_to = w.map(|w| (old_place, w));
         } else {
             follow.stop_at = w;
             if let Some(w) = w {
@@ -2341,7 +2347,11 @@ fn at_waypoint(
 /// the game in two cases (c-RXR-1: unit 8 at 307 and 313; c-RXD-1: creep 7
 /// at 4603 and 4609); the code path behind it was not read.
 fn member_place(follow: &Follow, otherwise: [u32; 2]) -> [u32; 2] {
-    follow.stop_at.map_or(otherwise, to_world)
+    let place = match follow.turn_to {
+        Some((kept, new)) if follow.stop_at == Some(kept) => Some(new),
+        _ => follow.stop_at,
+    };
+    place.map_or(otherwise, to_world)
 }
 
 /// Whether unit `h`'s walk gave up at its last block, the mark of reach

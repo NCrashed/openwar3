@@ -1393,6 +1393,9 @@ pub struct State {
     pub(super) ai_alliance_targets: BTreeMap<i32, Option<u32>>,
     /// The target unit of each attack captain (`AttackMoveKill`).
     pub(super) ai_attack_targets: BTreeMap<i32, Option<u32>>,
+    /// The units of `AttackMoveKill` the attack captains still hold
+    /// (`captain_targets_checked`).
+    ai_attack_held: BTreeMap<i32, u32>,
     /// And its target point, where its group goes.
     pub(super) ai_attack_points: BTreeMap<i32, [u32; 2]>,
     /// The captains' own agents by captain key (SPEC-0027).
@@ -1562,6 +1565,11 @@ pub struct State {
     /// The end of this tick's step of the timer queue: what comes due up to it
     /// fires in the tick.
     pub(super) step_end: u32,
+    /// The second of the attack captains' last own timers
+    /// (`captain_targets_checked`).
+    captain_targets_at: u32,
+    /// The world clock at which the last night fell.
+    pub(super) night_at: u32,
     /// Workers pushed aside, with the tick (`harvest::push_aside`).
     pub(super) pushed: BTreeMap<u32, u64>,
     /// Workers pushed off their mine, standing to the tick given
@@ -1847,6 +1855,7 @@ impl State {
             upgrade_levels: BTreeMap::new(),
             ai_alliance_targets: BTreeMap::new(),
             ai_attack_targets: BTreeMap::new(),
+            ai_attack_held: BTreeMap::new(),
             ai_attack_points: BTreeMap::new(),
             captain_agents: BTreeMap::new(),
             assault_return_kept: BTreeMap::new(),
@@ -1908,6 +1917,8 @@ impl State {
             no_deliver_kept: BTreeMap::new(),
             ai_human_returns: Vec::new(),
             step_end: 0,
+            captain_targets_at: 0,
+            night_at: 0,
             pushed: BTreeMap::new(),
             pushed_off: BTreeMap::new(),
             wait_fails: Vec::new(),
@@ -3151,6 +3162,9 @@ impl<'a> Game<'a> {
             cast::cannibalize_checks_due(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
+        if let Some(at) = at {
+            captain_targets_checked(&mut self.state.borrow_mut(), Some(at));
+        }
         table::captain_agent_arrivals(&mut self.state.borrow_mut());
         table::shop_scans(&mut self.state.borrow_mut());
         late_records_freed(&mut self.state.borrow_mut());
@@ -3248,6 +3262,7 @@ impl<'a> Game<'a> {
         if first_step.is_some() {
             widgets::critters_before(&mut self.state.borrow_mut(), first_step);
         }
+        captain_targets_checked(&mut self.state.borrow_mut(), None);
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
@@ -8410,6 +8425,61 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
         return;
     };
     state.ai_attack_points.insert(key, point);
+    if let Some(t) = target {
+        state.ai_attack_held.insert(key, t);
+    }
+    attack_group_ordered(state, key, point);
+}
+
+/// The attack captains' own timers of 1.0 s that expire before queue time
+/// `bound`, or in the tick with none (SPEC-0027, "The captain's own agent"):
+/// a captain still on the unit of its `AttackMoveKill` forgets it when it is
+/// dead or hides, and gives the group order again to the unit's place (c-SEA-4:
+/// the Orc captain on nmrm 36371 at 211.998184 and 214.996948, at night).
+/// Fog does not count (c-SEA-4: the Human captain keeps nmrm 36720, in fog by
+/// day, at 158.0).
+/// PROVISIONAL: detection by the captain's player is not looked at.
+fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
+    // One that has taken an enemy of its own holds the script's no longer
+    // (c-SEA-4: the Undead captain, no order at 195.0).
+    let own = &state.table.attack_targets;
+    state.ai_attack_held.retain(|k, _| !own.contains_key(k));
+    let end = f32::from_bits(state.step_end);
+    let second = end.floor();
+    if bound.is_some_and(|b| second >= f32::from_bits(b))
+        || state.captain_targets_at == second.to_bits()
+    {
+        return;
+    }
+    state.captain_targets_at = second.to_bits();
+    let held: Vec<(i32, u32)> = state.ai_attack_held.iter().map(|(&k, &t)| (k, t)).collect();
+    for (key, target) in held {
+        if state.captains_retreating.contains_key(&key) {
+            continue;
+        }
+        let alive = state.unit(Some(target)).is_some_and(|u| u.alive);
+        if alive && !widgets::hides_at_night(state, target) {
+            continue;
+        }
+        state.ai_attack_targets.remove(&key);
+        state.ai_attack_held.remove(&key);
+        let from = state.table.late_frees.len();
+        let point = state.ai_attack_points.get(&key).copied();
+        if let Some(point) = point {
+            attack_group_ordered(state, key, point);
+        }
+        // Before the updates of the tick, its frees come with them.
+        if bound.is_some() {
+            let due = state.table.late_frees.split_off(from);
+            state.late_due.extend(due.into_iter().map(|(_, e)| e));
+        }
+    }
+}
+
+/// Attack captain `key` orders its group to `point`, with no unit to attack.
+fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2]) {
+    let player = key - table::ATTACK_CAPTAIN;
+    let from = state.table.late_frees.len();
     let speed = attack_agent_speed(state, key, point);
     if let Some(&home) = state.ai_captains.get(&key) {
         follow::agent_order(state, key, player, home, point, speed);
@@ -8426,17 +8496,21 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     // Not those still on their way to the captain from AddAssault (c-SEA-4:
     // the four ghouls sent at 162.431259, the attack order of that tick
     // giving the Crypt Lord and ghouls 33702, 42460 alone).
+    // A group ready, all its members counted, is ordered whole.
+    let gathered = !members.is_empty()
+        && members
+            .iter()
+            .all(|h| state.table.captain_counted.contains(h));
     let ordered: Vec<u32> = members
         .iter()
         .copied()
         .filter(|h| {
-            state
+            gathered || state
                 .captain_walkers
                 .get(h)
                 .is_none_or(|&r| r == movement::GROUP_CAPTAIN_REACH)
         })
         .collect();
-    let gathered = ordered.len() == members.len();
     for &h in &ordered {
         state.table.ai_captain_moves.retain(|&(_, m)| m != h);
         state.table.ai_captain_moves.push((now, h));
@@ -8452,7 +8526,6 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     // Human one of 157.765961, its group gathered, stays). The members'
     // group goal is then that place (c-SEA-4: the Crypt Lord, 33702 and
     // 42460 laid out round (9008, 4752) at 162.441238).
-    // PROVISIONAL: the test of a gathered group is a guess.
     let spot = (!gathered).then(|| agent_spot(state, &members)).flatten();
     // Only then does the agent lead the group's walk (c-SEA-4: no cap on
     // the Human Blood Mage at 300 in 160.8 .. 161.3, its group gathered at
@@ -8494,10 +8567,16 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     }
     state.captain_goal_override.remove(&key);
     state.cluster_lead_goal = None;
+    // With no member to order, the agent's first walk and the cluster group
+    // are made all the same (c-SEA-4: the Orc 90684 .. 90687 at 211.264709).
+    if ordered.is_empty() && !members.is_empty() {
+        table::captain_group_walk(state, key);
+    }
     let tick = state.table.now;
     let Some(spot) = spot else {
         return;
     };
+    state.table.captain_formations.remove(&key);
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let clock = state.move_clock;
     if let Some(agent) = state.captain_agents.get_mut(&key) {
@@ -8516,6 +8595,11 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     for &e in old.iter().rev() {
         state.table.late_frees.push((next, e));
     }
+    // The newest go first (c-SEA-4: 90779, 90778, 90777, 90690, 90689 at
+    // 211.998184).
+    let mut frees = state.table.late_frees.split_off(from);
+    frees.sort_by_key(|&(_, e)| std::cmp::Reverse(state.table.creation_of(e)));
+    state.table.late_frees.extend(frees);
 }
 
 /// Where an attack captain's agent is put for a group not gathered: the

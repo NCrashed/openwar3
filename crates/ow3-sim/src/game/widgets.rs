@@ -212,6 +212,9 @@ pub(super) fn set_attribute(
 /// night go on at their new rate. `ran`: the running clock brought it, no
 /// script's setting.
 pub(super) fn night_changed(state: &mut State, ran: bool) {
+    if state.night {
+        state.night_at = state.move_clock;
+    }
     let asleep = super::creeps::night_changed(state, ran);
     if ran && state.night {
         super::table::night_fell(state, &asleep);
@@ -240,6 +243,29 @@ pub(super) fn night_changed(state: &mut State, ran: bool) {
             u.life.retarget(rate);
         }
     }
+}
+
+/// The time a unit with Shadowmeld takes to hide after dusk.
+const NIGHT_FADE: f32 = 2.5;
+
+/// Whether unit `h` has hidden at night: an idle one with Shadowmeld, its
+/// fade of 2.5 s since dusk over (SPEC-0017, "Hiding at night").
+/// PROVISIONAL: the fade is counted from dusk only, not from the unit's last
+/// order or attack.
+pub(super) fn hides_at_night(state: &State, h: u32) -> bool {
+    let faded = add(state.night_at, NIGHT_FADE.to_bits());
+    state.night
+        && f32::from_bits(state.move_clock) >= f32::from_bits(faded)
+        && state.unit(Some(h)).is_some_and(|u| {
+            let ability = i32::from_be_bytes(*b"Ashm");
+            u.attack.is_none()
+                && u.movement.is_none()
+                && state
+                    .data
+                    .units
+                    .get(&u.type_id)
+                    .is_some_and(|t| t.abilities.contains(&ability))
+        })
 }
 
 /// The Moon Well.

@@ -300,6 +300,8 @@ pub struct ObjectTable {
     /// The walk pair of an attack captain's agent on its way to its target,
     /// by captain (`ai_captain_reorders`, `game::ai_attack_move_kill`).
     pub attack_pairs: std::collections::BTreeMap<i32, Vec<u32>>,
+    /// The points of the attack captains' last group orders in formation.
+    pub captain_formations: std::collections::BTreeMap<i32, [u32; 2]>,
     /// The members of an attack captain's last small range re-order, in
     /// group order.
     pub attack_members: std::collections::BTreeMap<i32, Vec<u32>>,
@@ -481,6 +483,7 @@ impl ObjectTable {
             cluster_due: Vec::new(),
             group_sweeps: Vec::new(),
             attack_pairs: Default::default(),
+            captain_formations: Default::default(),
             attack_members: Default::default(),
             attack_targets: Default::default(),
             attack_next: Default::default(),
@@ -3466,11 +3469,13 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         // after the others; its old one goes with the tick's frees (c-SEA-4:
         // ghoul 42460's 73690 at 155.0, 73356 freed, the Crypt Lord ordered
         // alone).
-        let point = state
-            .ai_captains
-            .get(&key)
-            .copied()
-            .filter(|_| key < ATTACK_CAPTAIN);
+        // So does an attack group on its order in formation (c-SEA-4: the Orc
+        // 91386 .. 91388 at 214.263474).
+        let point = if key < ATTACK_CAPTAIN {
+            state.ai_captains.get(&key).copied()
+        } else {
+            state.table.captain_formations.get(&key).copied()
+        };
         let (same, fresh): (Vec<_>, Vec<_>) = group.into_iter().partition(|&(_, h)| {
             point.is_some_and(|p| super::movement::on_captain_move(state, h, p))
         });
@@ -3486,6 +3491,9 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 .and_then(|u| u.casting)
                 .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER)
         });
+        if key >= ATTACK_CAPTAIN && group.is_empty() && !same.is_empty() {
+            captain_group_walk(state, key);
+        }
         let n = group.len();
         let ordered: Vec<u32> = group.iter().map(|&(_, h)| h).collect();
         let mut record = None;
@@ -3774,6 +3782,16 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             // mage held, the footman searching).
             let first = state.ticks;
             super::movement::form_clusters(state, &ordered, captain, first);
+            // A group ready at its captain is on its order to the point.
+            if key >= ATTACK_CAPTAIN {
+                let whole = state.table.captain_members.get(&key).is_some_and(|m| {
+                    m.iter().all(|h| state.table.captain_counted.contains(h))
+                });
+                match state.ai_attack_points.get(&key).copied() {
+                    Some(p) if whole => state.table.captain_formations.insert(key, p),
+                    _ => state.table.captain_formations.remove(&key),
+                };
+            }
             let given = state.orders_given;
             state.ai_group_orders.insert(given);
         }
@@ -3787,6 +3805,23 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         }
     }
     frees
+}
+
+/// Attack captain `key`'s group order that walks no member anew: its agent's
+/// walk, the helper freed at once, and the cluster group, which goes with the
+/// agent's old walk at the next update cycle, the group first (SPEC-0027;
+/// c-SEA-4: the Orc 90779, then 90690, 90689 at 211.998184).
+pub(super) fn captain_group_walk(state: &mut super::State, key: i32) {
+    let tick = state.table.now;
+    let helper = state.table.take(tick, "AI captain: agent walk");
+    let pair = state.table.take_n(tick, 2, "AI captain: agent walk");
+    state.table.free(tick, helper, "AI captain: agent walk");
+    let group = state.table.take(tick, "AI captain: cluster group");
+    let old = state.table.attack_pairs.insert(key, pair).unwrap_or_default();
+    let next = state.ticks + 1;
+    for e in [group].into_iter().chain(old.into_iter().rev()) {
+        state.table.late_frees.push((next, e));
+    }
 }
 
 /// Unit `h`'s order of the game (a creep's walk home) ends at its point:

@@ -957,10 +957,11 @@ fn cancel_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, building: u32) -
 }
 
 /// A research of a melee AI ends: its player has one level more, and its
-/// type record has one fewer in progress and one more done; it takes a
-/// record and frees its two kept ones, the second first (c-SEA-4: Ruac at
-/// 185.430817, 82303, then 73813, 73812).
-/// PROVISIONAL: what the record taken is was not read.
+/// type record has one fewer in progress and one more done; its
+/// first level takes a record for the player's upgrade and one for each effect
+/// of it, kept (SPEC-0027, "End of research"); the start's two kept ones are
+/// freed, the second first (c-SEA-4: Ruac at 185.430817, 82303, then 73813,
+/// 73812; Rome at 233.263733, 97328, 97329).
 fn finish_ai_research(
     state: &Rc<RefCell<State>>,
     owner: i32,
@@ -969,14 +970,22 @@ fn finish_ai_research(
     records: [u32; 2],
 ) {
     let mut s = state.borrow_mut();
-    *s.upgrade_levels.entry((owner, id)).or_default() += 1;
+    let level = s.upgrade_levels.entry((owner, id)).or_default();
+    *level += 1;
+    let first = *level == 1;
     super::widgets::type_record(&mut s, owner, id, |q| {
         q[1] += 1;
         q[2] = q[2].saturating_sub(1);
         q[4] += 1;
     });
     let tick = s.table.now;
-    s.table.take(tick, "AI research: end");
+    if first {
+        let effects = s.data.upgrades.get(&id).map_or(0, |u| u.effects.len());
+        s.table.take(tick, "AI research: end");
+        for _ in 0..effects {
+            s.table.take(tick, "AI research: effect");
+        }
+    }
     for e in [records[1], records[0]] {
         s.table.defer_at(tick, e, "AI research");
     }

@@ -12167,6 +12167,35 @@ pub(super) fn captain_before_update(state: &super::State) -> bool {
 /// first and the agent's walk last (`captain_retargeted`), else the agent's
 /// walk first (`captain_group_step`).
 fn captain_step(state: &mut super::State, key: i32, near: bool, end_frees: Vec<u32>) {
+    captain_step_after(state, key, near, end_frees, &[], &[]);
+}
+
+/// The group step of attack captain `key` (`captain_step`); after its target's
+/// death `again` were given the attack anew and take the new target with a
+/// record only, `stopped` have no order and get it in full (SPEC-0027, "The
+/// target dies").
+fn captain_step_after(
+    state: &mut super::State,
+    key: i32,
+    near: bool,
+    end_frees: Vec<u32>,
+    again: &[u32],
+    stopped: &[u32],
+) {
+    // The backswing of one stopped goes on under its new order (c-SEA-4: beetle
+    // 39552 at 232.360840, its backswing's end and new walk at 232.500549).
+    let swings: Vec<(u32, super::attack::Attacking)> = stopped
+        .iter()
+        .filter_map(|&h| {
+            let a = state.unit(Some(h))?.attack?;
+            a.resume.is_some_and(|r| r > state.ticks).then_some((h, a))
+        })
+        .collect();
+    for &h in stopped {
+        if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.attack = None;
+        }
+    }
     let tick = state.table.now;
     let Some(new) = state.table.attack_targets.get(&key).copied() else {
         return;
@@ -12175,7 +12204,12 @@ fn captain_step(state: &mut super::State, key: i32, near: bool, end_frees: Vec<u
         return;
     };
     let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
-    let full = off_attack(state, key, new, point);
+    let off = off_attack(state, key, new, point);
+    let full: Vec<u32> = members
+        .iter()
+        .copied()
+        .filter(|h| stopped.contains(h) || (off.contains(h) && !again.contains(h)))
+        .collect();
     // One an Ensnare holds is not in the group: it gets its order with a walk of
     // its own (c-SEA-4: ghoul 42830 at 230.000000, 95950 .. 95965).
     let alone: Vec<u32> = full
@@ -12322,7 +12356,12 @@ fn captain_step(state: &mut super::State, key: i32, near: bool, end_frees: Vec<u
         let e = state.table.take(tick, "captain: member record");
         // Freed in the order of the members (c-SEA-4: beetle 39552's 93682 after
         // ghoul 42460's old order at 230.000092).
-        if !full.contains(&h)
+        if again.contains(&h) {
+            // Before what its new order keeps.
+            if let Some(en) = entries(state, h) {
+                en.captain_cleanup.insert(0, e);
+            }
+        } else if !full.contains(&h)
             && let Some(old) = entries(state, h).and_then(|en| en.captain_cleanup.first_mut())
         {
             frees.push(std::mem::replace(old, e));
@@ -12376,7 +12415,12 @@ fn captain_step(state: &mut super::State, key: i32, near: bool, end_frees: Vec<u
         if alone.contains(&h) {
             // Held, it takes only what it reaches.
             // PROVISIONAL: its taking then is not built.
-        } else if full.contains(&h) {
+        } else if full.contains(&h) || again.contains(&h) {
+            if let Some(&(_, a)) = swings.iter().find(|&&(s, _)| s == h)
+                && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
+            {
+                u.attack = Some(a);
+            }
             super::movement::captain_target_retaken(state, h, point, Some(new));
             if before_update {
                 super::movement::ordered_before_update(state, h);
@@ -13806,17 +13850,17 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             .iter()
             .copied()
             .filter(|&h| {
-                // Standing on it too, not a summon that joined (c-SEA-4: ghoul
-                // 42894 standing on 40672 at 183.108261 is, beetle 39552 is
-                // not); one handed the target in the inner range as well
+                // Standing on it too, not one held out of reach (c-SEA-4: ghoul
+                // 42894 standing on 40672 at 183.108261 is, beetle 39552, held
+                // from 182.633453, is not); one handed the target in the inner range as well
                 // (footmen 43219, 42667 at 202.418106).
                 state.unit(Some(h)).is_some_and(|u| {
                     u.alive
                         && u.entries.captain_attack
-                        && !super::cast::is_summon_type(state, u.type_id)
-                        && (u.movement.is_some_and(|m| {
-                            m.order == super::movement::Order::Attack { target: dead }
-                        }) || u.attack.is_some_and(|a| a.target == dead))
+                        && (u.attack.is_some_and(|a| a.target == dead)
+                            || (u.movement.is_some_and(|m| {
+                                m.order == super::movement::Order::Attack { target: dead }
+                            }) && !super::attack::held(state, h)))
                 })
             })
             .collect();
@@ -13825,15 +13869,29 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         }
         let mut end_frees: Vec<u32> = Vec::new();
         let mut walks: Vec<(u32, Vec<u32>)> = Vec::new();
+        let mut stopped: Vec<u32> = Vec::new();
         for &h in &hit {
             let notice = state.table.take(tick, "captain: death notice");
             let order = state.table.take(tick, "captain: attack order");
             let task = state.table.take(tick, "captain: attack order task");
-            let parts = state.table.take_n(tick, 12, "captain: attack order parts");
-            let helper = state.table.take(tick, "walk: search helper");
-            let walk = state.table.take_n(tick, 2, "walk: cluster and path");
-            state.table.free(tick, helper, "walk: search helper");
-            walks.push((h, walk));
+            // Those three are its stop; one with a life of 100 or less gets no
+            // attack after it (SPEC-0027, "The target dies"; c-SEA-4: ghoul 42460
+            // at 55 and beetle 39552 at 95 at 232.360840).
+            let low = state
+                .unit(Some(h))
+                .is_some_and(|u| f32::from_bits(u.life.value()) <= 100.0);
+            let parts = if low {
+                stopped.push(h);
+                Vec::new()
+            } else {
+                let parts = state.table.take_n(tick, 12, "captain: attack order parts");
+                let helper = state.table.take(tick, "walk: search helper");
+                let walk = state.table.take_n(tick, 2, "walk: cluster and path");
+                state.table.free(tick, helper, "walk: search helper");
+                walks.push((h, walk));
+                parts
+            };
+            let kept_parts = parts.len().min(6);
             let mut reorder_parts = std::mem::take(&mut state.table.reorder_parts);
             #[allow(clippy::type_complexity)]
             let (arrival, arrival_kept, old, order_kept, rest): (
@@ -13875,7 +13933,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                         Vec::new()
                     };
                     let old: Vec<u32> = e.current.take().into_iter().chain(tasks).chain(netted).collect();
-                    e.captain_cleanup = parts[..6].to_vec();
+                    e.captain_cleanup = parts[..kept_parts].to_vec();
                     // Its walks from here are its own (c-SEA-4: 42894's walk of
                     // 177.849197 freed at 177.948990).
                     e.group_walk = false;
@@ -13898,9 +13956,46 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             end_frees.extend(old);
             end_frees.push(task);
             end_frees.push(notice);
-            end_frees.extend(parts[6..].iter().rev());
+            end_frees.extend(parts[kept_parts..].iter().rev());
             state.table.reorder_parts = reorder_parts;
-            state.table.reorder_parts.extend(parts[..6].iter().copied());
+            state.table.reorder_parts.extend(parts[..kept_parts].iter().copied());
+        }
+        // The common step with a member stopped alone, or with the captain near its
+        // new target (c-SEA-4: 232.360840, 216 from troll 35710).
+        // PROVISIONAL: the other deaths keep the step below, read on those of
+        // 177.569778 and 183.108261.
+        let next = state
+            .table
+            .attack_next
+            .get(&key)
+            .copied()
+            .filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        if let Some(next) = next {
+            let was = state.table.attack_targets.insert(key, next);
+            let near = captain_near(state, key);
+            if near || !stopped.is_empty() {
+                state.table.attack_next.remove(&key);
+                let again: Vec<u32> =
+                    hit.iter().copied().filter(|h| !stopped.contains(h)).collect();
+                let from = state.table.late_frees.len();
+                captain_step_after(state, key, near, end_frees, &again, &stopped);
+                // The walks given up go with the group's at the next update, the
+                // newest first (c-SEA-4: 96870, 96869, 96819, 96818 .. 96759, 96758
+                // at 232.370819).
+                for (_, walk) in &walks {
+                    for &e in walk {
+                        captain_late(state, e, true, 0);
+                    }
+                }
+                let mut late = state.table.late_frees.split_off(from.min(state.table.late_frees.len()));
+                late.sort_by_key(|&(_, e)| std::cmp::Reverse(state.table.creation_of(e)));
+                state.table.late_frees.extend(late);
+                continue;
+            }
+            match was {
+                Some(was) => state.table.attack_targets.insert(key, was),
+                None => state.table.attack_targets.remove(&key),
+            };
         }
         // The captain: its agent's walk, a movement group, one record per
         // member.

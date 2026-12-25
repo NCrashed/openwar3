@@ -121,6 +121,8 @@ pub struct UnitType {
     pub bounty_plus: i32,
     pub bounty_dice: i32,
     pub bounty_sides: i32,
+    /// The researches that apply to it (`upgrades` of `UnitBalance.slk`).
+    pub upgraded_by: Vec<i32>,
     /// How long its death lasts (`death` of `UnitData.slk`, `udtm` of a
     /// map), as a real (SPEC-0024, "Unit death").
     pub death_time: u32,
@@ -337,6 +339,12 @@ pub struct Area {
     pub targets: Vec<String>,
 }
 
+/// A raw code of four letters.
+fn raw_code(text: &str) -> Option<i32> {
+    let code: [u8; 4] = text.trim().as_bytes().try_into().ok()?;
+    Some(i32::from_be_bytes(code))
+}
+
 /// The classes of a comma-separated list, lower case.
 fn classes(list: Option<&str>) -> Vec<String> {
     list.unwrap_or("")
@@ -468,7 +476,7 @@ pub struct ObjectData {
 
 /// A research (`UpgradeData.slk`): its cost and time at level `l` (from 0)
 /// are the base plus `l` times the increment.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Upgrade {
     pub max_level: i32,
     pub gold_base: i32,
@@ -478,6 +486,18 @@ pub struct Upgrade {
     /// Seconds.
     pub time_base: i32,
     pub time_mod: i32,
+    /// `effect1` .. `effect4`, the empty ones left out.
+    pub effects: Vec<UpgradeEffect>,
+}
+
+/// An effect of a research: `base` at its first level and `step` more with
+/// each further one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UpgradeEffect {
+    pub kind: i32,
+    /// Reals.
+    pub base: u32,
+    pub step: u32,
 }
 
 /// A row of an SLK table: the raw code and the text of the columns asked
@@ -623,6 +643,18 @@ impl ObjectData {
                 "lumbermod",
                 "timebase",
                 "timemod",
+                "effect1",
+                "base1",
+                "mod1",
+                "effect2",
+                "base2",
+                "mod2",
+                "effect3",
+                "base3",
+                "mod3",
+                "effect4",
+                "base4",
+                "mod4",
             ],
         )? {
             data.upgrades.insert(
@@ -635,6 +667,16 @@ impl ObjectData {
                     lumber_mod: int(&values[4]),
                     time_base: int(&values[5]),
                     time_mod: int(&values[6]),
+                    effects: values[7..]
+                        .chunks(3)
+                        .filter_map(|e| {
+                            Some(UpgradeEffect {
+                                kind: raw_code(e[0].as_deref()?)?,
+                                base: real(e[1].as_ref()),
+                                step: real(e[2].as_ref()),
+                            })
+                        })
+                        .collect(),
                 },
             );
         }
@@ -838,6 +880,7 @@ impl ObjectData {
                 "bountydice",
                 "bountysides",
                 "bountyplus",
+                "upgrades",
             ],
         )? {
             let b = Balance {
@@ -873,6 +916,12 @@ impl ObjectData {
                 unit.bounty_dice = cost(values[27].as_ref());
                 unit.bounty_sides = cost(values[28].as_ref());
                 unit.bounty_plus = cost(values[29].as_ref());
+                unit.upgraded_by = values[30]
+                    .as_deref()
+                    .unwrap_or("")
+                    .split(',')
+                    .filter_map(raw_code)
+                    .collect();
                 unit.primary_attribute = match values[12].as_deref() {
                     Some("STR") => 1,
                     Some("AGI") => 2,

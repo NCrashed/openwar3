@@ -3011,7 +3011,7 @@ impl<'a> Game<'a> {
             // The old orders' parts go after the checks of the same second
             // (c-SEA-4: the Orc group's 89503 .. 89537 after the Blood Mage's
             // home order, 207.000092).
-            let old = table::ai_captain_reorders(state, next);
+            let mut old = table::ai_captain_reorders(state, next);
             // At each whole and half second, the small range checks
             // (SPEC-0027, "Timers"; c-SEA-4: the Human attack captain at
             // 180.500000).
@@ -3021,7 +3021,16 @@ impl<'a> Game<'a> {
                 let from = state.table.deferred_count();
                 state.captain_second = Some(second);
                 table::captain_small_checks(state, second);
-                if table::captain_before_update(state) {
+                // Its frees come 0.0001 s after it, before what the tick still has
+                // (c-SEA-4: 232.500092 before beetle 39552's walk of 232.500549).
+                let freed = ow3_math::add(second, 1e-4_f32.to_bits());
+                if table::captain_before_update(state)
+                    || f32::from_bits(freed) <= f32::from_bits(next)
+                {
+                    // Those of the orders of the same second were given up first.
+                    for e in std::mem::take(&mut old) {
+                        state.table.free(tick, e, "AI captain: order");
+                    }
                     state.table.flush_from(tick, from);
                 }
                 state.captain_second = None;
@@ -3692,10 +3701,11 @@ impl<'a> Game<'a> {
         } else {
             0
         };
+        let more = attack::upgrade_dice(&state, u.owner, u.type_id);
         let weapon = t.weapon.as_ref().map(|w| {
             (
-                primary + w.damage + w.dice,
-                primary + w.damage + w.dice * w.sides,
+                primary + w.damage + w.dice + more,
+                primary + w.damage + (w.dice + more) * w.sides,
                 w.attack_type,
             )
         });
@@ -8429,7 +8439,7 @@ fn ai_producer_busy(state: &State, b: u32) -> bool {
 /// record one in progress (c-SEA-4: Ruac at the Crypt at 155.430817,
 /// 73810 .. 73815).
 fn start_ai_research(state: &mut State, player: i32, id: i32) -> bool {
-    let Some(upgrade) = state.data.upgrades.get(&id).copied() else {
+    let Some(upgrade) = state.data.upgrades.get(&id).cloned() else {
         return false;
     };
     let level = state

@@ -382,7 +382,9 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
             };
             match attack {
                 Some(a) if due(s, &a) && standing(s, a.target) => {
-                    let weapon = weapon_for(s, type_id, Some(a.target)).unwrap_or_default();
+                    let mut weapon = weapon_for(s, type_id, Some(a.target)).unwrap_or_default();
+                    let owner = s.unit(Some(h)).map_or(0, |u| u.owner);
+                    weapon.dice += upgrade_dice(s, owner, type_id);
                     let primary = hero_primary(s, h);
                     // Plus the attack bonus of the items it carries (c-SBQ-1: Claws
                     // of Attack +6, AIat; the Archmage's kill of the kobold at
@@ -596,6 +598,29 @@ pub(super) fn weapon_for(state: &State, type_id: i32, target: Option<u32>) -> Op
         _ => Vec::new(),
     };
     data.weapon_against(&classes).cloned()
+}
+
+/// The effect of a research that adds damage dice.
+const EFFECT_DICE: i32 = i32::from_be_bytes(*b"ratd");
+
+/// The damage dice that the researches of `owner` add to the attack of its
+/// units of type `type_id` (SPEC-0027, "End of research"; c-SEA-4: the grunts
+/// 38455 and 43590 one more from 233.263733).
+/// PROVISIONAL: a unit made later has them as well.
+pub(super) fn upgrade_dice(state: &State, owner: i32, type_id: i32) -> i32 {
+    let Some(data) = state.data.units.get(&type_id) else {
+        return 0;
+    };
+    data.upgraded_by
+        .iter()
+        .filter_map(|&id| {
+            let level = *state.upgrade_levels.get(&(owner, id))?;
+            (level > 0).then_some((level, state.data.upgrades.get(&id)?))
+        })
+        .flat_map(|(level, u)| u.effects.iter().map(move |e| (level, e)))
+        .filter(|(_, e)| e.kind == EFFECT_DICE)
+        .map(|(level, e)| f32::from_bits(e.base) as i32 + (level - 1) * f32::from_bits(e.step) as i32)
+        .sum()
 }
 
 /// The weapon range of a melee unit while an Ensnare holds it: the spell's

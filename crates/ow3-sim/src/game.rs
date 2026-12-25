@@ -1378,9 +1378,8 @@ pub struct State {
     /// Whether every AddAssault since a player's InitAssault was met.
     pub(super) ai_assault_full: BTreeMap<i32, bool>,
     /// Group members whose place was replaced, it being blocked or far to walk
-    /// from their waypoint (`movement::send_to_places`); whether
-    /// it is the waypoint itself now.
-    pub(super) members_replaced: BTreeMap<u32, bool>,
+    /// from their waypoint (`movement::send_to_places`).
+    pub(super) members_replaced: BTreeSet<u32>,
     /// Units whose last arrival came on a walking update (`movement::updates`).
     pub(super) walking_arrivals: BTreeSet<u32>,
     /// A melee AI captain's arrival pair, its own agent's move, kept by the
@@ -1872,7 +1871,7 @@ impl State {
             captain_second: None,
             stepped: 0,
             ai_assault_full: BTreeMap::new(),
-            members_replaced: BTreeMap::new(),
+            members_replaced: BTreeSet::new(),
             walking_arrivals: BTreeSet::new(),
             member_pairs: BTreeMap::new(),
             captain_group_searches: BTreeMap::new(),

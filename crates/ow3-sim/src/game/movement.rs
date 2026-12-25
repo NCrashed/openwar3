@@ -1368,25 +1368,19 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         // the footman 11951's at 119.032791, the Blood Mage then walking), or
         // with a replaced place (`send_to_places`).
         // PROVISIONAL: the other states that exclude a member are not read.
-        // At a cluster's first update no member has a path yet, and a place
-        // replaced by a node counts from the update after (c-SEA-4: footman
-        // 43219's of 223.788666, the Blood Mage held then and searching at
-        // 223.818604).
-        // PROVISIONAL: one replaced by the waypoint itself counts at once
-        // (c-SEA-4: the Blood Mage's of 134.000381, the 66 updates over at
-        // 136.011200, where it is held).
+        // The test is on what the earlier updates left (SPEC-0025; c-SEA-4: the
+        // Blood Mage's place of 134.000381 replaced, the countdown set at
+        // 134.030319 and over at 136.011200, where the new waypoint has cleared
+        // the mark and the mage is held).
+        cluster.countdown = cluster.countdown.saturating_sub(1);
         let suspended = if cluster.countdown > 0 {
-            cluster.countdown -= 1;
             true
-        } else if cluster.members.iter().any(|&h| {
-            let later = cluster.updates > 0;
-            (later && follow::partial_path(state, h))
-                || (!went_on
-                    && state
-                        .members_replaced
-                        .get(&h)
-                        .is_some_and(|&at_waypoint| at_waypoint || later))
-        }) {
+        } else if cluster.updates > 0
+            && cluster.members.iter().any(|&h| {
+                follow::partial_path(state, h)
+                    || (!went_on && state.members_replaced.contains(&h))
+            })
+        {
             cluster.countdown = 66;
             true
         } else {
@@ -1728,8 +1722,8 @@ fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
         // A replaced place suspends the hold rule from the next update on
         // (SPEC-0025; c-SEA-4: footman 42667's of 161.273666, the Blood Mage
         // walking from 161.303604).
-        if let Some(to) = moved {
-            state.members_replaced.insert(h, to == w);
+        if moved.is_some() {
+            state.members_replaced.insert(h);
         } else {
             state.members_replaced.remove(&h);
         }
@@ -11000,6 +10994,16 @@ fn site_occupied(state: &mut State, mut plan: super::AiBuild) -> Option<super::A
     };
     let clock = state.move_clock;
     stop_at(state, worker, clock);
+    // Its walk ends there: it stands until the building starts, closing its cells
+    // (c-SEA-4: peon 43345's search of 221.957474 meets it, one cell beside).
+    state.moving.retain(|&h| h != worker);
+    state.paths.remove(&worker);
+    // The order stays on it for the AI, without an update to come.
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.next_update = u64::MAX / 2;
+    }
     let at = state.timers.time();
     start_check_failed(state, &mut plan, near, square, at);
     // The checks start it from here on.

@@ -169,6 +169,47 @@ unit's parts, its two tasks, the tail's task actions, four tasks and
 stop order, the captain order's order and task, six of its search
 tasks and its task action, and last the trigger run and the event.
 
+### End of research
+
+A research runs in the queue of its building like a training and ends on
+the same kind of timer. Read in `c-SEA-4` for two computer players: the
+Undead `Ruac` (level 1, building usep 43026, end at
+185.430817) and the Orc `Rome` (level 1, war mill ofor 43266, end at
+233.263733).
+
+**Records.** At the end the game takes:
+
+1. one record for the player's upgrade (this player, this upgrade). It
+   holds the level;
+2. one record for each effect the upgrade has in `UpgradeData.slk`
+   (`effect1` .. `effect4`, the ones that are not empty), in that order.
+
+`Ruac` has no effect there, so it takes one record (82303). `Rome` has
+one, `ratd` (attack dice, base 1, step 1), so it takes two (97328 the
+player's upgrade, 97329 the effect). The number does not depend on how
+many units have the upgrade, nor on the building. The effect record is
+the player's, not a unit's.
+
+A further level of the same upgrade finds the player's record and
+raises its level, so it takes neither of the two kinds again (read in
+the game's rules, not seen in a replay).
+
+The two records of the research's start (the running progress and the
+alarm of its end) are freed 0.0001 s later on the clock, in the same
+tick, the later one first: 73813, 73812 and 78168, 78167. The records
+of the upgrade are kept: none of the three is freed by 260.0. That they
+stay for the whole game is a guess.
+
+**Units.** The units the player has at that moment change at once, if the
+upgrade is in their `upgrades` list (`UnitBalance.slk`). For `Rome`
+these were the two grunts 38455 and 43590: the number of damage dice of
+their attack went from 1 to 2, so the damage goes from 17 + 1d4 (18 to
+21) to 17 + 2d4 (19 to 25), and each hit draws one die more. The
+Blademaster, the 14 peons and the burrows did not change. For `Ruac` no
+value of the ghouls changed in the parts compared; the ability only
+becomes available (SPEC-0051). The building's queue is cleared. That a
+unit trained later gets the bonus at its creation is a guess.
+
 ### The captain's group order
 
 The units a computer player trains are sent to one of its captains

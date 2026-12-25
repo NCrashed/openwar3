@@ -838,6 +838,15 @@ way. `c-RXI-1`: peasant 3 came out in tick 3497 at cells (351.12,
 383.5). (Found by the implementer in the agents file of that replay,
 one case.)
 
+A pushed worker that is walking keeps its velocity, its local path and
+the point it walks to; it makes no new search. `c-SEA-4` 223.459351:
+peon 42416 goes into the free mine from (9120.816, 9070.633). Peon 42556,
+on its way home with gold, has just stepped to (9123.164, 9091.164), 20.7
+away, and is moved to (9136, 9136). Its next update steps from there with
+the old velocity to (9132.791, 9132.791) and then turns to the same path
+point as before, (9104, 9072). It loses about 45 units of way. Vector
+`c-SEA-4.peon42556-walk-223.17-225.62.tsv`.
+
 **A worker reaching a busy mine decides at its next update.** A worker
 that reaches the mine while another is inside stands; at its next
 update it goes in if the mine is free by then, and otherwise starts to
@@ -899,6 +908,13 @@ at 116.914, 10 s after the wait start. Sent to stand by at 116.754, it
 kept `b`. It started waiting again at 119.513 with the timer expired
 (`r` 0): `b`, `W` and `bW` became 0 and its speed 228 -> 190 at once,
 for its walk back at 125.5. A delivery changes nothing.
+
+Checked in `c-SEA-4` on the five Orc peons of mine 31997, 165.0 .. 231.4:
+all 66 starts of a turn give the new bonus of this rule bit for bit
+(vector `c-SEA-4.peon-gold-trip-speed-165-231.tsv`). Peon 42556 started a
+turn at 211.848495, 215.930008 and 222.167038: `t` 3.079834, 3.079834,
+5.239746, `b` -0.135405, -0.290409, -0.202389. So it walks home at 151.546
+after 223.17, and at 177.333 after its start of 227.870178.
 
 ### Where the resources go
 

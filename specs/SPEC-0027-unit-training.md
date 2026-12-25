@@ -448,6 +448,8 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
     with 40672 set as its attack target directly. There is no
     acquisition check and no rating (SPEC-0048) in that choice.
   - 43414 (already on 40672) and 42460 (no target) got nothing.
+  - How it comes about was read at the next such death, see "The target
+    dies" below; the attack target comes from the group step's offer.
   - Read in the game: the captain's target and next-target slots at
     every write, 150 .. 177.58 (vector
     `c-SEA-4.death-35748-177.57-records.tsv` for the records).
@@ -832,6 +834,59 @@ Which mine is used when there are several, and when the home is
 computed (at the captains' creation, or again when the hall changes),
 were not read.
 
+**The target dies.** Read in `c-SEA-4` at 232.360840 (troll 39916,
+target of the Undead attack captain; next target 35710) and again at
+234.616150 (35710; next target 40034). In the event of the death:
+
+1. The captain visits its members in group order. Each member whose
+   attack target is the dead unit gets `stop` (851974): 3 records
+   (order, task action, task). The others get nothing.
+2. The stop ends at once and leaves the member without an order, so rule
+   2 of "A member without an order" (below) runs for it before the next
+   member is visited. The captain's target is still the dead unit. A
+   member with a life above 100 gets the attack order (851983) to the
+   dead unit's place, with a walk: 15 records. A member with 100 or
+   less gets nothing and stays without an order.
+3. Then the next target becomes the target, the next-target slot is
+   empty, and the group step follows on the new target ("The group
+   step", walk first or members first by the distance).
+4. In that step a member that is attacking (also on its way under an
+   attack order) gets the member record only and keeps the order to the
+   dead unit's place. A member without an order gets the full order, 14
+   records.
+5. The step offers the new target to every member in group order; each
+   takes it with 7 records (two tasks, two task targets, walk), except
+   the held 42830, which takes nothing.
+6. The dead unit's own order ends: 10 records.
+
+| member | life | target before | step 2 | group step |
+|---|---|---|---|---|
+| 42894 | 261 | 39916 | attack, 15 records | record only |
+| 43414 | 330 | 39916 | attack, 15 records | record only |
+| 33702 | 287 | 39916 | attack, 15 records | record only |
+| 42460 | 55 | 39916 | nothing (life) | full order |
+| beetle 39552 | 95.36 | 39916 | nothing (life) | full order |
+| 42830 | - | none, held by Ensnare | not visited | full order |
+| Crypt Lord 43213 | 651.77 | 39916 | attack, 15 records | record only |
+
+At 234.616150 the beetle (95.36) again gets the stop only. 42460 is on
+its move away (851986) without a target there: no stop, full order in
+the group step. The step is walk first there (368.5 from the target,
+limit 232) and members first at 232.360840 (216.4). Vector:
+`c-SEA-4.troll39916-death-232.360-records.tsv`.
+
+**Record only or full order.** A member gets the record only when one of
+these holds:
+
+- it is casting;
+- the step gives the attack order and the member is attacking or on an
+  attack walk;
+- it already has the order the step gives, to a place near the new one.
+  Ghoul 42830 (held, no target, attack order kept): new place 154.6 from
+  the old one: record only (234.616150); 312.4 away: full order
+  (232.360840). The limit lies between, its value was not read;
+- it has one of two other orders (not looked at).
+
 **The target dies and there is no next target.** `c-SEA-4`
 188.502045 (queue 188.502960): troll 40642, the Undead attack
 captain's target, dies; the captain's next-target slot is empty (the
@@ -940,7 +995,10 @@ order follows:
 
 1. not inside the inner range: `move` (851986) to the captain unit
    (beetle 193.671295, Blood Mage 198.800629);
-2. inside, and the captain has a target: an order for the target;
+2. inside, and the captain has a target: the attack order (851983) to
+   the target's place, then the target is offered to it. A member whose
+   life is 100 or less gets nothing (55 and 95.36 at 232.360840); one
+   that is attacking already gets the offer only (rule read);
 3. inside, no target, the captain not yet at the place it was sent to:
    the captain's last kind of order (here `move`) on the captain unit
    (Blood Mage 204.498779);

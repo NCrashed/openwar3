@@ -1311,6 +1311,29 @@ with `Aenc` (`DataA` 5) and pays with `Aegm` (`DataA` 10). Read in
      - the 900 is measured from the wisp, not from the tree it leaves.
    - On the new, free tree it stops at its path's end at 217.731262 and
      is put on the tree at the next update, turned to it.
+   - The second walk is not always there. `c-SEA-4` wisp 43321, AI wood
+     order of 230.095551 on tree 8432 at (8192, -5824), which wisp 40570
+     holds since 228.379120:
+     - Its last walk target is the tree's own point, taken at 236.088089
+       from the waypoint (8304, -6032). It stops at its path's end at
+       236.567093, 145.06 from the tree, turns for two updates and passes
+       at 236.626968. In this update it gets the harvest order (852018)
+       on the free tree 8369 at (8064, -5824). No second walk, no 0.5 s
+       delay.
+     - The walk to 8369 has a waypoint next to the tree, (8048, -5840).
+       The wisp stops 78.79 from it at 239.026978 and passes at
+       239.056915. Then it walks to the tree's own point (a 1-point path,
+       it only turns) and is put on the tree at 239.116791.
+     - Suggested by both wisps, not read directly: the walk goes through
+       the waypoints of its route, and the tree is tested only when the
+       target is the tree's own point. The "point near the tree" of 42666
+       is then such a waypoint, and the second walk is the next leg.
+     - The search for the other tree is the one above: the wisp's own
+       tree and the six held trees in range are left out, and the 900 is
+       measured from the wisp (two searched trees are more than 900 from
+       the old tree, none is more than 893.1 from the wisp).
+     - Vectors: `c-SEA-4.wisp43321-every-update-229.27-239.12.tsv`,
+       `c-SEA-4.wisp43321-searches-229.27-239.12.tsv`.
 2. From the moment it is put on the tree, the owner gets 5 lumber
    (`Awha` `DataA`) every 8 s (`Dur`): 1600 or 1601 ticks. In
    `c-SDC-1` wisp 7 was put on its tree at tick 1151 and wisp 6 at

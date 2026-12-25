@@ -1377,9 +1377,10 @@ pub struct State {
     pub(super) stepped: u64,
     /// Whether every AddAssault since a player's InitAssault was met.
     pub(super) ai_assault_full: BTreeMap<i32, bool>,
-    /// Group members sent to their waypoint, their place being on a
-    /// building (`movement::send_to_places`).
-    pub(super) members_at_waypoint: BTreeSet<u32>,
+    /// Group members whose place was replaced, it being blocked or far to walk
+    /// from their waypoint (`movement::send_to_places`); whether
+    /// it is the waypoint itself now.
+    pub(super) members_replaced: BTreeMap<u32, bool>,
     /// Units whose last arrival came on a walking update (`movement::updates`).
     pub(super) walking_arrivals: BTreeSet<u32>,
     /// A melee AI captain's arrival pair, its own agent's move, kept by the
@@ -1650,6 +1651,9 @@ pub struct State {
     /// Units walking on a move to their captain object (`training`), with
     /// the reach in cells they arrive within at their cluster's places.
     captain_walkers: BTreeMap<u32, u32>,
+    /// The group orders given on the captain unit to more than one member
+    /// (SPEC-0027, "The group order on the captain unit"), as `Moving::given`.
+    captain_group_walks: BTreeSet<u64>,
     /// The order of each unit moving on its captain and its updates left to
     /// the next renewal of its goal, the place of the captain's agent.
     captain_targets: BTreeMap<u32, (u64, u32)>,
@@ -1868,7 +1872,7 @@ impl State {
             captain_second: None,
             stepped: 0,
             ai_assault_full: BTreeMap::new(),
-            members_at_waypoint: BTreeSet::new(),
+            members_replaced: BTreeMap::new(),
             walking_arrivals: BTreeSet::new(),
             member_pairs: BTreeMap::new(),
             captain_group_searches: BTreeMap::new(),
@@ -1968,6 +1972,7 @@ impl State {
             paid_walking: BTreeSet::new(),
             deliver_at_once: BTreeSet::new(),
             captain_walkers: BTreeMap::new(),
+            captain_group_walks: BTreeSet::new(),
             captain_targets: BTreeMap::new(),
             captain_small_seen: BTreeMap::new(),
             agent_arrivals: Vec::new(),
@@ -8707,8 +8712,9 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
     // agent itself, within 0.49 cells (SPEC-0027, "The group order on the
     // captain unit"; c-SEA-4: the Crypt Lord from 201.440140, ghoul 42830 on
     // its Cannibalize meanwhile).
-    // PROVISIONAL: several members keep the places of their group (c-SEA-4:
-    // 162.441238).
+    // Several members keep the places of their group (c-SEA-4: 162.441238), their
+    // searches ending where they touch the agent (footmen 42667, 41519 and 43219
+    // at 223.788666).
     let free: Vec<u32> = ordered
         .iter()
         .copied()
@@ -8716,6 +8722,14 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
         .collect();
     if let (true, &[h]) = (spot.is_some(), free.as_slice()) {
         state.captain_walkers.insert(h, movement::GROUP_CAPTAIN_REACH);
+    } else if spot.is_some() {
+        let given: Vec<u64> = free
+            .iter()
+            .filter_map(|&h| state.unit(Some(h)).and_then(|u| u.movement))
+            .map(|m| m.given)
+            .filter(|g| state.group_orders.contains(g))
+            .collect();
+        state.captain_group_walks.extend(given);
     }
     state.captain_goal_override.remove(&key);
     state.cluster_lead_goal = None;
@@ -8731,9 +8745,13 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
     state.table.captain_formations.remove(&key);
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let clock = state.move_clock;
+    let given = state.orders_given;
     if let Some(agent) = state.captain_agents.get_mut(&key) {
         agent.origin = movement::relative(spot, min);
         agent.since = clock;
+        // Its walk is made after its members' (c-SEA-4: stepping before their
+        // cluster at 223.788666).
+        agent.given = given;
     }
     let helper = state.table.take(tick, "AI captain: agent walk");
     let pair = state.table.take_n(tick, 2, "AI captain: agent walk");

@@ -1365,23 +1365,28 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         }
         // The hold rule is suspended for 66 updates once a member is found
         // with a partial path at an update with the countdown at 0 (c-SEA-2:
-        // the footman 11951's at 119.032791, the Blood Mage then walking).
-        // So does a member sent to its waypoint for a place on a building
-        // (c-SEA-4: the Blood Mage walking at 134.030319).
+        // the footman 11951's at 119.032791, the Blood Mage then walking), or
+        // with a replaced place (`send_to_places`).
         // PROVISIONAL: the other states that exclude a member are not read.
+        // At a cluster's first update no member has a path yet, and a place
+        // replaced by a node counts from the update after (c-SEA-4: footman
+        // 43219's of 223.788666, the Blood Mage held then and searching at
+        // 223.818604).
+        // PROVISIONAL: one replaced by the waypoint itself counts at once
+        // (c-SEA-4: the Blood Mage's of 134.000381, the 66 updates over at
+        // 136.011200, where it is held).
         let suspended = if cluster.countdown > 0 {
             cluster.countdown -= 1;
             true
-        } else if cluster
-            .members
-            .iter()
-            .any(|&h| follow::partial_path(state, h))
-            || (!went_on
-                && cluster
-                    .members
-                    .iter()
-                    .any(|h| state.members_at_waypoint.contains(h)))
-        {
+        } else if cluster.members.iter().any(|&h| {
+            let later = cluster.updates > 0;
+            (later && follow::partial_path(state, h))
+                || (!went_on
+                    && state
+                        .members_replaced
+                        .get(&h)
+                        .is_some_and(|&at_waypoint| at_waypoint || later))
+        }) {
             cluster.countdown = 66;
             true
         } else {
@@ -1717,14 +1722,16 @@ fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
             },
             None => state.building_cells.contains_key(&cell).then_some(w),
         };
-        let blocked = moved.is_some();
         // Its place now is the replaced one: it arrives there (c-SEA-4: archer
         // 42659 at (8556.88, -6551.44) by (8544, -6560), 218.779083).
         state.member_now.insert(h, moved.unwrap_or(place));
-        if blocked {
-            state.members_at_waypoint.insert(h);
+        // A replaced place suspends the hold rule from the next update on
+        // (SPEC-0025; c-SEA-4: footman 42667's of 161.273666, the Blood Mage
+        // walking from 161.303604).
+        if let Some(to) = moved {
+            state.members_replaced.insert(h, to == w);
         } else {
-            state.members_at_waypoint.remove(&h);
+            state.members_replaced.remove(&h);
         }
         let place = moved.unwrap_or(place);
         // A member whose new place lies in the square of the place of its
@@ -4442,6 +4449,21 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         }
     }
     let ending = members_ending(state, tick);
+    // An agent sent after its group, on the order on the captain unit, steps
+    // before the group's cluster: a member that stands closes its cells for it
+    // (SPEC-0020, step 2; c-SEA-4: the Human agent at 223.788666, footman 42667
+    // one cell to the west).
+    let led = if state.update_now {
+        follow::agents_before_groups(state)
+    } else {
+        Vec::new()
+    };
+    let led_going = agents_going(state, &led);
+    if !led.is_empty() {
+        let velocities = std::mem::take(&mut state.start_velocities);
+        follow::agents_step(state, &led);
+        state.start_velocities = velocities;
+    }
     let control = update_clusters(state, tick);
     let min = [state.world_bounds[0], state.world_bounds[1]];
     // Units updating in the same tick go by their orders, the newest first,
@@ -4589,8 +4611,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     } else {
         Vec::new()
     };
-    let mut stepped: Vec<i32> = Vec::new();
-    let mut going: Vec<i32> = Vec::new();
+    early.retain(|(_, key)| !led.contains(key));
+    let mut stepped: Vec<i32> = led;
+    let mut going: Vec<i32> = led_going;
     for (walk, h) in visits {
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
@@ -4901,14 +4924,24 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 if agent.on_its_way()
                     && real_of(speed) > real_of(agent.speed)
                     && matches!(m.order, Order::Point)
-                    && state.captain_walkers.contains_key(&h) =>
+                    && (state.captain_walkers.contains_key(&h)
+                        || state.captain_group_walks.contains(&m.given)) =>
             {
                 let reach = state.captain_walkers.get(&h).copied().unwrap_or(ARRIVAL);
                 // Its next place: where this update's step puts it, its place
                 // now (c-SEA-4: ghoul 42894 uncapped at 162.560989, 8.90 cells
                 // from the agent, capped at 162.590927, 8.68).
                 let here = relative(before_step, min);
-                let goal = relative(m.target, min);
+                // A group's goal is its cluster's waypoint, without the member's
+                // offset (SPEC-0025, "Group speed"; c-SEA-4: footman 41519 slowed
+                // from 223.878479, 141.2 from it).
+                let goal = state
+                    .captain_group_walks
+                    .contains(&m.given)
+                    .then(|| state.clusters.iter().find(|c| c.members.contains(&h)))
+                    .flatten()
+                    .and_then(|c| c.waypoints.get(c.current))
+                    .map_or(relative(m.target, min), |&w| mul_both(w, CELLS_TO_WORLD));
                 let next = here;
                 let (dx, dy) = (
                     mul(sub(goal[0], next[0]), CELL),

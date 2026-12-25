@@ -867,6 +867,8 @@ struct Shared<'a> {
     /// The cell of the captain's agent a unit sent to its captain walks
     /// to: its local search ends touching it.
     captain: Vec<(i32, i32)>,
+    /// It walks so as a member of a group (`State::captain_group_walks`).
+    captain_group: bool,
     /// The cell of the item it walks to, where its local search ends.
     item: Vec<(i32, i32)>,
 }
@@ -1296,7 +1298,8 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     // A unit sent to its captain ends its local search touching the
     // captain's own agent (SPEC-0027; c-SEA-4: ghoul 42460's search of
     // 159.442474 ending at (8720, 5104), 80 short of the agent).
-    let captain_cells = if state.captain_walkers.contains_key(&walker.handle) {
+    let captain_group = on_captain_group(state, walker.handle);
+    let captain_cells = if captain_group || state.captain_walkers.contains_key(&walker.handle) {
         state
             .table
             .captain_members
@@ -1346,6 +1349,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             }),
         tree: tree_cells,
         captain: captain_cells,
+        captain_group,
         item: item_cells,
         group,
         kind,
@@ -1460,7 +1464,7 @@ fn decide(
     // way"; c-SEA-4: the Blood Mage at 200.542007, from the captain's place to
     // (2768, -7728), searched at 200.781509).
     let order = to_cells(walker.order);
-    if walker.chase.is_none() && !shared.captain.is_empty() && order != follow.order {
+    if walker.chase.is_none() && !shared.captain.is_empty() && !shared.captain_group && order != follow.order {
         // The mark of reach was for the old goal.
         follow.touching = false;
         let (waypoints, reached) = path::high_level(grid, at, order, class).map_or_else(
@@ -1502,6 +1506,7 @@ fn decide(
     // beetle 39552 at 203.271332).
     if walker.chase.is_none()
         && !shared.captain.is_empty()
+        && !shared.captain_group
         && follow.wait > 0
         && follow.next == Next::Search
         && tick >= follow.hold_until
@@ -1517,6 +1522,23 @@ fn decide(
             return Steer::Stand(walker.order);
         }
         return Steer::Stand(member_place(follow, to_world(follow.goal)));
+    }
+    // A member that stands at the captain's agent has the mark: it turns to its
+    // place, and turned to it passes the arrival test, its path kept (SPEC-0027,
+    // "A member that stands beside the agent"; c-SEA-4: footman 42667 at
+    // 223.818604, 223.848541 and 223.908417).
+    if shared.captain_group && follow.touching {
+        let (dx, dy) = (
+            sub(walker.order[0], walker.here[0]),
+            sub(walker.order[1], walker.here[1]),
+        );
+        let off =
+            super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
+        if real(off).abs() > 0.2 {
+            return Steer::Stand(walker.order);
+        }
+        follow.touching = false;
+        return Steer::Keep;
     }
     // A chase with a new goal: a new chase path; the attacker's own path
     // stays when its waypoint does (SPEC-0019).
@@ -1656,6 +1678,13 @@ fn decide(
     // if it has one (c-RZJ-1: creep 15, goal renewed at 769, searched at
     // 787, turning and walking along the path of 727 in between).
     let held = tick < follow.hold_until && !follow.local.is_empty() && !follow.new_group;
+    // A member of a group whose search is held turns to its place (SPEC-0020,
+    // step 3; c-SEA-4: footman 42667 at 223.968292).
+    let held_toward = if walker.cluster > 1 {
+        walker.order
+    } else {
+        segment_goal
+    };
     if follow.next == Next::Search && !held {
         if tick < follow.hold_until {
             // A cast walk turns to its order point meanwhile (c-SEA-4: murloc
@@ -1663,12 +1692,12 @@ fn decide(
             if walker.cast {
                 return Steer::Stand(walker.order);
             }
-            return Steer::Stand(segment_goal);
+            return Steer::Stand(held_toward);
         }
         if shared.budget.used[usize::from(shared.kind & 0xF)] > BUDGET {
             // Queued for a later window, without the hold.
             follow.hold_until = 0;
-            return Steer::Stand(segment_goal);
+            return Steer::Stand(held_toward);
         }
         follow.new_group = false;
         follow.end_blocked = false;
@@ -1676,6 +1705,17 @@ fn decide(
         let at = entry.unwrap_or(at);
         let search_at = at;
         let found = match walker.chase {
+            // A member's search ends at the agent before any goal, short of it
+            // too (c-SEA-4: footman 43219 at 223.788666, to a point of its
+            // high-level path).
+            None if shared.captain_group && !shared.captain.is_empty() => path::local_touching(
+                &searched,
+                search_at,
+                follow.goal,
+                class,
+                limit,
+                &shared.captain,
+            ),
             // A chase searches to its goal and ends where it touches its
             // target (SPEC-0019).
             Some(chase) if follow.final_goal => path::local_touching(
@@ -1757,6 +1797,28 @@ fn decide(
     let last = follow.local.len() - 1;
     if follow.target == last && (last == 0 || close(at, follow.local[last])) {
         let reached = follow.local[last];
+        if shared.captain_group && !shared.captain.is_empty() {
+            // At the end of its path at the agent: the mark. Else it is blocked,
+            // and stays so while its search is held (c-SEA-4: footman 42667 at
+            // 223.788666 and 223.938354).
+            if touches(&shared.captain, at, class) {
+                follow.touching = true;
+                return Steer::Stand(walker.order);
+            }
+            if !close(follow.local[last], follow.goal) {
+                if walker.squared_speed == 0 {
+                    follow.patience = 0;
+                }
+                let fresh = follow.patience == 0;
+                count_block(follow, shared, walker, order, at);
+                if fresh && follow.patience > 1 {
+                    follow.patience -= 1;
+                }
+                follow.local.clear();
+                follow.next = Next::Search;
+                return Steer::Stand(walker.order);
+            }
+        }
         // A wisp walking to its tree stops at the end of its path and is
         // there at its next update (c-SEA-4: wisp 33184 at 62.064106 and
         // 62.094, wisp 43103 at 1.019999 and 1.049999).
@@ -2665,7 +2727,7 @@ pub struct CaptainAgent {
     renew_set: u64,
     /// The count of orders given at its last order or re-order: the units
     /// whose orders are older update after it.
-    given: u64,
+    pub(super) given: u64,
     /// Its captain's last order is the way home (`agent_home`).
     pub(super) homeward: bool,
 }
@@ -2956,6 +3018,34 @@ fn own_captain_walk(state: &State, h: u32) -> bool {
             u.entries.captain_attack
                 && u.movement.is_some_and(|m| !state.group_orders.contains(&m.given))
         })
+}
+
+/// Whether unit `h` is on a group order on the captain unit.
+fn on_captain_group(state: &State, h: u32) -> bool {
+    state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| state.captain_group_walks.contains(&m.given))
+}
+
+/// The captains whose agents step before the clusters of their groups, the
+/// group on the order on the captain unit and the agent's walk newer.
+pub(super) fn agents_before_groups(state: &State) -> Vec<i32> {
+    state
+        .captain_agents
+        .iter()
+        .filter(|(key, agent)| {
+            let members = state.table.captain_members.get(key).into_iter().flatten();
+            members.copied().any(|h| {
+                on_captain_group(state, h)
+                    && state
+                        .unit(Some(h))
+                        .and_then(|u| u.movement)
+                        .is_some_and(|m| m.given <= agent.given)
+            })
+        })
+        .map(|(&key, _)| key)
+        .collect()
 }
 
 /// The captains whose agents update among the units in this tick, each with

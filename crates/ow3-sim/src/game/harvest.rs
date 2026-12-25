@@ -526,7 +526,13 @@ pub(super) fn exit_place(state: &State, h: u32, push: bool, ordinary: bool) -> O
                 super::movement::Order::Point | super::movement::Order::Attack { .. }
             )
         });
-        let cycling = w.harvest.is_some_and(|g| g.cycling) && !waits && !off_work;
+        // So it does on its walk back after its standby (c-SEA-4: peon 42486 in
+        // (669, 666) at peon 42556's coming out of 223.169952, from (669, 667)
+        // to (669, 668)).
+        let cycling = w.harvest.is_some_and(|g| g.cycling)
+            && !waits
+            && !off_work
+            && !standby_walk(state, o);
         let left_out = if push { moving } else { cycling };
         let hidden_now = state.chain_push && state.going_in == Some(o);
         // Placed later, at its first update, a worker back in the gathering

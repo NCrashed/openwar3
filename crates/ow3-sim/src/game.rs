@@ -1658,7 +1658,7 @@ pub struct State {
     captain_targets: BTreeMap<u32, (u64, u32)>,
     /// Per attack captain, the units its small range check found at its
     /// last run (`table::captain_small_check`).
-    captain_small_seen: BTreeMap<i32, std::collections::BTreeSet<u32>>,
+    captain_small_seen: BTreeMap<i32, Vec<u32>>,
     /// The arrival events of captains' agents near their targets: tick and
     /// captain key (`table::captain_agent_arrivals`).
     agent_arrivals: Vec<(u64, i32)>,
@@ -3018,8 +3018,12 @@ impl<'a> Game<'a> {
             let half = (f32::from_bits(next) * 2.0).floor();
             if half > f32::from_bits(now) * 2.0 {
                 let second = (half * 0.5).to_bits();
+                let from = state.table.deferred_count();
                 state.captain_second = Some(second);
                 table::captain_small_checks(state, second);
+                if table::captain_before_update(state) {
+                    state.table.flush_from(tick, from);
+                }
                 state.captain_second = None;
             }
             for e in old {

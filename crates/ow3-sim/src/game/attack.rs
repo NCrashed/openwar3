@@ -1826,6 +1826,21 @@ pub(super) fn spell_hit(
             if eats && let Some(point) = super::table::captain_attack_place(&s, target) {
                 super::movement::captain_attack_point(&mut s, target, point);
             }
+            // So is it to a member with a target: the short order drops it, and
+            // the order given again has none (SPEC-0050, "Two notices per hit";
+            // c-SEA-4: ghoul 42830 at 228.329224, on (10274, 7644) with no target
+            // to 230.000000).
+            if !eats
+                && s.unit(Some(target)).is_some_and(|u| {
+                    u.entries.captain_attack && u.attack_move.is_none()
+                })
+                && super::table::attack_target_of(&s, target).is_some()
+                && let Some(point) = super::table::captain_attack_place(&s, target)
+            {
+                super::table::captain_walk_keeps_place(&mut s, target);
+                super::movement::captain_attack_point(&mut s, target, point);
+                super::movement::attack_check_after(&mut s, target, at);
+            }
             // Its next search is of the walk made with the hit (c-SEA-4: footman
             // 41519 at 189.320343, no walk of its own).
             if let Some(Object::Unit(u)) = s.objects.get_mut(&target) {

@@ -7208,7 +7208,7 @@ const HALF: u32 = 0x3F00_0000;
 /// the tick at which the unit walks on (the end of its backswing).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackMove {
-    point: [u32; 2],
+    pub(super) point: [u32; 2],
     /// The expiry of its next check on the timer queue.
     next_check: u32,
     resume_at: Option<u64>,
@@ -8212,9 +8212,11 @@ fn prefers(state: &State, h: u32, current: u32, other: u32) -> bool {
 }
 
 /// Whether unit `h`, attacking `current`, takes `other` when told that
-/// `other` attacks some unit (SPEC-0027, step 5): by its rating.
+/// `other` attacks some unit (SPEC-0027, step 5): by its rating, and one that
+/// an Ensnare holds only within its reach (SPEC-0027, "The members' attack
+/// targets"; c-SEA-4: beetle 39552 keeping 35710 at 230.000000).
 pub(super) fn notice_takes(state: &State, h: u32, current: u32, other: u32) -> bool {
-    prefers(state, h, current, other)
+    (!super::attack::held(state, h) || reaches(state, h, other)) && prefers(state, h, current, other)
 }
 
 /// [`prefers`] with the threat rating `threat`.

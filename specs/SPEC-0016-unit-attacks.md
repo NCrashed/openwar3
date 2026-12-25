@@ -178,6 +178,24 @@ damages at its damage point like a melee one (above).
     have been 2714); troll 16's launch in tick 4131 (q 20.6499920,
     Q(4131) 20.6475353, 0.348333031) hit at the expiry `41a7f7bd`, at
     the end of tick 4200 (from q it would have been 4201);
+    **A moving target is led** (`c-SEA-4`, the ice troll trappers
+    `nitt`, `launchX`, `launchY` 0). `L` runs to the place where the
+    missile meets the target if the target keeps its velocity `v`:
+    `|P + v * t - S| = Missilespeed * t`, `P` the target's place at the
+    time of the launch (moved on from its last movement update), `S` the
+    launch point. 231.437759, 35710 (10274, 7644) on ghoul 42460 at
+    (10258.562, 7279.461), `v` (240.08, 123.53): 0.278435 s by the rule,
+    0.278442 in the game, 0.304055 without leading. 230.579544, 39916
+    (10447.75, 7384.25) on the Crypt Lord 43213, last update at 230.569565 at
+    (10155.543, 7432.244), `v` (235.58, -131.90): 0.202481, game
+    0.202454, 0.244659 without leading. For a standing target `t` is the
+    plane distance over the speed (five launches, up to 0.005 units
+    longer in the game; the cause is not known). A target whose walk is
+    re-made earlier in the tick of the launch has `v` = 0 at that moment
+    and is not led: 233.039429, 35710 on 42460, the place
+    (10402.307, 7406.473), `t` 0.224976, hit at 233.268951. The
+    statement on the ten arrows of RXO above (no leading) does not fit
+    this and needs a check.
   - **homing** (`MissileHoming=1`: heroes, casters, towers, the storm
     bolt of SPEC-0037, ...): the missile moves in steps of 0.1 s. At
     the launch and at the end of every step it measures `L` again, to

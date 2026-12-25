@@ -466,6 +466,21 @@ speed. `c-SEA-4` 201.47 .. 202.55, agent at 220.11, ghouls 42460, 33702 and
 away; 12 at 270 while the agent stood, 6 of them near the goal). Vector
 `c-SEA-4.undead-ghouls-every-update-201.41-202.55.tsv`.
 
+The goal of this rule is the cluster's current waypoint `W`, without the
+member's offset. The two differ in `c-SEA-4` at 223.848541: Human group of
+four, order on the captain unit, `W` = (8112, -9328), footman 41519 with
+reach 0.49 cells and its own place (8148.88, -9352.00), agent at 217.17.
+The limit is 4.49 cells = 143.68:
+
+| Update | Tested place | To `W` | To its own place | Speed |
+|---|---|---|---|---|
+| 223.848541 | (7993.920, -9237.101) | 149.0 | 192.9 | 270 |
+| 223.878479 | (7999.047, -9243.349) | 141.2 | 185.1 | 206.315 = 0.95 * 217.174 |
+
+At 223.908417 the agent itself is 145.8 away and the member is still
+slowed, so the agent's live place is not the goal either. Vector
+`c-SEA-4.human-group-every-update-223.72-224.12.tsv`.
+
 ### Blocked units: the patience counter (script generator)
 
 This rule belongs to path following in general (SPEC-0020, SPEC-0021),

@@ -380,7 +380,15 @@ the high-level search from its position to the order point. Then:
    expanded cell), the unit's **target** is the first point of the path
    after the start point, and it is not shortcut yet. If the search met
    no unpassable cell at all, the target is the last point of the path
-   (the unit walks straight to it).
+   (the unit walks straight to it). A closed cell counts even if it is
+   beside the path only. `c-SEA-4`, the Human captain's agent, from
+   (8112, -9328) to (8752, -9296): at 223.788666 its search (21
+   iterations) met a closed cell, and it walked to the first point
+   (8144, -9328) until the tested place was within 0.49 cells of it, at
+   223.938354 (12.5), and then to the last point. The cell is most
+   likely footman 42667's, standing one cell to the west (by
+   elimination, not read). At 224.088043 a search along the same row met
+   none (28 iterations), and the target was the last point at once.
 3. **Each update**, before moving:
    - **The position tested.** The two checks below (end of a segment
      and arrival at the target) test the unit's next position. This is

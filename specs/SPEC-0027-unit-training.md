@@ -1032,7 +1032,16 @@ the captain's agent as the target:
     At a path end where it touches the agent (204.379028) it is marked,
     turns, and passes the arrival test at 204.558655. The order and the
     walk go on: next update blocked, then a new search.
-  - Which orders use this mode was not read beyond this case. The calls of
+  - A member that stands beside the agent does not walk: its search
+    touches the agent at the first expanded cell, so the path is its own
+    cell. Footman 42667, order of 223.763718, agent one cell to the east:
+    at 223.788666 it is marked and turns to its place, passes the
+    arrival test at 223.848541 (0.14 rad left), is blocked and marked
+    again at 223.878479, passes at 223.908417. At 223.938354 the agent
+    has gone on to the next cell, there is no touch, and the block sets
+    the counter by a draw (8). It stands until the group order of
+    224.000000 on a creep (search at 224.028168, walks from 224.058105).
+  - Which orders use this mode was not read beyond these cases. The calls of
     a single member that left the inner range (also 851988) do not.
 - **The captain's agent in the search.** The local search ends as a
   chase search does, at the first expanded cell from which a step test

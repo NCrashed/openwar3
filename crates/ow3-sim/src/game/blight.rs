@@ -114,8 +114,10 @@ fn circle_of(state: &State, type_id: i32) -> Option<(bool, u32)> {
     let t = state.data.units.get(&type_id).filter(|t| t.building)?;
     t.abilities.iter().find_map(|a| {
         let d = state.data.abilities.get(a)?;
-        let sets = d.code == i32::from_be_bytes(*b"Abli");
+        // The dispels are made from the same code as the growths (c-SEA-4: ghoul
+        // 42830 at 225.998, off blight by the Orc burrow at (9312, 8160)).
         let clears = [*b"Abds", *b"Abdl"].contains(&a.to_be_bytes());
+        let sets = !clears && d.code == i32::from_be_bytes(*b"Abli");
         let area = f32::from_bits(d.per_level.first()?.area);
         (sets || clears).then(|| (sets, 2 * (area / TILE).ceil() as u32))
     })

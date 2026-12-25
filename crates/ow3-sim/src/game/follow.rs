@@ -2690,6 +2690,8 @@ pub struct CaptainAgent {
     ready: bool,
     /// Updates it still stands, made to wait by a unit it blocked.
     pub(super) wait: u32,
+    /// Ordered again on its way, its search is still to come.
+    reordered: bool,
     /// Its own cluster path to its goal in cells, its current waypoint W,
     /// whether W moves on at its next update, and whether it is at the
     /// last.
@@ -2819,6 +2821,7 @@ pub(super) fn agent_order(
     agent.given = given;
     agent.group_search = true;
     agent.searched = false;
+    agent.reordered = false;
     agent.reblocked = false;
     agent.arrived = false;
     agent.local.clear();
@@ -2834,9 +2837,10 @@ pub(super) fn agent_order(
 }
 
 /// Captain `key`'s group order of queue time `at` on its way to an attack
-/// target: the agent stops there, drops its path and searches again to its
-/// W at its next update (c-SEA-4: the Undead agent at 163.000076, searching
-/// at 163.010056).
+/// target: the agent stops there, drops its walk and finds a new one from
+/// its place at its next update (c-SEA-4: the Undead agent at 163.000076,
+/// searching at 163.010056; the Human one at 224.0, its W (9008, -9296) after
+/// (8752, -9296)).
 pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
     let given = state.orders_given;
     let Some(agent) = state.captain_agents.get_mut(&key) else {
@@ -2859,8 +2863,13 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
     agent.since = at;
     agent.velocity = [0, 0];
     agent.searched = false;
+    agent.reblocked = false;
     agent.local.clear();
     agent.ready = false;
+    agent.walk.clear();
+    agent.w = 0;
+    agent.advance = false;
+    agent.reordered = true;
 }
 
 /// Captain `key`'s agent at its target gives its group order again: its
@@ -2924,16 +2933,15 @@ pub(super) fn agent_stand(state: &mut State, key: i32, owner: i32, at: [u32; 2])
 
 /// The captains' agents whose reach test passes at this update: within
 /// 6.25 cells of their last W at their place at the update's start, and
-/// facing it within 0.2 (SPEC-0027, "Arrival near the target"; c-SEA-4:
+/// facing it within 0.2, of captains `keys` (SPEC-0027, "Arrival near the target"; c-SEA-4:
 /// the Undead agent at 170.928589, 6.16 cells, and at 179.480804, 6.07
 /// cells and turned to it). The arrival event comes in that update, at the
 /// agent's place in the cluster pass: the key and the creation number of
 /// the agent's walk.
-pub(super) fn agent_arrivals_due(state: &mut State) -> Vec<(i32, u32)> {
+pub(super) fn agent_arrivals_due(state: &mut State, keys: &[i32]) -> Vec<(i32, u32)> {
     let clock = state.move_clock;
     let mut due = Vec::new();
-    let keys: Vec<i32> = state.captain_agents.keys().copied().collect();
-    for key in keys {
+    for &key in keys {
         let creation = state
             .table
             .agent_walks
@@ -3226,6 +3234,26 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         // the search to the next W of a walk it has (SPEC-0027, "While the
         // group walks home"; c-SEA-4: the Human agent at 207.018539).
         let reblocked = std::mem::take(&mut agent.reblocked);
+        // Ordered again on its way, it has its W at once and turns to it while
+        // its search waits for the window (c-SEA-4: the Human agent turned at
+        // 224.028168, searching at 224.088043).
+        if agent.reordered
+            && let Some(grid) = state.grid.as_ref()
+        {
+            if agent.walk.is_empty() {
+                agent.walk = segment_goals(grid, at, to_cells(goal), 0);
+                if agent.walk.is_empty() {
+                    agent.walk.push(to_cells(goal));
+                }
+            }
+            if state.budget.window_high[kind] > CAPTAIN_BUDGET {
+                let velocity = std::mem::take(&mut agent.velocity);
+                let w = to_world(agent.walk[0]);
+                agent.heading = agent_turn(agent, velocity, w);
+                return;
+            }
+            agent.reordered = false;
+        }
         if !reblocked
             && agent.walk.is_empty()
             && state.budget.window_high[kind] > CAPTAIN_BUDGET

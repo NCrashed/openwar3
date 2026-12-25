@@ -738,7 +738,10 @@ fn strike(
     // call in 6131, the hit killing it).
     // A creep hit may cast its spell at the attacker (SPEC-0047).
     if !answered {
-        answer_hit(&mut state.borrow_mut(), h, target, impact);
+        let mut s = state.borrow_mut();
+        s.table.call_step_waits = true;
+        answer_hit(&mut s, h, target, impact);
+        s.table.call_step_waits = false;
     }
     super::widgets::damage_widget(
         vm,
@@ -749,6 +752,8 @@ fn strike(
         attack_type,
         DAMAGE_TYPE_NORMAL,
     );
+    // The captain's step of the call, when no damage was taken.
+    super::movement::call_step_left(&mut state.borrow_mut());
     for (victim, share) in splashed {
         super::widgets::damage_widget(
             vm,

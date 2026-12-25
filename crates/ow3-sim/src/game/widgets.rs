@@ -1899,6 +1899,10 @@ fn damage_unit(
         .filter(|u| u.alive)
         .map(|u| u.life.value());
     if let Some(life) = life {
+        // A fatal hit's call is answered in full before the death.
+        if f32::from_bits(sub(life, damage)) <= 0.0 {
+            super::movement::call_step_left(&mut state.borrow_mut());
+        }
         set_unit_life(vm, state, Some(target), sub(life, damage), source);
         // A computer unit may move away from its attacker (SPEC-0027).
         if f32::from_bits(damage) > 0.0
@@ -1907,6 +1911,7 @@ fn damage_unit(
             super::table::poison_hit(&mut state.borrow_mut(), target, attacker);
             super::movement::flee_test(&mut state.borrow_mut(), target, attacker, life);
         }
+        super::movement::call_step_left(&mut state.borrow_mut());
     }
     true
 }

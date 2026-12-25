@@ -3219,6 +3219,15 @@ impl<'a> Game<'a> {
         if at.is_some() {
             late_records_freed(&mut self.state.borrow_mut(), true);
         }
+        // The missiles' timers before `U` free ahead of what the updates give up
+        // (c-SEA-4: 94720 .. 94716 at q 230.719650 before critter 41006's order
+        // ended at the update of 230.721146), and ahead of the early ones of a hit
+        // after them (c-RZJ-1: 3884 .. 3880 before 4315, 4314 at q 31.495813).
+        if let Some(at) = at {
+            let mut state = self.state.borrow_mut();
+            let missiles = state.table.missiles_first(at);
+            state.table.mark_early_first(missiles);
+        }
         movement::updates(&mut self.vm, &mut self.state.borrow_mut());
         if at.is_some() {
             // A tree taken there is walked to from the next cycle on.

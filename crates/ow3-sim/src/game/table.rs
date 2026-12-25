@@ -320,6 +320,10 @@ pub struct ObjectTable {
     pub attack_offered: std::collections::BTreeSet<(i32, u32)>,
     /// A point spell ordered by a computer player's hero AI (`spell_point_ordered`).
     pub ai_spell_order: bool,
+    /// A weapon hit is answered: its captain's step waits for the damage.
+    pub call_step_waits: bool,
+    /// That step: the captain's key, the attacker and the time.
+    pub call_step: Option<(i32, u32, u32)>,
     /// A move away being ordered: unit, order target, order, kept and
     /// transient records (`flee_ordered`).
     pub flee_pending: Option<(u32, u32, u32, Vec<u32>, Vec<u32>)>,
@@ -496,6 +500,8 @@ impl ObjectTable {
             attack_next: Default::default(),
             attack_offered: Default::default(),
             ai_spell_order: false,
+            call_step_waits: false,
+            call_step: None,
             flee_pending: None,
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
@@ -802,7 +808,8 @@ impl ObjectTable {
     /// their 0.0001 s frees then: ahead of those given up after it in the
     /// tick (SPEC-0024, "Missiles"; c-SEA-4: 78591 .. 78587 at 179.870087
     /// before peasant 33669's of the update at 179.873215).
-    pub fn missiles_first(&mut self, limit: u32) {
+    /// Their count, at the front of the frees.
+    pub fn missiles_first(&mut self, limit: u32) -> usize {
         let now = self.now;
         let (due, later): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.timed_q).into_iter().partition(|&(q, e, tag)| {
@@ -813,7 +820,15 @@ impl ObjectTable {
             .into_iter()
             .map(|(_, entry, tag)| (now, self.made.remove(&entry).unwrap_or(entry), tag))
             .collect();
+        let count = front.len();
         self.deferred.splice(0..0, front);
+        count
+    }
+
+    /// The first `count` 0.0001 s frees count as early (`flush_early`).
+    pub fn mark_early_first(&mut self, count: usize) {
+        let first: Vec<u32> = self.deferred.iter().take(count).map(|d| d.1).collect();
+        self.early.extend(first);
     }
 
     /// The queue's timers of this tick, up to `limit`, free their objects.
@@ -12311,6 +12326,10 @@ fn captain_step(state: &mut super::State, key: i32, near: bool, end_frees: Vec<u
             && let Some(old) = entries(state, h).and_then(|en| en.captain_cleanup.first_mut())
         {
             frees.push(std::mem::replace(old, e));
+            // Then what its Ensnare's end kept (c-SEA-4: beetle 39552's 96318
+            // after its 96194 at 231.717270).
+            // PROVISIONAL: a full order's place for it is not read.
+            frees.extend(entries(state, h).and_then(|en| en.ensnare_kept.take()));
         } else {
             fresh.push((h, e));
         }

@@ -4408,6 +4408,42 @@ pub(super) fn step(state: &mut State) {
     }
 }
 
+/// The count of orders of the newest group that steps in this update, the
+/// captains' agents `led` stepping before theirs included.
+fn groups_newest(state: &State, tick: u64, led: &[i32]) -> Option<u64> {
+    if !state.update_now {
+        return None;
+    }
+    let groups = state
+        .clusters
+        .iter()
+        .filter(|c| c.members.len() > 1 && tick >= c.first)
+        .filter_map(|c| {
+            c.members
+                .iter()
+                .filter_map(|&h| state.unit(Some(h)).and_then(|u| u.movement))
+                .map(|m| m.given)
+                .max()
+        });
+    let agents = led
+        .iter()
+        .filter_map(|key| state.captain_agents.get(key))
+        .map(|agent| agent.given);
+    groups.chain(agents).max()
+}
+
+/// The steps of the groups and of the captains' agents `led` before them: the
+/// members' controls and the agents on their way home.
+fn groups_step(state: &mut State, tick: u64, led: &[i32]) -> (BTreeMap<u32, Control>, Vec<i32>) {
+    let going = agents_going(state, led);
+    if !led.is_empty() {
+        let velocities = std::mem::take(&mut state.start_velocities);
+        follow::agents_step(state, led);
+        state.start_velocities = velocities;
+    }
+    (update_clusters(state, tick), going)
+}
+
 /// The updates due at this tick, after the timers.
 pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     // A Crypt starts in the tick's timers, before the updates: its builder
@@ -4452,13 +4488,27 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     } else {
         Vec::new()
     };
-    let led_going = agents_going(state, &led);
-    if !led.is_empty() {
-        let velocities = std::mem::take(&mut state.start_velocities);
-        follow::agents_step(state, &led);
-        state.start_velocities = velocities;
+    // The units ordered after every group are visited before the groups step, and
+    // take the search budget first (SPEC-0021, "Searches of many units in the
+    // same tick"; c-SEA-4: peasant 43549's 31 iterations of 223.788666 before the
+    // Human agent's 21, which then waits ten cycles for its next search).
+    // PROVISIONAL: all groups step together, at the place of the newest one.
+    let mut groups_at = groups_newest(state, tick, &led);
+    if let Some(at) = groups_at
+        && !state.moving.iter().any(|&h| {
+            state
+                .unit(Some(h))
+                .and_then(|u| u.movement)
+                .is_some_and(|m| m.given > at && m.next_update <= tick)
+        })
+    {
+        groups_at = None;
     }
-    let control = update_clusters(state, tick);
+    let (mut control, led_going) = if groups_at.is_none() {
+        groups_step(state, tick, &led)
+    } else {
+        Default::default()
+    };
     let min = [state.world_bounds[0], state.world_bounds[1]];
     // Units updating in the same tick go by their orders, the newest first,
     // and the members of a group in the order of its cluster (SPEC-0021,
@@ -4589,7 +4639,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     // Lord's walk 79803, 79802 of 179.435898).
     // PROVISIONAL: placed among the given-up walks' visits only.
     let mut arrivals = if state.update_now {
-        follow::agent_arrivals_due(state)
+        // Those that step with the groups are tested there.
+        let keys: Vec<i32> = state
+            .captain_agents
+            .keys()
+            .copied()
+            .filter(|key| groups_at.is_none() || !led.contains(key))
+            .collect();
+        follow::agent_arrivals_due(state, &keys)
     } else {
         Vec::new()
     };
@@ -4609,11 +4666,22 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         Vec::new()
     };
     early.retain(|(_, key)| !led.contains(key));
-    let mut stepped: Vec<i32> = led;
+    let mut stepped: Vec<i32> = led.clone();
     let mut going: Vec<i32> = led_going;
     for (walk, h) in visits {
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
+        }
+        if let Some(at) = groups_at
+            && walk.unwrap_or_else(|| {
+                state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
+            }) <= at
+        {
+            groups_at = None;
+            let (steps, led_going) = groups_step(state, tick, &led);
+            control = steps;
+            going.extend(led_going);
+            arrivals.extend(follow::agent_arrivals_due(state, &led));
         }
         if walk.is_none()
             && let given = state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
@@ -6576,6 +6644,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     }
     if let Some(p) = visited {
         attack_move_visited(state, p);
+    }
+    if groups_at.is_some() {
+        going.extend(groups_step(state, tick, &led).1);
     }
     if !state.picked_up.is_empty() {
         super::widgets::captain_items_picked(state);
@@ -8701,6 +8772,54 @@ pub(super) fn retaliate(
     }
 }
 
+/// The enemy step of attack captain `key` at the call of its member hit by
+/// `attacker` (SPEC-0027, step 1a).
+fn captain_call_step(state: &mut State, key: i32, attacker: u32, at: u32) {
+    // After a switch the player's hero-spell check runs 0.001 s later:
+    // a member hero with Flame Strike ready casts it on the attacker
+    // (SPEC-0039, "Flame strike ordered by a computer player's hero
+    // AI"; c-SEA-4: the Blood Mage on 36818 at 181.102432).
+    // PROVISIONAL: what starts the check and its tests are not read.
+    // Every call runs it, also with an enemy offered before (SPEC-0027;
+    // c-SEA-4: 36758 at 191.241348, taken by 42667).
+    state.table.attack_offered.remove(&(key, attacker));
+    if super::table::captain_enemy_step(state, key, attacker, at)
+        && let Some(point) = position_of(state, attacker)
+    {
+        let members = state
+            .table
+            .attack_members
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
+        for m in members {
+            if !state
+                .unit(Some(m))
+                .is_some_and(|u| u.alive && crate::data::is_hero(u.type_id))
+            {
+                continue;
+            }
+            state.table.ai_spell_order = true;
+            let cast =
+                super::cast::point_order(state, m, "flamestrike", point) == Some(true);
+            state.table.ai_spell_order = false;
+            if cast {
+                state.ai_spell_casters.insert(m);
+                break;
+            }
+        }
+    }
+}
+
+/// The step a weapon hit's call left for after the victim's flee order
+/// (c-SEA-4: ghoul 42460 hit by troll 35710 at 231.717178, 96488 .. 96505
+/// for its flee, then its captain's step onto the troll).
+pub(super) fn call_step_left(state: &mut State) {
+    if let Some((key, attacker, at)) = state.table.call_step.take() {
+        captain_call_step(state, key, attacker, at);
+    }
+}
+
 fn retaliate_hit(
     state: &mut State,
     victim: u32,
@@ -9119,39 +9238,11 @@ fn retaliate_hit(
                 .is_some_and(|m| m.contains(&victim))
         {
             let at = state.timers.time();
-            // After a switch the player's hero-spell check runs 0.001 s later:
-            // a member hero with Flame Strike ready casts it on the attacker
-            // (SPEC-0039, "Flame strike ordered by a computer player's hero
-            // AI"; c-SEA-4: the Blood Mage on 36818 at 181.102432).
-            // PROVISIONAL: what starts the check and its tests are not read.
-            // Every call runs it, also with an enemy offered before (SPEC-0027;
-            // c-SEA-4: 36758 at 191.241348, taken by 42667).
-            state.table.attack_offered.remove(&(key, attacker));
-            if super::table::captain_enemy_step(state, key, attacker, at)
-                && let Some(point) = position_of(state, attacker)
-            {
-                let members = state
-                    .table
-                    .attack_members
-                    .get(&key)
-                    .cloned()
-                    .unwrap_or_default();
-                for m in members {
-                    if !state
-                        .unit(Some(m))
-                        .is_some_and(|u| u.alive && crate::data::is_hero(u.type_id))
-                    {
-                        continue;
-                    }
-                    state.table.ai_spell_order = true;
-                    let cast =
-                        super::cast::point_order(state, m, "flamestrike", point) == Some(true);
-                    state.table.ai_spell_order = false;
-                    if cast {
-                        state.ai_spell_casters.insert(m);
-                        break;
-                    }
-                }
+            // A weapon hit's victim flees before the step.
+            if state.table.call_step_waits {
+                state.table.call_step = Some((key, attacker, at));
+            } else {
+                captain_call_step(state, key, attacker, at);
             }
         }
     }

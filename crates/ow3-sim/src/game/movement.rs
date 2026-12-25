@@ -4524,6 +4524,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         (std::cmp::Reverse(given), std::cmp::Reverse(kept), member)
     };
     moving.sort_by_key(key);
+    // One given a new movement at its visit is in the list twice.
+    let mut seen = BTreeSet::new();
+    moving.retain(|&h| seen.insert(h));
     // The members of a group whose moves end in this update end in the cluster's
     // order, as its step tests them (c-SEA-4: archer 39111 before the Keeper at
     // 218.898834, though the Keeper is ahead in the list).
@@ -9554,6 +9557,10 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
         if in_reach && !turned && m.faced {
             let p = position_of(state, target);
             stop_commit(state, h);
+            // It is a movement of its own, the newest (SPEC-0018, "Order within the
+            // batch"; as in `face_at_expiry`).
+            state.orders_given += 1;
+            let given = state.orders_given;
             if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
                 && let Some(m) = u.movement.as_mut()
                 && let Some(p) = p
@@ -9563,6 +9570,7 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
                 m.chase = Some(u32::MAX);
                 m.renew_at = None;
                 m.renew_stands = false;
+                m.given = given;
             }
             // A new goal with its walk, at the expiry (c-SAK-1: the image 20
             // at 49.25).
@@ -10109,12 +10117,18 @@ pub(super) fn face_at_expiry(state: &mut State, h: u32) -> bool {
         return false;
     }
     stop_commit(state, h);
+    // A movement of its own, the newest (SPEC-0018, "Order within the batch";
+    // c-SEA-4: ghoul 33702's of 227.246475, its walk freed before peasant 33669's
+    // delivery at 227.361237).
+    state.orders_given += 1;
+    let given = state.orders_given;
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()
     {
         u.attack = None;
         m.target = at;
         m.faced = true;
+        m.given = given;
         m.unlimited = true;
         m.chase = Some(u32::MAX);
         m.renew_at = None;

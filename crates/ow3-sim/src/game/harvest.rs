@@ -1904,6 +1904,9 @@ pub(super) fn mines_left_before(vm: &mut Vm, state: &Rc<RefCell<State>>, before:
         // And the goals of backswings ending before it (c-SEA-4: troll
         // 40642's at queue 179.903381 before peon 42416 out at 179.903458).
         super::attack::after_swing_walks(&mut state.borrow_mut(), Some(left_at));
+        // And the cooldowns that end before it (c-SEA-4: ghoul 42894's chase at
+        // queue 227.461319 before peon 42348 out of its mine).
+        super::movement::cooldown_expiries(&mut state.borrow_mut(), Some(left_at));
         let waited = state.borrow().mines.get(&mine).is_some_and(|m| {
             m.waiting
                 .iter()

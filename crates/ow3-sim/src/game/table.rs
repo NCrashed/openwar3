@@ -10420,6 +10420,16 @@ pub(super) fn construction_finished(
                     Vec::new()
                 }
             };
+            // The first is its mana's rate: at night, when the well regenerates, it
+            // stays with the parts of the hour (SPEC-0017, "Night regeneration";
+            // c-SEA-4: 95691 at 229.271240, against 70077 of 140.566727 by day).
+            let own = if state.night {
+                state.table.day.extend(own.first());
+                state.table.day_of.entry(building).or_default().1.extend(own.first());
+                Vec::new()
+            } else {
+                own
+            };
             let finish = state.table.take(tick, "AI construction: finished");
             // A Night Elf building takes three more for each idle wisp of
             // its player, its builder included, freed after the rest as

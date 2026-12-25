@@ -325,15 +325,29 @@ longer held.
 
 The rule is suspended (no member is held) while a countdown of the
 cluster runs: when, at an update with the countdown at 0, some member
-is in a state that excludes it (blocked, searching or waiting on its
-path, among others; open question 3), the countdown is set to 66
-updates instead.
+is in a state that excludes it, the countdown is set to 66 updates
+instead. The states read so far:
+
+- its place was replaced (next paragraph);
+- its current local path does not end exactly at its goal;
+- its current high-level path does not end exactly at its goal;
+- three more marks whose meaning was not read or only in part (open
+  question 2).
+
+The test is made before the members' steps of the update, on what the
+earlier updates left. A new group order makes new member entries with no
+marks and new paths. So in the orders read, the first update of a group
+runs the rule by the places alone; a place replaced or a partial path
+found in that update counts from the second update on. A member that
+only searches (134.000381 below) does not suspend the rule.
 
 Another such state: a member whose place `W` plus offset was replaced
 at an earlier step because the short high-level check of that place
 (a search from `W` with a limit of 30 steps) cost more than 20 or found
-no path (the place then becomes `W` or a fallback point); when this
-mark is cleared was not read. Read in
+no path (the place then becomes `W` or a fallback point). The mark is
+cleared each time the member's place is computed anew (first update of
+the order, change of the waypoint) and may be set again right there; it
+does not pass to the next group order. Read in
 `c-SEA-4`, Human attack group (footman 43219 rank 0, r 0.96875; Blood
 Mage 42608 rank 2, r 1.0): the mage is held at 161.243729 (axis gap to
 the footman ahead 3.9587 < 0.96875 + 1 + 1.0 + 1 = 3.96875; 3.9933 at
@@ -342,6 +356,23 @@ where it only turns to its new place (heading 2.7856). At 161.273666
 member 42667's place is replaced, so at 161.303604 the rule is
 suspended and the mage searches and walks. Vector:
 `game-data/1.27b/replays/c-SEA-4.human-hold-161.18-161.30.tsv`.
+
+The group order of 134.0 (footmen 41519, 42667; the same mage; angle
+1.882890) shows the whole cycle:
+
+- 134.000381, first update: the rule runs. The mage is not held, since
+  the nearest footman, 42667, is 4.0645 cells ahead of it along the
+  angle (it would be held below 3.96875) and 41519 4.7933.
+  In its step the mage's place, `W` + (1.1259, -3.4895), is replaced by
+  `W` itself, (8656, -9392), and it searches to that point.
+- 134.030319: this mark sets the countdown to 66 (65 at 134.060257). The
+  gap to 42667 is 3.8364 at 134.060257; without the countdown the mage
+  would be held there.
+- 136.011200: the countdown is at 0 and the group has a new waypoint
+  (angle 3.439338), so the marks are clear: the rule runs and holds the
+  mage (42667 is 0.3341 behind it, 41519 only 0.9813 ahead).
+
+Vector: `game-data/1.27b/replays/c-SEA-4.human-hold-rule-134.00-136.11.tsv`.
 
 One such state, read in `c-SEA-2`: a member whose current local path
 does not end at its goal (its search ended at the closest node,
@@ -776,7 +807,9 @@ one as they arrived.
 
 1. The flagged rule of "Group speed" (0.95 of the leader's speed) and
    the value of the shared limit over several clusters.
-2. The member states that start the 66-update countdown, and how the
+2. The three marks not read (one set by the member's own walk step, one
+   after a high-level search that met something, one of the unit
+   itself) among those that start the 66-update countdown, and how the
    look-ahead decides "blocked" for group members (SPEC-0021).
 3. How a member's own path to its place is searched (members also
    search their own paths; their targets move with the cluster's

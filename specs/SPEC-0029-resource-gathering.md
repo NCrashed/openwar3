@@ -287,6 +287,18 @@ Read in the game, `c-RYP-1` (ticks of queue times, Q(k) < e <= Q(k + 1)):
   the tree's point (range fails, touch passes): walks again (a new
   search at 1315), arrives within range at 1351 and starts there (its
   mark was set at 1309);
+- `c-SEA-4` peon 43345, tree 4064 at (7808, 8128), order of 223.095108:
+  its local path ends at (7920, 8176), where the search touched the
+  tree. At 226.038986 the step ends 13.3 from that point (arrival test
+  of a path point: 0.49 cells = 15.68): end of the path, the tree is
+  touched, so it is marked as arrived without a patience count or draw,
+  stands at (7933.314, 8177.055), 134.57 from the tree's point (outside
+  the reach of 132) and turns the last 0.294. At 226.068924 it arrives
+  by the mark (records 94833 .. 94838); range fails, touch passes, so
+  it walks again (search 226.098862), is 129.92 away at 226.128799 with
+  0.6247 left to turn, and starts the work at 226.158737. Vectors:
+  `c-SEA-4.peon43345-walk-221.87-226.29.tsv`,
+  `c-SEA-4.peon43345-searches-221.87-226.29.tsv`;
 - peasant 4: arrives at tree 22 at 1243 by the give-up mark, 4.4871
   cells from the point, both tests fail: drops the tree; 0.5 s later
   it takes tree 14, arrives at 1351 (range passes), starts at 1357;
@@ -447,6 +459,17 @@ its retry at 1309 (its search of 1315); peasant 0: ground kind until
 997, both from its retry at 997, the gathering kind only from 3183
 (end of its first work) and again from 3985 (after its delivery);
 peasant 4 at 1231 (not arrived) still had the first-walk set.
+
+A move order between two harvest orders takes the worker out of the
+cycle only while the move lasts. Read in `c-SEA-4`, peon 43345, which
+had worked at trees before: moved off a building site (SPEC-0026) from
+221.927536 to 223.010284, its cells are ordinary unit cells; the search
+of its resumed harvest order (223.040222) and the one of the computer
+player's next order to tree 4064 (223.100098) have the gathering kind
+only again, so both touch the tree's gathering layer. The next arrival
+check (226.068924, mark clear) adds the ground kind as after a first
+walk: the search of 226.098862 has both kinds and touches nothing (701
+iterations, one point, the closest cell).
 
 **Workers in the gathering cycle do not block each other.** A
 worker's cells (SPEC-0021, "Occupied cells") block other ground units

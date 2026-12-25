@@ -1153,7 +1153,8 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                             continue;
                         }
                         let speed = div(step, HOMING_STEP);
-                        m.expiry = add(next_clock, div(left, speed));
+                        // From the step's clock (c-SEA-4: the net of 228.329224).
+                        m.expiry = add(s.move_clock, div(left, speed));
                         m.point = to;
                     }
                     let aimed = distance(m.at, m.point);
@@ -1835,12 +1836,10 @@ pub(super) fn spell_hit(
                 super::table::ensnared_again(&mut s, target, &objects, at);
                 return;
             }
-            // Reached at a step of the flight, it stops at the end of that
-            // step's tick (c-SEA-4: ghoul 43329 at 186.246735, at (10752.27,
-            // 5909.13)).
-            if let Some(at) = s.stepped_at {
-                super::movement::stop_at(&mut s, target, at);
-            }
+            // It stops at the end of the tick of the arrival (c-SEA-4: ghoul 43329
+            // at 186.246735, at (10752.27, 5909.13); 42830 at 228.329224, at
+            // (10041.195, 7720.883)).
+            super::movement::stop_at(&mut s, target, at);
             super::table::member_attacked(&mut s, target, h);
             // The hit is answered as any other, with its call for help, before
             // the buff (SPEC-0019, "Retaliation and call for help"; c-SEA-4:

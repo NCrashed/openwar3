@@ -1166,16 +1166,7 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                         add(m.at[0], mul(sub(m.point[0], m.at[0]), k)),
                         add(m.at[1], mul(sub(m.point[1], m.at[1]), k)),
                     ];
-                    // An Ensnare's steps are 21 ticks apart (c-SEA-4: launched at
-                    // 182.529465, 186.037170 and 189.085831, hits at
-                    // 182.634247, 186.246735 and 189.295395).
-                    // PROVISIONAL: read on these three.
-                    let ticks = if m.spell == Some(ENSNARE) {
-                        HOMING_TICKS + 1
-                    } else {
-                        HOMING_TICKS
-                    };
-                    m.homing = Some((step, next + ticks));
+                    m.homing = Some((step, next + HOMING_TICKS));
                 }
                 flying.push(m);
                 continue;
@@ -1774,7 +1765,16 @@ pub(super) fn launch_spell(
                 add(from[0], mul(sub(to[0], from[0]), k)),
                 add(from[1], mul(sub(to[1], from[1]), k)),
             ],
-            Some((step, state.ticks + HOMING_TICKS)),
+            // The steps count from the tick of the flight's clock: one launched
+            // at the very end of a tick from the next (c-SEA-4: nets launched at
+            // 182.529465, 186.042160 and 189.090820, hits at 182.634247,
+            // 186.246735 and 189.295395; the net of 227.979950 at ghoul 42830,
+            // turning at the third step, 228.279923, hits by its timer at
+            // 228.329224).
+            Some((
+                step,
+                state.ticks + HOMING_TICKS + u64::from(from_clock == start),
+            )),
         )
     } else {
         (from, None)

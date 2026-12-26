@@ -364,7 +364,9 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
 - **After the target is gone the checks hand everything once.** When the
   captain's target dies, its small, large (1375 above) and inner checks
   each hand every unit they find at their next run, with an unchanged
-  range. Read in `c-SEA-4`, Human attack captain: troll 35938, the target,
+  range. This holds only when the captain is not sent home by that death:
+  the Undead captain, sent home at 241.117630, handed no known unit at
+  241.5 or 242.0. Read in `c-SEA-4`, Human attack captain: troll 35938, the target,
   dies at 241.117630; the small and the large check hand everything at
   241.500000, the inner one at 242.000000. When only the next target is
   gone, only the small check does so (read in the rule, no case seen).
@@ -1169,7 +1171,12 @@ the timed life buff. A member that already has that order is skipped, so
 usually nothing changes. Seen at 192.0 (Undead), 207.0, 208.0 and 209.0
 (Human; at 207.0 it changed the Blood Mage's order).
 This goes to the members only: the captain's agent gets no new walk and
-keeps the one from its own home order. So the agent makes no 5000 / 800
+keeps the one from its own home order. When not more than a tenth are
+outside the inner range, only the member that left gets an order, `move`
+to the captain unit, with timed life or without (rule read, no case seen).
+More cases, all without an effect: Undead 244.0 (twice), 246.0 and 247.0,
+to 42460 (casting Cannibalize) and the Crypt Lord (already on that order).
+So the agent makes no 5000 / 800
 search and does not depend on that table. Read at 207.0, 208.0 and
 209.0; the budgets of 207.018539 (vector
 `c-SEA-4.human-path-budgets-206.66-207.29.tsv`) show one 5001 charge, for
@@ -1196,6 +1203,26 @@ order follows:
    the captain's last kind of order (here `move`) on the captain unit
    (Blood Mage 204.498779);
 4. inside, no target, the captain there: nothing.
+
+**Idle members on the captain's own 1.0 s timer.** The rules above run
+once, when the order ends. Besides them, each run of the captain's own
+1.0 s timer (just before the range checks of the whole second) does this
+while the captain is more than 500 from its home:
+
+- Every member that has no order at that moment gets the captain's last
+  kind of order on the captain unit: `move` (851986) for a captain walking
+  home.
+- Neither the ranges, nor the member's life, nor timed life matter (read
+  in the rule; the beetle below was inside the inner range).
+- Read in `c-SEA-4`, Undead (vector
+  `c-SEA-4.undead-captain-events-240.95-247.00.tsv`). 241.117630: troll
+  40034 dies, no next target. The six members that had it as target get
+  the stop; the beetle 39552 gets nothing after it (rule 2, life), and the
+  home order leaves it out (timed life). It stands without an order until
+  the timer's next run, 241.995804: `move` to the captain unit in full.
+- At 188.502045 the beetle's target was not the dead troll, so it got no
+  stop and kept its attack-move. At 189.0 .. 193.0 it had an order, and
+  the timer passed it by.
 
 **A member leaves or enters the inner range while the captain has a
 target** (vector `c-SEA-4.captain-calls-182-210.tsv`, both attack
@@ -1262,8 +1289,10 @@ the captain's agent as the target:
   43593 340 + 32 = 372. The same reach ends a segment at a waypoint of
   the route: 43593 stands at 233.239014, 370.07 from the waypoint
   (8400, 8784), and searches on at its next update (vector
-  `c-SEA-4.hunter43593-walk-229.26-235.28.tsv`). The values
-  300 and 50 were read, with no case seen. In some captain state 200 is
+  `c-SEA-4.hunter43593-walk-229.26-235.28.tsv`). The value 50 is
+  confirmed by beetle 39552, reach 66 = 50 + 16 (242.0, vector
+  `c-SEA-4.undead-group-tracks-240.95-247.00.tsv`); 300 was read, with no
+  case seen. In some captain state 200 is
   added to the range (what sets it was not read; not set in 182 .. 210).
   The follow range 300 of SPEC-0019 does not apply here.
 - **The group order on the captain unit.** `AttackMoveKill` gave Crypt

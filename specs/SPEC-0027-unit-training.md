@@ -1527,6 +1527,42 @@ tests above:
 
 The direction from the facing is the general rule for two equal places.
 
+#### Computer footmen order Defend when hit
+
+A footman (`hfoo`) of a computer player reacts to a hit with its ability
+Defend (`Adef`). Read in `c-SEA-4`, 235 .. 257 (vector
+`c-SEA-4.footman-defend-hits-235-257.tsv`, every hit).
+
+- **Which hits.** The ability reacts when its damage factor for the hit's
+  attack type is not 1. By its data that is pierce (`DataA1` 0.5) only;
+  the factor for magic and spells (`DataE1`) is 1, the other attack types
+  have none. The troll's missiles are pierce. The unit's life, the size of
+  the damage (21 .. 25) and the attacker do not matter. The hit of a net
+  is not an attack hit and gives no reaction.
+- **What happens.** If the ability's own timer is not running, the footman
+  orders itself `defend` (852055). At every such hit, the timer is then
+  started anew with 3.0 s. So only the first hit after a pause of 3.0 s
+  makes the order.
+- **The timer's end** orders `undefend` (852056) in the same way: 42667 hit
+  last at 235.584137, end at 238.582901 (queue 238.584137, 3.0 s later).
+- **The order without the research.** Defend needs the research `Rhde`,
+  which this player does not have (no such research was seen; the ability
+  was never on). The reaction does not test this: the order is made, takes
+  one order record and is refused, the record goes at the next clean-up
+  (0.0001 s later). The unit keeps its running order and attack, and the
+  damage stays as it was. The same for `undefend`.
+- **Place in the hit.** For one hit: the attacker is offered as a target,
+  then the choice to move away (above), then the call for help, then this
+  reaction. So the choice to move away is made earlier and does not depend
+  on it: 42667 tested at 235.379562 (order Defend, no move away),
+  235.574158 (neither) and 235.584137 (move away, no Defend order, timer
+  started anew).
+- Other units of the fight have no such ability, so they show no record.
+- Not read: the case with the research done (the data give 0.5 of pierce
+  damage, 30 percent chance to deflect, 0.3 for the speed); whether a
+  footman of a human player has the reaction (most likely not, it needs the
+  ability's automatic mark, which was set on all four footmen here).
+
 ### Cancelling
 
 The order 851976 (`cancel`; from the interface key Escape: replay

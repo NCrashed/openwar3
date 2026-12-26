@@ -6428,8 +6428,32 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         let to = angle(sub(goal[0], here[0]), sub(goal[1], here[1]));
                         real_of(super::facing::angle_difference(to, m.heading)).abs() <= 0.2
                     };
+                    // A move that starts within its reach makes no search: it turns
+                    // to its point and arrives at the update that finds it within
+                    // 0.2 of it (SPEC-0019, "A start within the reach"; c-SEA-4: sea
+                    // turtle 41166 from 251.835342 to 251.960083).
+                    // PROVISIONAL: a lone unit's walk only.
+                    let short = m.order == Order::Point
+                        && m.velocity == [0, 0]
+                        && distance <= real_of(mul(ARRIVAL, ARRIVAL))
+                        && !state.paths.contains_key(&h)
+                        && state
+                            .clusters
+                            .iter()
+                            .find(|c| c.members.contains(&h))
+                            .is_none_or(|c| c.members.len() == 1);
+                    let turned_short = short && {
+                        let to = angle(sub(goal[0], here[0]), sub(goal[1], here[1]));
+                        distance == 0.0
+                            || real_of(super::facing::angle_difference(to, m.heading)).abs()
+                                <= ATTACK_ANGLE
+                    };
                     let mut steer = if turned_near {
                         follow::Steer::Hold
+                    } else if turned_short {
+                        follow::Steer::Arrived
+                    } else if short {
+                        follow::Steer::Stand(goal)
                     } else if held || state.ai_heroes_held.contains(&h) || captain_near {
                         follow::Steer::Stand(goal)
                     } else if state.grid.is_some() {

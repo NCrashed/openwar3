@@ -459,13 +459,14 @@ fn others(state: &State, h: u32) -> Others {
     let to_tree = gathering
         && super::harvest::target_of(state, h).is_some_and(|t| super::harvest::is_tree(state, t));
     if !gathering {
-        // The marker of an attack captain's home goes with its agent once
+        // The marker of a captain's home goes with its agent once
         // that has left it (c-SEA-4: cell (654, 542) open for ghoul 42460's
-        // search of 163.010056, the Undead attack agent out since 162.43).
+        // search of 163.010056, the Undead attack agent out since 162.43; cell
+        // (663, 76) open for footman 38799's sight at 247.494370, the Human
+        // defense agent gone from it).
         let left: Vec<(i32, i32)> = state
             .ai_captains
             .iter()
-            .filter(|&(&k, _)| k >= super::table::ATTACK_CAPTAIN)
             .filter_map(|(k, &home)| {
                 let agent = state.captain_agents.get(k)?;
                 let home =

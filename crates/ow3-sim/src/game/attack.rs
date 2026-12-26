@@ -988,6 +988,8 @@ fn distance(a: [u32; 2], b: [u32; 2]) -> u32 {
 /// that + (-16, -16) for a unit whose footprint class (collision / 32:
 /// below 0.5, below 1.0, below 1.5, more) is odd (c-SBK-1: the kobold
 /// geomancer, collision 31, launching from (-436, -16) at (-420, 0)).
+/// A building is drawn at its place (c-SEA-4: the Orc burrow's shots of 243.966705
+/// .. 254.419968 leave from (9312, 8160)).
 fn drawn_position(state: &State, h: u32) -> [u32; 2] {
     let Some(u) = state.unit(Some(h)) else {
         return [0, 0];
@@ -996,6 +998,7 @@ fn drawn_position(state: &State, h: u32) -> [u32; 2] {
         .data
         .units
         .get(&u.type_id)
+        .filter(|t| !t.building)
         .map_or(0.0, |t| f32::from_bits(t.collision) / 32.0);
     let odd = (0.5..1.0).contains(&r) || r >= 1.5;
     if odd {

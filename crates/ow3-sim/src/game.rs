@@ -3292,6 +3292,14 @@ impl<'a> Game<'a> {
             cast::cannibalize_checks_due(&mut self.state.borrow_mut(), Some(at));
             graveyard::corpses_before(&mut self.state.borrow_mut(), Some(at));
             defend::ends_before(&mut self.state.borrow_mut(), Some(at));
+            // So do the blight checks (c-SEA-4: those of ghouls 33702 and 43414 at q
+            // 253.428665 and 253.429550, before the walks freed at the update).
+            let blight = widgets::first_blight_check(&self.state.borrow())
+                .filter(|&b| f32::from_bits(b) < f32::from_bits(at));
+            if blight.is_some() {
+                widgets::critters_before(&mut self.state.borrow_mut(), blight);
+                widgets::blight_checks_before(&mut self.state.borrow_mut(), Some(at));
+            }
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
             // Ahead of the captains' records that go at the updates (c-SEA-4:
             // footman 42667's 101911 at q 245.898483, 101910, 101590 and 101589

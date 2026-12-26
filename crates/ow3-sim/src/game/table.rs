@@ -3736,6 +3736,8 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         // one's place, taken after the group's order record (c-SEA-4: ghoul
         // 42830's 88137 at 201.430161, 84861 freed first).
         // PROVISIONAL: all of them before the others, read on this one.
+        // On a target of the captain it gets nothing (c-SEA-4: ghoul 42460 at 253.392105,
+        // 254.429947 and 254.998764).
         let (eaters, group): (Vec<_>, Vec<_>) = group.into_iter().partition(|&(_, h)| {
             state
                 .unit(Some(h))
@@ -3760,8 +3762,16 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         let (ready, others): (Vec<u32>, Vec<u32>) = ordered
             .iter()
             .partition(|h| !on_target || state.table.captain_counted.contains(h));
-        let requests: Vec<Vec<u32>> =
-            [ready, others].into_iter().filter(|r| !r.is_empty()).collect();
+        // The request of the group's first member is made first (c-SEA-4: beetle 43808's
+        // record 103955, 103956 of beetle 39552 and the Crypt Lord, both counted, at
+        // 253.392105).
+        // PROVISIONAL: read on this one; at 217.500000 the first member is ready.
+        let ready_first = ordered.first().is_none_or(|h| ready.contains(h));
+        let ready_request = usize::from(!ready_first);
+        let requests: Vec<Vec<u32>> = if ready_first { [ready, others] } else { [others, ready] }
+            .into_iter()
+            .filter(|r| !r.is_empty())
+            .collect();
         let split = requests.len() > 1;
         let mut records: Vec<Option<u32>> = vec![None; requests.len()];
         let mut clusters: Vec<Vec<u32>> = Vec::new();
@@ -3782,7 +3792,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 for r in &mut records {
                     *r = Some(state.table.take(tick, "AI captain: order record"));
                 }
-                for &(_, h) in &eaters {
+                for &(_, h) in eaters.iter().filter(|_| !on_target) {
                     let waiting = state.table.take(tick, "captain: waiting order");
                     if let Some(e) = entries(state, h) {
                         frees.extend(e.order.pop());
@@ -3800,7 +3810,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             // cluster's last member.
             let mut walk = Vec::new();
             if last && split {
-                let limits = if request == 0 { (90, 150) } else { (40, 60) };
+                let limits = if request == ready_request { (90, 150) } else { (40, 60) };
                 for c in super::movement::walk_clusters(state, &requests[request], limits) {
                     let pair = state.table.take_n(tick, 2, "AI captain: walk");
                     let of = c.last().copied().unwrap_or(h);
@@ -13103,6 +13113,35 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
     state.captains_retreating.remove(&key);
     state.ai_attack_points.insert(key, point);
     super::attack_group_ordered(state, key, point, Some(second));
+    // Then the target is offered to each member in group order: one near enough
+    // takes it at once (SPEC-0027, "The members' attack targets"; c-SEA-4: beetle
+    // 43808 at 253.392105, 104003 .. 104009).
+    let tick = state.table.now;
+    // PROVISIONAL: only an enemy that attacks, as in step 5 (`captain_offers_enemy`;
+    // troll 35710, idle at 217.500000, was taken by none of the seven).
+    let starts = if attack_target_of(state, enemy).is_some()
+        || super::burrow::target(state, enemy).is_some()
+    {
+        formation_starts(state, key, &members)
+    } else {
+        Vec::new()
+    };
+    for h in starts {
+        let walk = entries(state, h).map(|e| {
+            e.group_walk = false;
+            std::mem::take(&mut e.captain_walk)
+        });
+        super::movement::captain_target_retaken(state, h, point, Some(enemy));
+        let parts = state.table.take_n(tick, 4, "captain: acquisition");
+        walk_made_at_order(state, h);
+        if let Some(e) = entries(state, h) {
+            e.captain_tasks = parts[..3].to_vec();
+            // The group's walk it had goes at its next update, before the older ones.
+            let gone = walk.into_iter().flatten().map(|w| (tick, w));
+            e.stale.splice(0..0, gone);
+        }
+        state.table.defer(parts[3], "captain: acquisition");
+    }
     // Their target checks start again 0.01 s on, in group order (SPEC-0027;
     // c-SEA-4: six Undead members ordered at q 217.501740, checking at
     // 221.011734 and 220.511734).

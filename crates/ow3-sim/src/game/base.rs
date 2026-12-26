@@ -135,7 +135,7 @@ fn alone(state: &State, player: i32) -> bool {
 
 /// The defense captain of `player` tries to go home: farther than 500 and
 /// without members its agent is put there and gets a walk that only turns it
-/// (c-SEA-4: Orc 103718 .. 103724 at 252.558838). Whether it was put there.
+/// (c-SEA-4: Orc 103721 .. 103724 at 252.558838). Whether it was put there.
 /// PROVISIONAL: a captain with members stays where it is.
 fn home_tried(state: &mut State, player: i32) -> bool {
     let (Some(&home), Some(at)) = (state.ai_captains.get(&player), agent_place(state, player))
@@ -145,13 +145,8 @@ fn home_tried(state: &mut State, player: i32) -> bool {
     if distance(at, home) <= HOME_RANGE || !alone(state, player) {
         return false;
     }
-    let tick = state.table.now;
-    let placing = state.table.take_n(tick, 3, "captain: put at its home");
     walk(state, player, home);
     follow::agent_put_home(state, player, home);
-    for e in placing.into_iter().rev() {
-        state.table.defer(e, "captain: put at its home");
-    }
     true
 }
 

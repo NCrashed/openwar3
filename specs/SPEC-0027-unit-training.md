@@ -709,6 +709,10 @@ vectors
   - **Group not ready.** A member whose order is already on the captain
     unit gets nothing, not even a record. Any other member gets 851988 on
     the captain unit in full. There is no short form here.
+  - The order to the captain unit has the kind of the captain's last group
+    order: 851988 when it attacks, `move` (851986) after it was sent home.
+  - While the retreat state (`CaptainRetreating`) is set there is no
+    ready test: each member gets `move` to the home point.
   - So the full form comes at each change between the two: from formation
     to the captain when a new member joins, and back when the last member
     is counted.
@@ -1298,6 +1302,22 @@ This goes to the members only: the captain's agent gets no new walk and
 keeps the one from its own home order. When not more than a tenth are
 outside the inner range, only the member that left gets an order, `move`
 to the captain unit, with timed life or without (rule read, no case seen).
+The above is the case with the retreat state set. Once the agent is home
+and the state is cleared, the same rule runs the ordinary group step with
+the ready test. Human defense captain, `c-SEA-4` 256.0 and 257.0 (vector
+`c-SEA-4.human-home-orders-255.21-260.00.tsv`; 38346 and 38799 walk home,
+the agent is home since 255.437851):
+- 256.0, inner check, 38346 enters: 2 of 2, a group order. Both already
+  have `move` to the home point and keep it (one record each).
+- 256.0, inner check, 38799 leaves: no order (no captain target).
+- 256.0, outer check, 38799 leaves: 1 of 2 is outside the inner range, so
+  all members get the group step, not ready now: `move` on the captain
+  unit in full for 38346, then 38799. The agent is put beside 38799, at
+  (10288, -9168), and walks home from there.
+- 257.0, inner check, 38799 enters: 2 of 2, a group order. The orders on
+  the captain unit have no point, so both get `move` to the home point in
+  full. 38346 then leaves the inner range only: no order.
+
 More cases, all without an effect: Undead 244.0 (twice), 246.0 and 247.0,
 to 42460 (casting Cannibalize) and the Crypt Lord (already on that order).
 So the agent makes no 5000 / 800

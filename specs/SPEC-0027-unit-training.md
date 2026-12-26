@@ -1177,7 +1177,11 @@ the captain's agent as the target:
   of unit, not identified). The walk's reach is
   this range plus the member's collision size, and the captain adds none.
   Read in the game: footman 42667 and ghoul 42460 124 + 31 = 155, Blood
-  Mage 42608 600 + 32 = 632 (0.6 * 600 + 70 would be 430). The values
+  Mage 42608 600 + 32 = 632 (0.6 * 600 + 70 would be 430), headhunter
+  43593 340 + 32 = 372. The same reach ends a segment at a waypoint of
+  the route: 43593 stands at 233.239014, 370.07 from the waypoint
+  (8400, 8784), and searches on at its next update (vector
+  `c-SEA-4.hunter43593-walk-229.26-235.28.tsv`). The values
   300 and 50 were read, with no case seen. In some captain state 200 is
   added to the range (what sets it was not read; not set in 182 .. 210).
   The follow range 300 of SPEC-0019 does not apply here.

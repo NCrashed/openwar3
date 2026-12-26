@@ -1473,6 +1473,15 @@ the captain's agent as the target:
     241.262329): no touch, a path end, and the counter is drawn (8), since
     the cluster has more than one member. It searches again at the next
     update.
+  - The next two renewals keep the rhythm: 246.197 (goal of 38455 (4583.08,
+    6148.75), the agent's place then) and 251.655716 (goal (4334.21,
+    6014.85)). The agent steps before the group in that update: the goal is
+    its place after the step. The path of 38455 again ends in front of the
+    agent, at (4400, 6032), 68 before the goal; the end is counted as
+    blocked at 252.558838 (7), and the search of the next update reaches the
+    goal. From 252.229523, at 142.6 from its goal, the grunt walks at 0.95
+    of the agent's speed (SPEC-0025). Vector
+    `c-SEA-4.grunt38455-captain-agent-251.00-253.22.tsv`.
   - A member that has arrived there stands and passes the arrival test
     again at every update: no block, no counter, no draw, no search. 43590
     from 236.896408 (11.98 from its goal), 43647 from 236.088089, 38455

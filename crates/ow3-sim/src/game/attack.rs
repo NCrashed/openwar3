@@ -135,6 +135,15 @@ pub(super) fn begin(state: &mut State, h: u32, target: u32, tick: u64, order_id:
     super::table::walk_dropped(state, h);
 }
 
+/// Whether the flight of a missile of a weapon ends in this tick.
+pub(super) fn missile_lands(state: &State) -> bool {
+    let end = add(state.move_clock, crate::timers::TICK);
+    state
+        .missiles
+        .iter()
+        .any(|m| m.spell.is_none() && f32::from_bits(m.expiry) <= f32::from_bits(end))
+}
+
 /// The hits due at this tick, in the order the attacks began.
 pub(super) fn hits(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     fly(vm, state);

@@ -7098,9 +7098,12 @@ fn distance(a: [u32; 2], b: [u32; 2]) -> u32 {
 /// Those of captains `keys` on their way home whose agents are not there yet,
 /// also when the retreat has ended on the way (c-SEA-4: the Human captain's of
 /// 222.000000, there at 223.159973, its walk 93700, 93699 freed at 223.189911).
+/// A defense captain's agent is put at its home and arrives by the turn there
+/// (`base::agent_arrived`; c-SEA-4: the Human one at 255.437851).
 fn agents_going(state: &State, keys: &[i32]) -> Vec<i32> {
     keys.iter()
         .copied()
+        .filter(|&k| k >= super::table::ATTACK_CAPTAIN)
         .filter(|k| state.captains_retreating.contains(k) || follow::agent_homeward(state, *k))
         .filter(|&k| !follow::agent_at_goal(state, k))
         .collect()
@@ -7986,6 +7989,11 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             let period = if target.is_some() { ONE } else { HALF };
             u.next_acquire = add(u.next_acquire, period);
             restarted.push((u.next_acquire, seq, h));
+        }
+        // A peon inside a burrow finds none (c-SEA-4: 41863, 42626 and 42416 beside
+        // beetle 43808 from 255.65).
+        if u.hidden && state.data.units.get(&u.type_id).is_some_and(|t| t.worker) {
+            continue;
         }
         // Nor one stunned (c-SAK-1: kobold 10, stunned from 740, made no
         // switch at its check of 978).
@@ -9215,6 +9223,9 @@ fn retaliate_hit(
     let now = real_of(state.event_time.unwrap_or_else(|| state.timers.time()));
     let swinging_back = |u: &super::Unit| real_of(u.backswing_end) > now;
     let answers = |h: u32| match state.objects.get(&h) {
+        // An Orc Burrow has its own attack (SPEC-0055; c-SEA-4: 41919, hit by
+        // beetle 43808 at 255.647415).
+        Some(Object::Unit(u)) if super::burrow::is_burrow(u.type_id) => false,
         // One that took the attacker in its own response to the same pass
         // answers its call again (c-RZJ-1: footman 7 at 12.909923).
         Some(Object::Unit(u)) if state.reacquire.contains(&h) => u.alive,

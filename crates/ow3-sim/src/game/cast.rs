@@ -1453,7 +1453,14 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         let casting: Vec<(u32, Casting)> = s
             .units
             .iter()
-            .filter_map(|&h| s.unit(Some(h)).and_then(|u| u.casting).map(|c| (h, c)))
+            .filter_map(|&h| {
+                let u = s.unit(Some(h))?;
+                // One dead before its cast point casts nothing (c-SEA-4: troll 39976,
+                // killed at 255.213318, its Ensnare due at 255.369).
+                u.casting
+                    .filter(|c| u.alive || c.effect_at.is_some_and(|e| e < tick))
+                    .map(|c| (h, c))
+            })
             .collect();
         bounces(s, &mut deferred);
         quakes(s);

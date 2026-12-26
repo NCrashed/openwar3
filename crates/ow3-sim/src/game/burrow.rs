@@ -282,7 +282,6 @@ fn target_lost(state: &mut State, h: u32, at: u32) {
 /// Unit `dead` died: the burrows that attack it lose it, and the AI that knows it
 /// at its base forgets it.
 pub(super) fn target_died(state: &mut State, dead: u32) {
-    super::base::enemy_died(state, dead);
     let at = state.event_time.unwrap_or_else(|| state.timers.time());
     let burrows: Vec<u32> = state
         .burrows
@@ -293,6 +292,7 @@ pub(super) fn target_died(state: &mut State, dead: u32) {
     for h in burrows {
         target_lost(state, h, at);
     }
+    super::base::enemy_died(state, dead);
 }
 
 /// Whether `enemy` is within the attack range of burrow `h`.
@@ -331,6 +331,12 @@ pub(super) fn alarms_due(state: &mut State) {
         }
         state.alarms.push((add(at, ALARM_PERIOD.to_bits()), h));
         let enemies = enemies_near(state, h);
+        // The frees given up earlier in the tick come before what it makes (c-SEA-4:
+        // 104296 at 254.869125, before the check of 254.873489).
+        if !enemies.is_empty() {
+            let tick = state.table.now;
+            state.table.flush_due(tick);
+        }
         for &enemy in &enemies {
             told(state, h, enemy, end, at);
         }

@@ -3467,9 +3467,13 @@ impl<'a> Game<'a> {
         // A payment comes at the end of the tick's queue, after its hits
         // (c-SEA-4: footman 43219's launch at q 248.170883 before the payment of
         // Tree 42760 at q 248.172958).
+        // Before a missile that lands, which comes after the queue (c-SEA-4: the
+        // payment at q 256.168854, burrow 41919's missile at 256.170807).
+        // PROVISIONAL: the tick's hits before the payment then come after it.
         let paid_late = {
             let s = self.state.borrow();
             harvest::payment_due(&s) && attack::first_hit_in_tick(&s).is_some()
+                && !attack::missile_lands(&s)
         };
         if !paid_late {
             harvest::pay_mines(&mut self.state.borrow_mut());

@@ -184,12 +184,19 @@ pub(super) fn agent_arrived(state: &mut State, player: i32) -> bool {
     let pair = state.table.attack_pairs.remove(&player);
     let gone: Vec<u32> = walk.into_iter().chain(pair).flatten().collect();
     let put = home_tried(state, player);
+    table::captain_retreats_end(state, Some(player));
     // Among the walks freed there, the newest first.
     state.table.cluster_walks.extend(gone.iter().copied());
     for e in gone.into_iter().rev() {
         state.table.late_frees.push((next, e));
     }
     put
+}
+
+/// Whether a defense captain has unit `h` as the target it took from what its AI
+/// knows.
+pub(super) fn is_target(state: &State, h: u32) -> bool {
+    state.bases.values().any(|b| b.target == Some(h))
 }
 
 /// Unit `dead` died: it is kept no longer.
@@ -205,6 +212,7 @@ pub(super) fn enemy_died(state: &mut State, dead: u32) {
         }
     }
     for player in lost {
+        table::defense_members_stopped(state, player, dead);
         target_gone(state, player);
     }
 }

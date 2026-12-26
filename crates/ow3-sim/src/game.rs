@@ -9074,7 +9074,8 @@ fn agent_spot(state: &State, members: &[u32]) -> Option<[u32; 2]> {
 /// point is not its home (SPEC-0027; c-SEA-4: the Undead 270 x 75 / 92 =
 /// 220.11 at 162.431259 with 3 of 7 counted, 270 at 163.000; the Human 270
 /// at 157.765961, all counted); not on an attack target (270 at
-/// 217.500000 with 4 of 7 counted).
+/// 217.500000 with 4 of 7 counted), nor for a
+/// defense captain (c-SEA-4: the Orc one at 270 from 254.873489).
 pub(super) fn attack_agent_speed(state: &State, key: i32, point: [u32; 2]) -> u32 {
     let members = state.table.captain_members.get(&key);
     let lowest = members
@@ -9099,7 +9100,7 @@ pub(super) fn attack_agent_speed(state: &State, key: i32, point: [u32; 2]) -> u3
         .attack_targets
         .get(&key)
         .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
-    if ready < n && away && !targeted {
+    if key >= table::ATTACK_CAPTAIN && ready < n && away && !targeted {
         div(mul(lowest, i2r(68 + n as i32)), i2r(92))
     } else {
         lowest

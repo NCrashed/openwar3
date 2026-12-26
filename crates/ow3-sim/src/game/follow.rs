@@ -3711,6 +3711,13 @@ pub(super) fn agent_chases(state: &mut State, key: i32, target: u32) {
     }
 }
 
+/// Captain `key`'s agent keeps the goal of its walk: no renewal comes.
+pub(super) fn agent_follows_nothing(state: &mut State, key: i32) {
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.renew_at = 0;
+    }
+}
+
 /// Captain `key`'s agent's walk arrives with no event (`agent_arrivals_due`).
 pub(super) fn agent_quiet(state: &mut State, key: i32) {
     if let Some(agent) = state.captain_agents.get_mut(&key) {

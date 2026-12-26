@@ -64,6 +64,11 @@ pub(super) fn keeps_enemy(state: &State, player: i32) -> bool {
     state.bases.get(&player).is_some_and(|b| b.kept.is_some())
 }
 
+/// The enemy the AI of `player` keeps.
+pub(super) fn kept_by(state: &State, player: i32) -> Option<u32> {
+    state.bases.get(&player)?.kept
+}
+
 /// The target the defense captain of `player` took from what the AI knows.
 pub(super) fn target_of(state: &State, player: i32) -> Option<u32> {
     state.bases.get(&player)?.target

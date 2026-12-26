@@ -11553,6 +11553,11 @@ fn defense_home_moves(state: &mut super::State, key: i32, ready: bool) {
         if let Some(spot) = spot {
             super::movement::captain_home_move(state, h, spot);
             state.captain_walkers.insert(h, super::movement::GROUP_CAPTAIN_REACH);
+            // The walk goes on where it touches the agent (c-SEA-4: footman 38799
+            // beside it from 256.006653, on its order to 257.0).
+            if let Some(m) = state.unit(Some(h)).and_then(|u| u.movement) {
+                state.captain_group_walks.insert(m.given);
+            }
         } else {
             state.captain_walkers.remove(&h);
             super::movement::captain_home_move(state, h, home);
@@ -12720,10 +12725,12 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
 /// and its agent's walk last (SPEC-0027, "The group step: walk first or
 /// members first"; c-SEA-4: 190.248413, 84362 .. 84369).
 fn captain_near(state: &super::State, key: i32) -> bool {
-    let (Some(agent), Some(t)) = (
-        state.captain_agents.get(&key),
-        state.table.attack_targets.get(&key).and_then(|&t| state.unit(Some(t))),
-    ) else {
+    state.table.attack_targets.get(&key).is_some_and(|&t| agent_near(state, key, t))
+}
+
+/// The same with unit `unit`.
+fn agent_near(state: &super::State, key: i32, unit: u32) -> bool {
+    let (Some(agent), Some(t)) = (state.captain_agents.get(&key), state.unit(Some(unit))) else {
         return false;
     };
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -12856,6 +12863,9 @@ struct AfterDeath {
     walking: Vec<u32>,
     /// The same in their backswing: they take nothing.
     swinging: Vec<u32>,
+    /// The dead target itself, the enemy the AI keeps: the agent goes to its place
+    /// and follows nothing (c-SEA-4: troll 39946 at 249.939285).
+    gone: Option<u32>,
 }
 
 /// The group step of attack captain `key` (`captain_step`) after its target's
@@ -12872,6 +12882,7 @@ fn captain_step_after(
         stopped,
         walking,
         swinging,
+        gone,
     } = dead;
     // The backswing of one stopped goes on under its new order (c-SEA-4: beetle
     // 39552 at 232.360840, its backswing's end and new walk at 232.500549).
@@ -12912,6 +12923,8 @@ fn captain_step_after(
         .copied()
         .filter(|&h| !casts(h))
         .collect();
+    let gone = gone.and_then(|d| super::movement::position_at_order(state, d));
+    let goal = gone.unwrap_or(point);
     let off = off_attack(state, key, new, point);
     let full: Vec<u32> = members
         .iter()
@@ -12943,7 +12956,7 @@ fn captain_step_after(
     // 80399 at 181.132370).
     let group_at = state.table.late_frees.len();
     if !near {
-        captain_step_agent(state, key, point);
+        captain_step_agent(state, key, goal);
         let before = captain_agent_walk(state, key);
         let pair = state.table.attack_pairs.remove(&key).unwrap_or_default();
         for e in before.into_iter().rev().chain(pair.into_iter().rev()) {
@@ -13235,13 +13248,16 @@ fn captain_step_after(
     }
     // Last the agent's walk to the target (c-SEA-4: 81584 .. 81586).
     if near {
-        captain_step_agent(state, key, point);
+        captain_step_agent(state, key, goal);
         // Its arrival posts no event: every member holds the attack already
         // (c-SEA-4: the Human agent passing its test at 183.412628 with no
         // record).
         // PROVISIONAL: the reason is a guess.
         super::follow::agent_quiet(state, key);
         super::follow::agent_chases(state, key, new);
+        if gone.is_some() {
+            super::follow::agent_follows_nothing(state, key);
+        }
         let before = captain_agent_walk(state, key);
         if before_update {
             for &e in before.iter().rev() {
@@ -15042,7 +15058,12 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             .filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
         if let Some(next) = next {
             let was = state.table.attack_targets.insert(key, next);
-            let near = captain_near(state, key);
+            // The enemy the AI keeps is the agent's goal first, dead too: it is forgotten
+            // after this step (SPEC-0027, "Which unit the agent goes to").
+            let gone = super::base::kept_by(state, key % ATTACK_CAPTAIN)
+                .is_some_and(|k| k == dead)
+                .then_some(dead);
+            let near = agent_near(state, key, gone.unwrap_or(next));
             if near || !stopped.is_empty() || !walking.is_empty() || !swinging.is_empty() {
                 state.table.attack_next.remove(&key);
                 let again: Vec<u32> =
@@ -15053,6 +15074,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                     stopped,
                     walking,
                     swinging,
+                    gone,
                 };
                 captain_step_after(state, key, near, end_frees, &after);
                 // The walks given up go with the group's at the next update, the

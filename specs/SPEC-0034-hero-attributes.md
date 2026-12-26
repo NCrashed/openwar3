@@ -107,23 +107,95 @@ Read in `c-SEA-4` at 204.498779: Blood Mage 42608 (level 2, STR 18, INT
 
 - **Mana keeps its fraction of the maximum, rounded to a whole number**:
   `round(mana / old maximum * new maximum)`, half up (36.885 / 285 * 315
-  = 40.77 -> 41). `SetHeroInt` adds the difference instead (SPEC-0013).
+  = 40.77 -> 41). `SetHeroInt` with `permanent` true adds the
+  difference instead (SPEC-0013).
 - The regeneration parts of mana (0.05 x INT) and of life (0.05 x STR)
   are both made again, life with the same rate. The old two go 0.0001 s
   later.
 - No draw of the game's main generator.
 
+### Items with attribute bonuses (`AIab`)
+
+An item with an ability of code `AIab` gives its bonus while it is in
+the inventory: `DataA` agility, `DataB` intelligence, `DataC` strength.
+Read in `c-SEA-4` (vector `c-SEA-4.item-pickup-235.070206.tsv`) and in
+test maps ATI1 and ATI2 (`c-ATI.attribute-items.tsv`).
+
+`c-SEA-4`, 235.070206: Crypt Lord 43213 (level 2) picks up 41538, a
+Circlet of Nobility (`cnob`, ability `AIx2`: +2 / +2 / +2).
+
+| value | before | after |
+|---|---|---|
+| strength (all) | 29 | 31 |
+| agility (all) | 15 | 17 |
+| intelligence (all) | 15 | 17 |
+| maximum life | 750 | 800 |
+| life | 730.358 | 779 |
+| life regeneration per s | 1.45 | 1.55 |
+| maximum mana | 225 | 255 |
+| mana | 225 | 255 |
+| mana regeneration per s | 0.75 | 0.85 |
+| armor | 7.5 | 8.1 |
+| damage bonus of the primary attribute | 29 | 31 |
+| attack speed bonus | 0.30 | 0.34 |
+
+- **Own value and bonus** are kept apart: `GetHeroStr(h, false)` is the
+  hero's own value, `GetHeroStr(h, true)` the sum with the bonuses.
+  Several items add up (two crowns: +10).
+- **The sum counts everywhere**, with the same factors as the own value:
+  life, mana, both regenerations, armor, damage of the primary attribute
+  and attack speed. Measured: paladin with +6 agility, 100 damage 60.778
+  -> 55.887 (armor 3.9 -> 5.7) and 1.595 s between attacks instead of
+  1.746; blademaster with +6 agility 1.12 s instead of 1.22; paladin
+  with +6 strength hits for 31 .. 39 where the one without hits for
+  24 .. 32 (before armor).
+- **Display.** The part from the item is a green bonus. Paladin of level
+  1 with +5 / +5 / +5: attributes "22 +5", "13 +5", "17 +5", attack
+  "24 - 34 +5", armor "4 +1.5".
+- **Life and mana keep their fraction of the maximum, rounded to a whole
+  number**, at the gain and at the loss of the item:
+
+      life = max(1, round(life / old maximum * new maximum))
+      mana = round(mana / old maximum * new maximum)
+
+  This is applied to life only if strength changes, and to mana only if
+  intelligence changes (a belt of strength leaves mana as it is, with
+  its fraction). Life at the moment includes the regeneration up to it.
+  Examples: 301.440 of 900 -> 352 of 1050; 352.860 of 1050 -> 302 of
+  900; 128.600 of 450 -> 103 of 360.
+- **The loss never kills.** Where the rounding gives 0 the life becomes
+  1: 0.42 of 775 -> 1 of 650. Mana may become 0: 0.30 of 330 -> 0 of
+  255. The same at the gain: 0.45 of 650 -> 1 of 775.
+- A gain followed by a loss does not give back the exact value: 0.42
+  life becomes 1.
+- The loss was tested with `UnitRemoveItem` and `RemoveItem`. A drop by
+  order and a sale were not tested; they should do the same.
+- **`SetHeroStr`** and its kind set the own value; the bonus stays on
+  top (`SetHeroStr(h, 40, ...)` with +5: 40 and 45). How life changes
+  then depends on `permanent` (SPEC-0013).
+- **Level-up** with an item adds the difference to life and mana (own
+  strength +3: life + 75), as without one.
+- **Death.** The dead hero keeps the item and the bonus (its attributes
+  and maximum life do not change), and so does the revived one:
+  `ReviveHero` gives full life by the maximum with the bonus (1200 of
+  1200).
+- **Objects.** The pick-up takes the item's ability, then the two
+  regeneration parts, mana first, then life. The two old parts are freed
+  0.0001 s later. The records after them belong to the hero's next
+  order.
+
 ## Edge cases
 
 - `GetHeroStr(h, false)` and `GetHeroStr(h, true)` gave the same values
-  in all tests (no items or bonuses).
+  in all tests without items; with items see "Items with attribute
+  bonuses".
 
 ## Open questions
 
 1. Regeneration of life and mana from STR and INT (`StrRegenBonus`,
    `IntRegenBonus`) and its timing.
-2. Attribute bonuses from items and abilities (green numbers), and
-   whether they count for armor, attack speed and damage as above.
+2. (Resolved for items: "Items with attribute bonuses".) Attribute
+   bonuses from other abilities.
 3. (Resolved: the backswing shrinks with agility like the cooldown.)
 4. Skill points and learning abilities, the ability level rule
    (`HeroAbilityLevelSkip`), and the abilities themselves.
@@ -136,6 +208,9 @@ Read in `c-SEA-4` at 204.498779: Blood Mage 42608 (level 2, STR 18, INT
   heroes at levels 1 and 10 attacking paused peasants, ticks of
   `EVENT_UNIT_ATTACKED` and damage events) on 1.27b under Wine,
   2026-10-21.
+- Replay `c-SEA-4` at 235.070206 and test maps ATI1 and ATI2 (attribute
+  items gained and lost, natives, death and revival, attack times, the
+  info panel) on 1.27b under Wine, 2026-12-26.
 
 ## Verification
 
@@ -145,3 +220,5 @@ Read in `c-SEA-4` at 204.498779: Blood Mage 42608 (level 2, STR 18, INT
    ticks apart, damage 24 to 34.
 3. `UnitDamageTarget` of 100 with `ATTACK_TYPE_NORMAL` and
    `DAMAGE_TYPE_NORMAL` on a new paladin: 60.778 life lost.
+4. A paladin of level 5 with life 301.44 of 900 gains `bgst` (+6
+   strength): 352 of 1050. Life 0.5 and `bgst` lost: life 1.

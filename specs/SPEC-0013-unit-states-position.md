@@ -149,7 +149,12 @@ In every such case the unit kept the same state for the whole second
 measured.
 
 **Hero attributes.** `SetHeroStr`, `SetHeroAgi` and `SetHeroInt` take
-effect at once, with or without `permanent` (no difference was seen):
+effect at once. `permanent` decides how life and mana follow. With
+`true` they change by the difference, as below. With `false` they keep
+their fraction of the maximum, rounded to a whole number, as with an
+item (SPEC-0034): life 300 of 650, strength 22 -> 30, `false`: 392 of
+850; mana 100.17 of 255, intelligence 17 -> 30, `false`: 177 of 450.
+The attribute natives return the new value either way.
 
 - Max life is `100 + 25 * strength` and max mana `15 * intelligence` for
   the paladin (base 22 strength: 650; 17 intelligence: 255), with the
@@ -319,7 +324,8 @@ brake from about 11.5 degrees (0.2 radians) before the end, last values
    expected to use the same free-cell test with the pathing map.
 4. How jumps of the hour with a suspended clock decide between night
    and day (above), and the regeneration types `day` and `blight`.
-5. What `permanent` of `SetHeroStr` and its kind changes.
+5. Whether `permanent` of `SetHeroStr` and its kind changes more than
+   the rule for life and mana (for example at a later level-up).
 
 ## Sources
 

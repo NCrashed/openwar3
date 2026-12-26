@@ -3557,9 +3557,11 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
             || super::movement::next_update_after(tick),
             |m| m.next_update,
         );
+        // At the place of the movement it was made for (c-SEA-4: headhunter
+        // 43593's 97673, 97672 at 235.279770, after peon 43277's 98247, 98246).
         if let Some(given) = given {
             for &w in &walk {
-                state.table.walk_key.insert(w, given);
+                state.table.walk_key.entry(w).or_insert(given);
             }
         }
         if let Some(e) = entries(state, h) {

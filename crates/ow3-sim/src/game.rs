@@ -5303,6 +5303,21 @@ fn register_ai_natives(
             Ok(Some(Value::Handle(target)))
         }),
     );
+    // Whether a unit is hidden by an invisibility: at night by its Shadowmeld,
+    // or in a Wind Walk (c-SEA-4: the Orc script gathers its group again every
+    // 3.0 s from 211.264709 on, its target nmrm 36371 hidden for the night).
+    let hidden = state.clone();
+    add(
+        "native UnitInvis takes unit id returns boolean",
+        Rc::new(move |_, args| {
+            let s = hidden.borrow();
+            let invisible = handle(&args[0]).is_some_and(|h| {
+                widgets::hides_at_night(&s, h)
+                    || s.unit(Some(h)).is_some_and(|u| u.alive && u.wind_walk.is_some())
+            });
+            Ok(Some(Value::Boolean(invisible)))
+        }),
+    );
     let attack = state.clone();
     add(
         "native AttackMoveKill takes unit target returns nothing",
@@ -8714,7 +8729,21 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
                 .get(h)
                 .is_none_or(|&r| r == movement::GROUP_CAPTAIN_REACH)
         })
+        // Nor, in a group not ready, those on such an order already (SPEC-0027,
+        // "When a member gets the order in full"; c-SEA-4: the Orc group from
+        // 235.998276 on).
+        .filter(|h| {
+            gathered || state
+                .unit(Some(*h))
+                .and_then(|u| u.movement)
+                .is_none_or(|m| !state.captain_group_walks.contains(&m.given))
+        })
         .collect();
+    // A group not ready goes to its captain in full, out of its formation
+    // (c-SEA-4: the Orc group at 235.264801, a headhunter joining).
+    if !gathered {
+        state.table.captain_formations.remove(&key);
+    }
     for &h in &ordered {
         state.table.ai_captain_moves.retain(|&(_, m)| m != h);
         state.table.ai_captain_moves.push((now, h));

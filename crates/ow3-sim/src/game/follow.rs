@@ -459,26 +459,21 @@ fn others(state: &State, h: u32) -> Others {
     let to_tree = gathering
         && super::harvest::target_of(state, h).is_some_and(|t| super::harvest::is_tree(state, t));
     if !gathering {
-        // The marker of a captain's home goes with its agent once
-        // that has left it (c-SEA-4: cell (654, 542) open for ghoul 42460's
-        // search of 163.010056, the Undead attack agent out since 162.43; cell
-        // (663, 76) open for footman 38799's sight at 247.494370, the Human
-        // defense agent gone from it).
-        let left: Vec<(i32, i32)> = state
-            .ai_captains
-            .iter()
-            .filter_map(|(k, &home)| {
-                let agent = state.captain_agents.get(k)?;
-                let home =
-                    path::cell_of(super::movement::relative(home, min).map(|c| mul(c, CELL)));
-                (path::cell_of(agent.origin.map(|c| mul(c, CELL))) != home).then_some(home)
-            })
+        // A marker is a captain's own agent at its first place: it goes once
+        // no agent is in its cell (c-SEA-4: cell (654, 542) open for ghoul
+        // 42460's search of 163.010056, the Undead attack agent out since
+        // 162.43; cell (663, 76) open for footman 38799's sight at 247.494370,
+        // the Human defense agent gone from it).
+        let held: Vec<(i32, i32)> = state
+            .captain_agents
+            .values()
+            .map(|agent| path::cell_of(to_cells(agent.origin)))
             .collect();
         let markers = state
             .town_markers
             .iter()
             .copied()
-            .filter(|c| !left.contains(c));
+            .filter(|c| held.is_empty() || held.contains(c));
         others.markers.extend(markers.clone());
         others.standing.extend(markers);
     }

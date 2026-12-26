@@ -393,6 +393,25 @@ side of the order point):
 
 Vector: `game-data/1.27b/replays/sea2-blm2443-119.tsv`.
 
+A local path that ends early because it touches the unit it walks to
+(the captain's agent, SPEC-0027 "The group order on the captain unit")
+is such a path too. `c-SEA-4`, Orc attack group, order of 256.265320
+(angle 0.257235, waypoint (4304, 5744); headhunter 43593 of the rear
+rank stands ahead of the whole front rank):
+
+- 256.275269, first update: the rule runs, 43593 is held and turns the
+  rest of its angle. The front members search. The path of grunt 38455
+  to its place (4346.55, 5755.19) ends at (4240, 5712), in front of the
+  agent at (4304, 5744).
+- 256.305115: the test finds that path, no member is held, the countdown
+  is 66. 43593 searches at this update.
+- 258.289886: the countdown is at 0, the test finds an unfinished path
+  again (the one of 43593 itself) and sets 66 once more. So the rule
+  held one member for one update in all of 256.27 .. 260.0.
+
+Vectors: `game-data/1.27b/replays/c-SEA-4.orc-group-every-update-256.24-260.00.tsv`,
+`c-SEA-4.orc-group-searches-256.24-260.00.tsv`.
+
 In test RSP (peasant rank 4, rifleman 2, knight 0, footman 0 side by
 side, order to the south) the knight and footman walked at once, the
 rifleman was held for 18 updates and the peasant for 34, until the

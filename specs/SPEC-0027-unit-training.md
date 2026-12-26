@@ -1549,6 +1549,16 @@ the captain's agent as the target:
     far from its goal, was marked at 237.135910, passed at 237.200775,
     drew at 237.230713 (the agent had gone one cell on), and the same
     again at 237.350464, 237.380402 and 237.410339.
+  - The two together, headhunter 43593 after the order of 256.265320, its
+    place 180 away behind the agent: search at 256.305115, 1 iteration
+    (it touches the agent from its own cell), marked; the arrival test
+    passes by the mark at 256.339935; marked again at 256.369781, passes
+    at 256.399628; at 256.429474 the agent is 3 cells away in y: no
+    touch, the counter is drawn (8). The next search is held by the
+    throttle to 256.608551, the 10th update after the last one
+    (`c-SEA-4.orc-group-every-update-256.24-260.00.tsv`). The touch
+    marks and draws of this group up to 260.0 all fit the rule of 2
+    cells.
   - Which orders use this mode was not read beyond these cases. The calls of
     a single member that left the inner range (also 851988) do not.
 - **The captain's agent in the search.** The local search ends as a

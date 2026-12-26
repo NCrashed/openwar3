@@ -2823,6 +2823,16 @@ impl<'a> Game<'a> {
         self.advance((seconds * 1_000_000.0).round() as u64);
     }
 
+    /// The effects of casts due before the first walk after a swing that ends
+    /// before `limit` come ahead of it (c-SEA-4: the Crypt Lord's beetle at q
+    /// 238.560837, troll 40034's walk at q 238.561386).
+    fn effects_before_walks(&mut self, limit: Option<u32>) {
+        let walk = attack::first_swing_walk(&self.state.borrow(), limit);
+        if let Some(w) = walk {
+            cast::effects_before(&mut self.vm, &self.state, w);
+        }
+    }
+
     /// Moves tasks that went to sleep into the sleep queue.
     fn park(&mut self) {
         // The filters of the crossings of what just ran (SPEC-0049).
@@ -3449,6 +3459,7 @@ impl<'a> Game<'a> {
         // 12.899995 before footman 3's check at that time).
         let check = movement::first_check(&self.state.borrow());
         if let Some(q) = check {
+            self.effects_before_walks(Some(q + 1));
             attack::after_swing_walks(&mut self.state.borrow_mut(), Some(q + 1));
         }
         let mut first_batch = true;
@@ -3482,6 +3493,7 @@ impl<'a> Game<'a> {
                 // The workers out of their mines before it first (c-SEA-4: peon
                 // 42416 at q 174.903458, ghoul 43329's walk at 174.903519).
                 harvest::mines_left_before(&mut self.vm, &self.state, Some(w));
+                self.effects_before_walks(Some(w + 1));
                 attack::after_swing_walks(&mut self.state.borrow_mut(), Some(w + 1));
                 continue;
             }
@@ -3493,6 +3505,7 @@ impl<'a> Game<'a> {
             // the hits of 10.939996).
             if let Some(q) = hit {
                 harvest::mines_left_before(&mut self.vm, &self.state, Some(q));
+                self.effects_before_walks(Some(q + 1));
                 attack::after_swing_walks(&mut self.state.borrow_mut(), Some(q + 1));
             }
             // The hits due with the earliest one.

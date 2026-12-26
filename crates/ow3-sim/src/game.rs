@@ -1665,6 +1665,8 @@ pub struct State {
     /// The group orders given on the captain unit to more than one member
     /// (SPEC-0027, "The group order on the captain unit"), as `Moving::given`.
     captain_group_walks: BTreeSet<u64>,
+    /// Those of them that walk in a formation, to the renewal of their goals.
+    captain_group_renewals: BTreeMap<u64, movement::GroupRenewal>,
     /// The order of each unit moving on its captain and its updates left to
     /// the next renewal of its goal, the place of the captain's agent.
     captain_targets: BTreeMap<u32, (u64, u32)>,
@@ -1987,6 +1989,7 @@ impl State {
             deliver_at_once: BTreeSet::new(),
             captain_walkers: BTreeMap::new(),
             captain_group_walks: BTreeSet::new(),
+            captain_group_renewals: BTreeMap::new(),
             captain_targets: BTreeMap::new(),
             captain_small_seen: BTreeMap::new(),
             agent_arrivals: Vec::new(),

@@ -2332,6 +2332,20 @@ fn decide(
             class,
         )
     });
+    // So has a member of a formation blocked where it touches the captain's
+    // agent it walks to; its path stays (SPEC-0027, "The group order on the
+    // captain unit"; c-SEA-4: the Blademaster at 241.277298, no draw).
+    if shared.captain_group && touches(&shared.captain, at, class) {
+        follow.touching = true;
+        shared.events.push(PathEvent {
+            tick,
+            kind: PathEventKind::Blocked,
+            a: walker.handle,
+            b: None,
+            at: walker.here,
+        });
+        return Steer::Stand(walker.order);
+    }
     if touching_target {
         follow.touching = true;
     } else {

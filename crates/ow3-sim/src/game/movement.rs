@@ -1204,6 +1204,7 @@ pub(super) fn form_clusters_of(
 fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let mut control = BTreeMap::new();
+    renew_captain_groups(state, tick);
     let mut clusters = std::mem::take(&mut state.clusters);
     let grouped: std::collections::BTreeSet<u32> = clusters
         .iter()
@@ -1267,6 +1268,17 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             cluster.angle = angle(sub(w[0], lead[0]), sub(w[1], lead[1]));
             cluster.offsets = super::formation::offsets(&members, cluster.angle);
             send_to_places(state, cluster, min);
+            if let Some(given) = captain_group_of(state, &cluster.members) {
+                let left = captain_group_countdown(state, &cluster.members, cluster.goal);
+                state.captain_group_renewals.insert(
+                    given,
+                    GroupRenewal {
+                        members: cluster.members.clone(),
+                        at: cluster.waypoints[cluster.waypoints.len() - 1],
+                        left,
+                    },
+                );
+            }
         }
         // Who is at its place: by where it stood at its last update, the
         // arrival of its own update seen at the cluster's next step
@@ -1499,6 +1511,128 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
     clusters.retain(|c| c.members.len() > 1);
     state.clusters.extend(clusters);
     control
+}
+
+/// A formation walking to its captain's unit, from its first update on
+/// (`State::captain_group_renewals`).
+pub(super) struct GroupRenewal {
+    /// All its members in the cluster's order, those arrived too.
+    members: Vec<u32>,
+    /// The last waypoint, in cells.
+    at: [u32; 2],
+    /// The updates left to the next renewal of the goals.
+    left: u32,
+}
+
+/// The order of the formation of `members`, when it walks to its captain's
+/// unit.
+fn captain_group_of(state: &State, members: &[u32]) -> Option<u64> {
+    let first = members.first()?;
+    let given = state.unit(Some(*first))?.movement?.given;
+    state.captain_group_walks.contains(&given).then_some(given)
+}
+
+/// The updates to the renewal of a formation's goals, 182 near the captain.
+///
+/// PROVISIONAL: measured from the first member; the one case has all three
+/// near.
+fn captain_group_countdown(state: &State, members: &[u32], goal: [u32; 2]) -> u32 {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    members
+        .first()
+        .and_then(|&h| state.unit(Some(h)))
+        .and_then(|u| u.movement)
+        .map_or(16, |m| countdown(m.origin, relative(goal, min)))
+        + 165
+}
+
+/// Renews the goals of the formations on their way to their captains' units:
+/// after 182 updates the waypoint is the place of the captain's agent, the
+/// formation's line turns with the way there from the old one, and all the
+/// members on the order walk again, those arrived too (SPEC-0027, "The group
+/// order on the captain unit"; c-SEA-4: the Orc group at 240.738419).
+fn renew_captain_groups(state: &mut State, tick: u64) {
+    if !state.update_now {
+        return;
+    }
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let mut renewals = std::mem::take(&mut state.captain_group_renewals);
+    renewals.retain(|&given, group| {
+        group.members.retain(|&h| {
+            state
+                .unit(Some(h))
+                .is_some_and(|u| u.alive && u.movement.is_some_and(|m| m.given == given))
+        });
+        !group.members.is_empty()
+    });
+    for group in renewals.values_mut() {
+        if group.left > 0 {
+            group.left -= 1;
+            continue;
+        }
+        let Some(now) = super::table::captain_key(state, group.members[0])
+            .and_then(|key| state.captain_agents.get(&key))
+            .map(|agent| agent.place_at(state.move_clock))
+        else {
+            continue;
+        };
+        group.left = captain_group_countdown(state, &group.members, absolute(now, min));
+        if grid64(now) == grid64(mul_both(group.at, CELLS_TO_WORLD)) {
+            continue;
+        }
+        let goal = mul_both(now, CELL);
+        let (members, _) = cluster_members(state, &group.members, min);
+        let class = group
+            .members
+            .iter()
+            .filter_map(|&h| state.unit(Some(h)))
+            .map(|u| {
+                crate::path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision))
+            })
+            .max()
+            .unwrap_or(0);
+        let mut waypoints = cluster_path(state, group.at, goal, class);
+        waypoints.insert(0, group.at);
+        let turned = angle(
+            sub(waypoints[1][0], group.at[0]),
+            sub(waypoints[1][1], group.at[1]),
+        );
+        for &h in &group.members {
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                if let Some(m) = u.movement.as_mut() {
+                    m.arrived = false;
+                }
+            }
+        }
+        let cluster = Cluster {
+            members: group.members.clone(),
+            goal: absolute(now, min),
+            first: tick,
+            at_order: Vec::new(),
+            lead: None,
+            current: 1,
+            angle: turned,
+            offsets: super::formation::offsets(&members, turned),
+            waypoints,
+            stall: 0,
+            countdown: 0,
+            updates: ALL_WALK_AFTER,
+            walked: group.members.iter().copied().collect(),
+        };
+        group.at = goal;
+        send_to_places(state, &cluster, min);
+        for h in &cluster.members {
+            if let Some(Object::Unit(u)) = state.objects.get_mut(h) {
+                u.entries.walk_ready = true;
+            }
+        }
+        for old in &mut state.clusters {
+            old.keep(|m| !cluster.members.contains(&m));
+        }
+        state.clusters.retain(|c| !c.members.is_empty());
+        state.clusters.push(cluster);
+    }
+    state.captain_group_renewals = renewals;
 }
 
 /// A member has walked once its speed was above 0.01 cells per second

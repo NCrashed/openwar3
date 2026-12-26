@@ -1517,6 +1517,26 @@ of its workers the job it gave or counted in the previous pass.
   - Its own way back (852018 on 3966) began at 223.010284, at the end of
     the move. That order comes from the unit, not from the AI, and does
     not set the mark.
+- **A marked worker that becomes idle** gets work in that same moment.
+  When a unit of the AI that is in no captain's group loses its last order,
+  can gather wood and is marked as on wood in the latest pass, the AI gives
+  it `smart` (851971) on the tree at the list's cursor, as for a new worker.
+  A worker marked as on gold gets the gold order in the same way (rule
+  read, no case seen). Without a mark nothing happens until the next pass.
+  - `c-SEA-4`: `AddAssault(6, ugho)` of 254.429947 gives 852660 to three
+    ghouls with lumber. The latest Undead pass was before 254.13, the next
+    one is at 257.096039, `HarvestWood(0, 2)`:
+
+    | ghoul | on wood in the latest pass | delivers | then |
+    |---|---|---|---|
+    | 43329 | no | 256.608551 | idle until the pass, tree 6843 |
+    | 41748 | yes | 256.966705 | 851971 on tree 20983 at once |
+    | 38997 | yes | 257.115936 | 851971 on tree 7739 at once |
+
+  - The three trees follow each other in the AI's list. In the pass 43329
+    takes the first of the two places as an idle ghoul, 38997 (carrying
+    lumber) is counted second and marked. 41748 is not reached: it loses
+    the mark and keeps its order.
 - **Idle ghouls come first.** HarvestWood for town 0 starts with one
   step before the count, whatever `n` is (above 0). Every ghoul of the
   AI that is idle (no order), is in no captain's group and has no other
@@ -1588,7 +1608,9 @@ of its workers the job it gave or counted in the previous pass.
   lumber, it gets only the return order 852660, without a target. When
   that order ends at the hall, the load is delivered and the worker is
   idle. It does not go back to a mine or tree by itself, as it does after
-  852017, and waits for the next pass. `c-SEA-4` peasant 42087: farm
+  852017. The AI then gives it a job at once if it is marked for this pass
+  ("A marked worker that becomes idle", below); else it waits for the next
+  pass. `c-SEA-4` peasant 42087: farm
   42939 finished, released at 187.554016 with 8 lumber, 852660;
   delivered at 190.008911, no order; 190.098724 `HarvestWood(0, 15)`
   gives it a tree. (In `c-SEA-2` two such workers, 11051 and 12272,

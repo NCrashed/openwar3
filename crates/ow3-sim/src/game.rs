@@ -3403,6 +3403,15 @@ impl<'a> Game<'a> {
         // first (c-SEA-4: ghoul 33702's at 174.113510 before nsea 40942's
         // wander at 174.113876).
         let first_wander = widgets::first_critter_due(&self.state.borrow());
+        // So do the hits due before it, but for those after the tick's first
+        // check (c-SEA-4: troll 40034's launch at q 240.470749 before nsea
+        // 40782's wander at q 240.473083).
+        if let Some(w) = first_wander {
+            let limit = movement::first_check(&self.state.borrow())
+                .filter(|&c| f32::from_bits(c) < f32::from_bits(w))
+                .unwrap_or(w);
+            attack::hits_before(&mut self.vm, &self.state, Some(limit));
+        }
         if first_wander.is_some() {
             attack::after_swing_walks(&mut self.state.borrow_mut(), first_wander);
         }
@@ -5530,10 +5539,23 @@ fn register_ai_natives(
             Ok(Some(Value::Boolean(retreating)))
         }),
     );
-    // PROVISIONAL: no fight of a group is read; never in combat.
+    // True with a living target or next target of its captain (SPEC-0027, "In
+    // combat"; c-SEA-4: the Undead at 237.430298 .. 240.429062).
+    // PROVISIONAL: the defense captain keeps no targets here, always false.
+    let assault = state.clone();
     add(
         "native CaptainInCombat takes boolean attackCaptain returns boolean",
-        Rc::new(move |_, _| Ok(Some(Value::Boolean(false)))),
+        Rc::new(move |_, args| {
+            let attack = matches!(args[0], Value::Boolean(true));
+            let state = assault.borrow();
+            let key = player + table::ATTACK_CAPTAIN;
+            let fights = attack
+                && [&state.table.attack_targets, &state.table.attack_next]
+                    .iter()
+                    .filter_map(|held| held.get(&key))
+                    .any(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+            Ok(Some(Value::Boolean(fights)))
+        }),
     );
     #[derive(Clone, Copy)]
     struct ProductionPlan {

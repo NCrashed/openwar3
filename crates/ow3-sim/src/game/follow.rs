@@ -3128,8 +3128,10 @@ pub(super) fn agents_before_groups(state: &State) -> Vec<i32> {
 /// The captains whose agents update among the units in this tick, each with
 /// the count of orders of its walk: before the first unit whose order is no newer
 /// (SPEC-0027, "Update order"; c-SEA-4: the Undead agent before all its members
-/// from 201.47). Those with a member on an older walk of its own to the agent; the
-/// others update after the units.
+/// from 201.47). Those with a member on an older walk of its own to the agent, a
+/// defense captain's also with one alone on an older group order (c-SEA-4: the
+/// Human agent, ordered at 249.540115, before footman 38799 of 247.060272 at
+/// 250.577957); the others update after the units.
 pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
     let mut early: Vec<(u64, i32)> = state
         .captain_agents
@@ -3137,7 +3139,11 @@ pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
         .filter(|(key, agent)| {
             let members = state.table.captain_members.get(key).into_iter().flatten();
             members
-                .filter(|&&h| own_captain_walk(state, h))
+                .filter(|&&h| {
+                    own_captain_walk(state, h)
+                        || **key < super::table::ATTACK_CAPTAIN
+                            && super::movement::group_of(state, h).is_none()
+                })
                 .filter_map(|&h| state.unit(Some(h)).and_then(|u| u.movement))
                 .any(|m| m.given <= agent.given)
         })

@@ -8792,10 +8792,13 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
     let Some(point) = target.and_then(|t| state.unit(Some(t))).map(|u| [u.x, u.y]) else {
         return;
     };
-    state.ai_attack_points.insert(key, point);
     if let Some(t) = target {
         state.ai_attack_held.insert(key, t);
     }
+    if table::captain_called_on_target(state, key) {
+        return;
+    }
+    state.ai_attack_points.insert(key, point);
     attack_group_ordered(state, key, point, None);
 }
 
@@ -8808,10 +8811,10 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
 /// day, at 158.0).
 /// PROVISIONAL: detection by the captain's player is not looked at.
 fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
-    // One that has taken an enemy of its own holds the script's no longer
-    // (c-SEA-4: the Undead captain, no order at 195.0).
+    // One on the script's unit as its own target has nothing to test (c-SEA-4: the
+    // Undead captain, no order at 195.0).
     let own = &state.table.attack_targets;
-    state.ai_attack_held.retain(|k, _| !own.contains_key(k));
+    state.ai_attack_held.retain(|k, t| own.get(k) != Some(t));
     let end = f32::from_bits(state.step_end);
     let second = end.floor();
     if bound.is_some_and(|b| second >= f32::from_bits(b))
@@ -8836,6 +8839,12 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
         }
         state.ai_attack_targets.remove(&key);
         state.ai_attack_held.remove(&key);
+        // On a target of its own it gives its group a step on that one (c-SEA-4: the
+        // Undead captain on burrow 41919 at 254.998764, nmrm 36014 asleep, 104577 ..
+        // 104586).
+        if table::captain_called_on_target(state, key) {
+            continue;
+        }
         let from = state.table.late_frees.len();
         let point = state.ai_attack_points.get(&key).copied();
         if let Some(point) = point {
@@ -8869,7 +8878,9 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
     }
     // Its moves go at the order's world time (c-SEA-4: ghoul 33702's walk cut
     // at 162.431261, 0.01996 s after its update).
-    let now = on_target.unwrap_or(state.move_clock);
+    let now = on_target
+        .or(state.captain_second)
+        .unwrap_or(state.move_clock);
     let members: Vec<u32> = state
         .table
         .captain_members

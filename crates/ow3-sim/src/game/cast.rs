@@ -94,7 +94,7 @@ pub struct Casting {
     target: Option<u32>,
     /// The ticks of the effect and of the end of the order; `None` while
     /// the caster walks into range.
-    effect_at: Option<u64>,
+    pub(super) effect_at: Option<u64>,
     end_at: u64,
     /// The queue time of the effect: the start's time plus the cast point.
     effect_q: u32,

@@ -335,7 +335,12 @@ pub(super) fn alarms_due(state: &mut State) {
             told(state, h, enemy, end, at);
         }
         if let Some(&enemy) = enemies.first() {
+            // The captains' agents stop at the check's own time (c-SEA-4: the
+            // Orc one at (4586.117, 6173.354) at 242.873489, 0.0045 s after its
+            // update).
+            let before = state.captain_second.replace(at);
             super::base::alarmed(state, h, enemy);
+            state.captain_second = before;
         }
     }
 }

@@ -44,6 +44,7 @@ macro_rules! native {
 }
 
 mod boards;
+mod burrow;
 mod cast;
 pub use attack::MissileView;
 pub use boards::Button;
@@ -1242,6 +1243,20 @@ pub struct State {
     beetle_checks: BTreeMap<u32, u32>,
     /// The finished Graveyards and their corpses (SPEC-0054).
     graveyards: graveyard::Graveyards,
+    /// The Orc Burrows that called their peons (SPEC-0055).
+    burrows: burrow::Burrows,
+    /// The peons on their way into a burrow, with it and the work they left.
+    boarding: BTreeMap<u32, (u32, Option<harvest::Harvest>)>,
+    /// Those of them that stand in reach of it and go in at their next update.
+    board_stands: BTreeSet<u32>,
+    /// Those that reached it in this update.
+    boarded: Vec<(u32, u32)>,
+    /// The next alarm check of each computer player's building: queue time and
+    /// building (`burrow::alarms_before`).
+    alarms: Vec<(u32, u32)>,
+    /// Per computer player, the enemy it knows at its base and the runs of its
+    /// captain's 1.0 s timer since one was last seen there (SPEC-0027).
+    base_enemies: BTreeMap<i32, (u32, u32)>,
     /// While a timer of the engine runs, the clock of its tick.
     engine_clock: Option<u32>,
     /// The pauses of the computer players' footmen in Defend (SPEC-0027).
@@ -1706,9 +1721,9 @@ pub struct State {
     /// hands every item in range (`table::captain_outer_items`).
     captain_outer_items: BTreeMap<i32, std::collections::BTreeSet<u32>>,
     captain_items_again: std::collections::BTreeSet<i32>,
-    /// The captains whose group is on its way home, with the inner range each
-    /// had then (`CaptainRetreating`; SPEC-0027, "The retreat state").
-    captains_retreating: BTreeMap<i32, u32>,
+    /// The captains whose group is on its way home (`CaptainRetreating`;
+    /// SPEC-0027, "The retreat state").
+    captains_retreating: BTreeSet<i32>,
     /// Their members within the outer range at the last check.
     captain_outer_seen: BTreeMap<i32, std::collections::BTreeSet<u32>>,
     /// The held ghouls walking to their AI's tree (`table::ensnared_wood_ordered`).
@@ -1833,6 +1848,12 @@ impl State {
             picked_events: Vec::new(),
             beetle_checks: BTreeMap::new(),
             graveyards: BTreeMap::new(),
+            burrows: BTreeMap::new(),
+            boarding: BTreeMap::new(),
+            board_stands: BTreeSet::new(),
+            boarded: Vec::new(),
+            alarms: Vec::new(),
+            base_enemies: BTreeMap::new(),
             engine_clock: None,
             defend_timers: BTreeMap::new(),
             cannibalize_checks: BTreeMap::new(),
@@ -2005,7 +2026,7 @@ impl State {
             captain_small_items: BTreeMap::new(),
             captain_outer_items: BTreeMap::new(),
             captain_items_again: std::collections::BTreeSet::new(),
-            captains_retreating: BTreeMap::new(),
+            captains_retreating: BTreeSet::new(),
             captain_outer_seen: BTreeMap::new(),
             ensnared_wood: BTreeSet::new(),
             captain_goal_override: BTreeMap::new(),
@@ -3504,6 +3525,9 @@ impl<'a> Game<'a> {
             if let Some(w) = walk {
                 // The workers out of their mines before it first (c-SEA-4: peon
                 // 42416 at q 174.903458, ghoul 43329's walk at 174.903519).
+                // And the workers turning back from their trees (c-SEA-4: peasant
+                // 33135 before footman 43219's walk at 242.908905).
+                harvest::trees_hit_before(&mut self.vm, &self.state, Some(w), true);
                 harvest::mines_left_before(&mut self.vm, &self.state, Some(w));
                 self.effects_before_walks(Some(w + 1));
                 attack::after_swing_walks(&mut self.state.borrow_mut(), Some(w + 1));
@@ -5538,7 +5562,7 @@ fn register_ai_natives(
         "native CaptainRetreating takes nothing returns boolean",
         Rc::new(move |_, _| {
             let key = player + table::ATTACK_CAPTAIN;
-            let retreating = assault.borrow().captains_retreating.contains_key(&key);
+            let retreating = assault.borrow().captains_retreating.contains(&key);
             Ok(Some(Value::Boolean(retreating)))
         }),
     );
@@ -6371,6 +6395,8 @@ fn register_ai_natives(
                 .rev()
                 .copied()
                 .filter(|h| !gold_workers.borrow().contains(h))
+                // Nor one called into a burrow (SPEC-0055).
+                .filter(|h| !state.boarding.contains_key(h))
                 .filter(|&h| {
                     state.unit(Some(h)).is_some_and(|u| {
                         // A repeated pass may replace a moving worker's
@@ -6480,9 +6506,18 @@ fn register_ai_natives(
             }
             for worker in workers {
                 let mut worker = worker;
-                if repeat && harvest::carried(&state, worker).is_some() {
+                // One with lumber gets the order itself (c-SEA-4: peon 43261 at
+                // 243.098511, 101228 .. 101246).
+                if repeat
+                    && matches!(
+                        harvest::carried(&state, worker),
+                        Some((harvest::Resource::Gold, _))
+                    )
+                {
                     let slot = state.units.iter().rev().copied().find(|&h| {
                         !gold_workers.borrow().contains(&h)
+                            && harvest::can_harvest(&state, h, mine)
+                            && !state.boarding.contains_key(&h)
                             && state.unit(Some(h)).is_some_and(|u| {
                                 u.owner == player
                                     && u.alive
@@ -6618,6 +6653,7 @@ fn register_ai_natives(
                 .rev()
                 .copied()
                 .filter(|h| !wood_workers.borrow().contains(h))
+                .filter(|h| !state.boarding.contains_key(h))
                 .filter(|&h| {
                     // A ghoul carrying lumber counts without the mark (SPEC-0029;
                     // c-SEA-4: 41748 at 225.095947).
@@ -6691,6 +6727,7 @@ fn register_ai_natives(
                 .rev()
                 .copied()
                 .filter(|h| !wood_workers.borrow().contains(h))
+                .filter(|h| !state.boarding.contains_key(h))
                 .filter_map(|h| {
                     let worker = state.unit(Some(h)).is_some_and(|u| {
                         let data_worker =
@@ -8731,7 +8768,11 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
     state.captain_targets_at = second.to_bits();
     let held: Vec<(i32, u32)> = state.ai_attack_held.iter().map(|(&k, &t)| (k, t)).collect();
     for (key, target) in held {
-        if state.captains_retreating.contains_key(&key) {
+        // Nor while its AI knows an enemy at its base (c-SEA-4: the Orc captain
+        // keeps nmrm 36371 at 244.999557 .. 248.996246, not at 249.999161).
+        if state.captains_retreating.contains(&key)
+            || state.base_enemies.contains_key(&(key - table::ATTACK_CAPTAIN))
+        {
             continue;
         }
         let alive = state.unit(Some(target)).is_some_and(|u| u.alive);
@@ -8751,6 +8792,7 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
             state.late_due.extend(due.into_iter().map(|(_, e)| e));
         }
     }
+    burrow::base_enemies_aged(state);
     table::captain_idle_called_home(state, second.to_bits());
 }
 
@@ -8758,6 +8800,11 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
 /// whole group with a target taken at queue time `on_target`.
 fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target: Option<u32>) {
     let player = key - table::ATTACK_CAPTAIN;
+    // The agent of a group not ready is left where it is while the AI knows an
+    // enemy at its base (SPEC-0027, "The group order on the captain unit";
+    // c-SEA-4: the Orc orders of 242.873489, 244.266083 and 245.873489, 101149 ..
+    // 101152 the first).
+    let placed = !state.base_enemies.contains_key(&player);
     let from = state.table.late_frees.len();
     let speed = attack_agent_speed(state, key, point);
     if let Some(&home) = state.ai_captains.get(&key) {
@@ -8820,13 +8867,13 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
     // Human one of 157.765961, its group gathered, stays). The members'
     // group goal is then that place (c-SEA-4: the Crypt Lord, 33702 and
     // 42460 laid out round (9008, 4752) at 162.441238).
-    let spot = (!gathered).then(|| agent_spot(state, &members)).flatten();
+    let spot = (!gathered && placed).then(|| agent_spot(state, &members)).flatten();
     // Only then does the agent lead the group's walk (c-SEA-4: no cap on
     // the Human Blood Mage at 300 in 160.8 .. 161.3, its group gathered at
     // 157.765961).
     if spot.is_some() {
         state.agent_leads.insert(key);
-    } else {
+    } else if placed || gathered {
         state.agent_leads.remove(&key);
     }
     if let Some(spot) = spot {

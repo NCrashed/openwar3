@@ -370,6 +370,11 @@ pub(super) fn order_harvest(state: &mut State, h: u32, target: u32) -> bool {
     g.origin = None;
     g.next_hit = None;
     g.back_at = None;
+    // Nor does its last swing go on (c-SEA-4: peon 43261, sent to gold from its
+    // tree at 243.098511, takes no other tree at 243.33).
+    g.swing_end = None;
+    g.pause_end = None;
+    g.switch_at = None;
     g.retries = 0;
     // On its way to the tree again, its cells the cycle's (SPEC-0029, "Which
     // cells a gathering worker's checks meet"; c-SEA-4: ghoul 42894, taken from
@@ -472,6 +477,25 @@ fn set(state: &mut State, h: u32, g: Option<Harvest>) {
 
 fn get(state: &State, h: u32) -> Option<Harvest> {
     state.unit(Some(h)).and_then(|u| u.harvest)
+}
+
+/// Worker `h` leaves its work for an order of another kind: it waits at no mine
+/// and stands at no paying one. The work it left, with its load.
+pub(super) fn work_left(state: &mut State, h: u32) -> Option<Harvest> {
+    let left = get(state, h);
+    state.ai_mine_waiting.remove(&h);
+    for mine in state.mines.values_mut() {
+        mine.waiting.retain(|&w| w != h);
+        mine.starting.retain(|&(w, _)| w != h);
+    }
+    paid_order_given(state, h, false);
+    set(state, h, None);
+    left
+}
+
+/// Worker `h` has the work `left` again that `work_left` took from it.
+pub(super) fn work_again(state: &mut State, h: u32, left: Option<Harvest>) {
+    set(state, h, left);
 }
 
 /// Whether `h` is still on its automatic game-start computer harvest before
@@ -1281,6 +1305,9 @@ pub(super) fn first_building_step(state: &State) -> Option<u32> {
 /// building takes one object, kept until the game is torn down; the user's
 /// and the neutral players' buildings take none.
 pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
+    super::burrow::stand_downs_before(state, before);
+    super::burrow::alarms_before(state, before);
+    super::burrow::battles_before(state, before);
     let now = add(state.move_clock, crate::timers::TICK);
     let due = |at: u32| {
         f32::from_bits(at) <= f32::from_bits(now)
@@ -1297,7 +1324,7 @@ pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
     }
     state.building_steps.retain(|&(at, _)| !due(at));
     steps.sort_by(|a, b| f32::from_bits(a.0).total_cmp(&f32::from_bits(b.0)));
-    for (_, h) in steps {
+    for (at, h) in steps {
         let Some(u) = state.unit(Some(h)).filter(|u| u.alive) else {
             continue;
         };
@@ -1309,6 +1336,7 @@ pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
         if computer {
             let tick = state.table.now;
             state.table.take(tick, "building: first alarm check");
+            super::burrow::alarm_started(state, h, at);
         }
     }
 }
@@ -1822,7 +1850,7 @@ fn wait_fails_due(state: &mut State) {
     }
 }
 
-fn hide(state: &mut State, h: u32, hidden: bool) {
+pub(super) fn hide(state: &mut State, h: u32, hidden: bool) {
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.hidden = hidden;
     }

@@ -1440,6 +1440,7 @@ pub(super) fn kill_unit(
         super::table::captain_target_died(&mut state.borrow_mut(), h);
         super::movement::target_died(&mut state.borrow_mut(), h);
         super::table::target_died(&mut state.borrow_mut(), h);
+        super::burrow::target_died(&mut state.borrow_mut(), h);
         super::table::unit_died(&mut state.borrow_mut(), h);
         super::graveyard::ended(&mut state.borrow_mut(), h);
     }

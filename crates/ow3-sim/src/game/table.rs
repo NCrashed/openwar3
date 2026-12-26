@@ -1427,6 +1427,9 @@ pub struct UnitEntries {
     /// A newly completed AI-paid worker has not yet accepted its first gold
     /// assignment.
     pub ai_paid_worker_unassigned: bool,
+    /// A peon's place part: goes as it is put into a burrow, made anew as it
+    /// comes out (SPEC-0055).
+    pub(super) place_part: Option<u32>,
     /// The objects a computer's unit keeps of its tail (`computer_tail`):
     /// the first two and, for a unit not a worker, the last.
     pub computer_kept: Vec<u32>,
@@ -2689,6 +2692,9 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
         u.entries = UnitEntries {
             id: Some(id),
             death,
+            // (c-SEA-4: 57007 of peon 42019, made 56989 .. 57010, freed at
+            // 243.707336.)
+            place_part: super::burrow::is_peon(type_id).then(|| entries[count - 4]),
             computer_kept: std::mem::take(&mut state.table.computer_kept),
             walk_ready: state.table.wood_walk_ready.contains_key(&h),
             walk: state
@@ -3461,6 +3467,39 @@ pub(super) fn captain_key(state: &super::State, h: u32) -> Option<i32> {
     } else {
         owner
     })
+}
+
+/// Peon `h` goes into a burrow: its place part, given up.
+pub(super) fn place_left(state: &mut super::State, h: u32) -> Option<u32> {
+    entries(state, h).and_then(|e| e.place_part)
+}
+
+/// Peon `h` comes out of a burrow: its place part, made anew.
+pub(super) fn place_taken(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let part = state.table.take(tick, "burrow: place part");
+    if let Some(e) = entries(state, h) {
+        let old = e.place_part.replace(part);
+        // At its death it goes in the old one's turn.
+        for entry in e.corpse.iter_mut().filter(|entry| Some(**entry) == old) {
+            *entry = part;
+        }
+    }
+}
+
+/// Unit `h`'s order gives way to one with the kept records `kept`: the old
+/// one's records, in the order they go.
+pub(super) fn order_replaced(state: &mut super::State, h: u32, kept: Vec<u32>) -> Vec<u32> {
+    entries(state, h)
+        .map(|e| {
+            let mut old: Vec<u32> = std::mem::take(&mut e.harvest_arrive)
+                .into_iter()
+                .rev()
+                .collect();
+            old.extend(std::mem::replace(&mut e.order, kept));
+            old
+        })
+        .unwrap_or_default()
 }
 
 /// Unit `h` taken into its AI's assault group is ordered to the attack
@@ -11227,7 +11266,7 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
         // A member that left the inner range while the captain has a target it
         // does not attack itself is called to the captain (SPEC-0027; c-SEA-4:
         // footman 42667 and the Blood Mage at 197.0).
-        if targeted && owner >= ATTACK_CAPTAIN && !state.captains_retreating.contains_key(&owner) {
+        if targeted && owner >= ATTACK_CAPTAIN && !state.captains_retreating.contains(&owner) {
             let target = state.table.attack_targets.get(&owner).copied();
             for (h, entered) in reports {
                 let at = second.to_bits();
@@ -11759,22 +11798,30 @@ pub(super) fn captain_retreats_end(state: &mut super::State, only: Option<i32>) 
     let ended: Vec<i32> = state
         .captains_retreating
         .iter()
-        .filter(|&(&key, _)| only.is_none_or(|k| k == key))
-        .filter(|&(&key, &inner)| {
+        .filter(|&&key| only.is_none_or(|k| k == key))
+        .filter(|&&key| {
             let Some(agent) = state.captain_agents.get(&key) else {
                 return true;
             };
             let at = super::movement::absolute(agent.origin, min);
             let home = captain_attack_home(state, key - ATTACK_CAPTAIN);
             let members = state.table.captain_members.get(&key).map_or(0, |m| m.len());
-            let inside = captain_within(state, key, f32::from_bits(inner)).len();
+            let inside = captain_within(state, key, captain_inner(state, key)).len();
             home.is_some_and(|h| near(at, h, 500.0)) && inside >= members / 2
         })
-        .map(|(&key, _)| key)
+        .copied()
         .collect();
     for key in ended {
         state.captains_retreating.remove(&key);
     }
+}
+
+/// The inner range of captain `key`, by the members it has now (c-SEA-4: the
+/// Undead's 900 at 244.0 .. 247.0 with 4 left of 8; 875 at 194.0 with 3, the
+/// Crypt Lord, 32 in size, back in it from 893.4).
+fn captain_inner(state: &super::State, key: i32) -> f32 {
+    let members = state.table.captain_members.get(&key).map_or(0, |m| m.len());
+    800.0 + 25.0 * members.min(7) as f32
 }
 
 /// The members of captain `key` within its outer range, 200 more than the
@@ -11866,7 +11913,7 @@ fn captain_member_moved(state: &mut super::State, h: u32, home: [u32; 2]) {
 /// 100860 .. 100876).
 pub(super) fn captain_idle_called_home(state: &mut super::State, second: u32) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
-    let going: Vec<i32> = state.captains_retreating.keys().copied().collect();
+    let going: Vec<i32> = state.captains_retreating.iter().copied().collect();
     for key in going {
         let Some(home) = captain_attack_home(state, key - ATTACK_CAPTAIN) else {
             continue;
@@ -11957,9 +12004,9 @@ fn captain_home_repeated(state: &mut super::State, key: i32) {
 /// PROVISIONAL: members with other orders are left as they are.
 fn captain_strays(state: &mut super::State) {
     let tick = state.table.now;
-    let going: Vec<(i32, u32)> = state.captains_retreating.iter().map(|(&k, &r)| (k, r)).collect();
-    for (key, inner) in going {
-        let inner = f32::from_bits(inner);
+    let going: Vec<i32> = state.captains_retreating.iter().copied().collect();
+    for key in going {
+        let inner = captain_inner(state, key);
         let near = captain_outer(state, key, inner);
         let seen = state.captain_outer_seen.insert(key, near.clone()).unwrap_or_default();
         let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
@@ -11974,7 +12021,11 @@ fn captain_strays(state: &mut super::State) {
                     .unit(Some(h))
                     .and_then(|u| u.casting)
                     .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER);
-                if !eats && state.captain_walkers.contains_key(&h) {
+                // Not one with timed life (c-SEA-4: beetle 39552 at 244.000000).
+                let timed = state
+                    .unit(Some(h))
+                    .is_some_and(|u| super::cast::is_summon_type(state, u.type_id));
+                if !eats && !timed && state.captain_walkers.contains_key(&h) {
                     captain_home_again(state, key, h);
                 }
                 if !eats {
@@ -12141,7 +12192,7 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
     // 0: a captain on its way home does nothing; 0a: nor does one with a creep
     // asleep that its script did not name (c-SEA-4: trolls 39976 and 39946 at
     // 234.000000).
-    if state.captains_retreating.contains_key(&key) {
+    if state.captains_retreating.contains(&key) {
         return false;
     }
     let creep = state.unit(Some(enemy)).is_some_and(|u| u.owner >= 12);
@@ -13919,7 +13970,7 @@ fn captain_calls_idle(state: &super::State, key: i32, h: u32) -> bool {
     let inner = 800.0 + 25.0 * members.len().min(7) as f32;
     members.contains(&h)
         && (!captain_within(state, key, inner).contains(&h)
-            || (state.captains_retreating.contains_key(&key)
+            || (state.captains_retreating.contains(&key)
                 && !super::follow::agent_at_goal(state, key)))
 }
 
@@ -14005,7 +14056,7 @@ pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
             .attack_targets
             .get(key)
             .is_some_and(|&t| t != dead && alive(state, t));
-        if other && !state.captains_retreating.contains_key(key) {
+        if other && !state.captains_retreating.contains(key) {
             members.extend(list.iter().copied());
         }
     }
@@ -14271,12 +14322,9 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         if let Some(home) = home {
             // Sent home, its checks hand nothing again.
             state.table.captain_hands_all.remove(&key);
-            // With the inner range of the group it had (c-SEA-4: 975 still at
-            // 194.0, with 3 members left).
-            // PROVISIONAL: when the range follows the members is not read.
             if !members.is_empty() {
                 let inner = 800.0 + 25.0 * members.len().min(7) as f32;
-                state.captains_retreating.insert(key, inner.to_bits());
+                state.captains_retreating.insert(key);
                 let near = captain_outer(state, key, inner);
                 state.captain_outer_seen.insert(key, near);
                 captain_retreats_end(state, Some(key));
@@ -14826,7 +14874,7 @@ pub(super) fn captain_item_handed(state: &mut super::State, key: i32, item: u32,
 /// the one behind it too, and it gets `move` on the captain as a member
 /// without an order. Returns whether the captain is on its way home.
 pub(super) fn captain_item_picked_home(state: &mut super::State, h: u32) -> bool {
-    let Some(key) = captain_key(state, h).filter(|k| state.captains_retreating.contains_key(k))
+    let Some(key) = captain_key(state, h).filter(|k| state.captains_retreating.contains(k))
     else {
         return false;
     };
@@ -15597,7 +15645,7 @@ pub(super) fn ensnare_ended(state: &mut super::State, h: u32) {
 /// PROVISIONAL: built for a captain on its way home; a member of a group
 /// with a target gets its order from the group's next one.
 fn held_order_resumed(state: &mut super::State, h: u32) {
-    if !captain_key(state, h).is_some_and(|k| state.captains_retreating.contains_key(&k)) {
+    if !captain_key(state, h).is_some_and(|k| state.captains_retreating.contains(&k)) {
         return;
     }
     let Some(u) = state.unit(Some(h)) else {
@@ -15654,12 +15702,7 @@ pub(super) fn captain_member_strays(state: &super::State, h: u32) -> bool {
         if key < ATTACK_CAPTAIN || !state.captain_agents.contains_key(&key) {
             return false;
         }
-        let n = state.table.captain_members.get(&key).map_or(0, |m| m.len());
-        let inner = state
-            .captains_retreating
-            .get(&key)
-            .map_or(800.0 + 25.0 * n.min(7) as f32, |&r| f32::from_bits(r));
-        !captain_within(state, key, inner).contains(&h)
+        !captain_within(state, key, captain_inner(state, key)).contains(&h)
     })
 }
 

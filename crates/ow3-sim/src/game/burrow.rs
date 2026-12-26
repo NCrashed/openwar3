@@ -1,0 +1,705 @@
+//! The Orc Burrow and the peons it calls (SPEC-0055), and the repeated alarm
+//! of the computer players' buildings that calls them (SPEC-0026, "The later
+//! alarm checks").
+
+use super::movement::{self, Order};
+use super::{Object, State, harvest, table};
+use ow3_math::{add, div, mul, sub};
+use std::collections::BTreeMap;
+
+const BURROW: i32 = i32::from_be_bytes(*b"otrb");
+const PEON: i32 = i32::from_be_bytes(*b"opeo");
+/// The order a called peon has (`board`).
+const ORDER_BOARD: i32 = 852_043;
+/// `Aalr`: the period and range of a building's alarm.
+const ALARM_PERIOD: f32 = 3.0;
+const ALARM_RANGE: f32 = 800.0;
+/// The range within which an attacked unit's call for help reaches the burrow.
+const CALL_RANGE: f32 = 900.0;
+/// `Abun`: the places.
+const PLACES: usize = 4;
+/// `Abtl`: the range of the call, the stand-down time and the time left from
+/// which a new call is made.
+const PEON_RANGE: f32 = 2000.0;
+const STAND_DOWN: f32 = 10.0;
+const CALL_AGAIN: f32 = 5.0;
+/// The path cost limit of a called peon.
+const COST_LIMIT: u32 = 384;
+/// The range a peon enters within, before both collision sizes (`Rng1`).
+const BOARD_RANGE: f32 = 120.0;
+/// The first acquisition check after the first peon enters or a target is
+/// lost, and the first swing after an acquisition.
+const CHECK_AFTER: f32 = 0.01;
+const SWING_AFTER: f32 = 0.1;
+/// The period of the checks without a target and with one.
+const CHECK_IDLE: f32 = 0.5;
+const CHECK_TARGET: f32 = 1.0;
+/// The life of the kept records of the burrow's own order.
+const CALL_KEPT: f32 = 0.505;
+
+/// A burrow: its passengers in the order of their places and the expiry of its
+/// stand-down timer.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Burrow {
+    pub(super) inside: Vec<u32>,
+    stand_down: Option<u32>,
+    /// The passengers' records.
+    passengers: Vec<u32>,
+    battle: Battle,
+}
+
+/// The attack of a burrow with peons inside. All times are queue times.
+#[derive(Clone, Debug, Default)]
+struct Battle {
+    /// The next acquisition check.
+    check: Option<u32>,
+    target: Option<u32>,
+    /// The end of the cooldown.
+    cooldown: Option<u32>,
+    /// The start of the first swing at a target taken after the cooldown.
+    swing: Option<u32>,
+    /// The damage point of the swing under way.
+    launch: Option<u32>,
+    /// The attack's records kept to the loss of the target, and those of the
+    /// target itself.
+    order: Vec<u32>,
+    aim: Vec<u32>,
+}
+
+/// What comes next in a burrow's attack.
+#[derive(Clone, Copy)]
+enum Step {
+    Launch,
+    Swing,
+    Check,
+}
+
+impl Battle {
+    /// The earliest step.
+    fn next(&self) -> Option<(u32, Step)> {
+        // A swing waits for the cooldown.
+        let swing = match (self.swing, self.cooldown) {
+            (Some(s), Some(c)) if real(c) > real(s) => Some(c),
+            (Some(s), _) => Some(s),
+            (None, c) => c,
+        };
+        [
+            self.launch.map(|t| (t, Step::Launch)),
+            swing.map(|t| (t, Step::Swing)),
+            self.check.map(|t| (t, Step::Check)),
+        ]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| real(a.0).total_cmp(&real(b.0)))
+    }
+}
+
+pub(super) type Burrows = BTreeMap<u32, Burrow>;
+
+fn real(bits: u32) -> f32 {
+    f32::from_bits(bits)
+}
+
+fn collision(state: &State, h: u32) -> f32 {
+    state
+        .unit(Some(h))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .map_or(0.0, |t| real(t.collision))
+}
+
+fn distance(state: &State, a: u32, b: u32) -> f32 {
+    match (state.unit(Some(a)), state.unit(Some(b))) {
+        (Some(a), Some(b)) => {
+            let (dx, dy) = (sub(a.x, b.x), sub(a.y, b.y));
+            real(add(mul(dx, dx), mul(dy, dy))).sqrt()
+        }
+        _ => f32::INFINITY,
+    }
+}
+
+/// Whether a unit of this type is a burrow: its checks are its own
+/// (`battles_before`), none with nobody inside (SPEC-0055, "The attack by the
+/// number of peons").
+pub(super) fn is_burrow(type_id: i32) -> bool {
+    type_id == BURROW
+}
+
+/// Whether a unit of this type is a peon, which a burrow takes.
+pub(super) fn is_peon(type_id: i32) -> bool {
+    type_id == PEON
+}
+
+/// The target of burrow `h`.
+pub(super) fn target(state: &State, h: u32) -> Option<u32> {
+    state.burrows.get(&h).and_then(|b| b.battle.target)
+}
+
+/// The attack speed factor with `inside` peons.
+fn factor(inside: usize) -> u32 {
+    (1.0 + inside as f32).to_bits()
+}
+
+/// The steps of the burrows' attacks due in this tick before queue time
+/// `before` (all without it), in the order of their times.
+///
+/// PROVISIONAL: a check comes ahead of the other units' checks of the tick.
+pub(super) fn battles_before(state: &mut State, before: Option<u32>) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    // Bounded: a step sets its own timer on.
+    for _ in 0..64 {
+        let first = state
+            .burrows
+            .iter()
+            .filter_map(|(&h, b)| b.battle.next().map(|(at, step)| (at, step, h)))
+            .filter(|&(at, ..)| {
+                real(at) <= real(end) && before.is_none_or(|b| real(at) < real(b))
+            })
+            .min_by(|a, b| real(a.0).total_cmp(&real(b.0)));
+        let Some((at, step, h)) = first else {
+            return;
+        };
+        if state.unit(Some(h)).is_none_or(|u| !u.alive) {
+            state.burrows.remove(&h);
+            continue;
+        }
+        match step {
+            Step::Check => checked(state, h, at),
+            Step::Swing => swung(state, h, at),
+            Step::Launch => {
+                let target = target(state, h);
+                if let Some(b) = state.burrows.get_mut(&h) {
+                    b.battle.launch = None;
+                }
+                if let Some(target) = target {
+                    super::attack::burrow_launch(state, h, target, at);
+                }
+            }
+        }
+    }
+}
+
+/// An acquisition check of burrow `h`: a target taken makes the attack's ten
+/// records, the last one transient; a better one than the present the two of
+/// the target (c-SEA-4: 101437 .. 101446 at 243.717224, 101583, 101584 at
+/// 244.216187).
+fn checked(state: &mut State, h: u32, at: u32) {
+    let tick = state.table.now;
+    let current = target(state, h);
+    let period = if current.is_some() {
+        CHECK_TARGET
+    } else {
+        CHECK_IDLE
+    };
+    let found = movement::standing_target(state, h, current);
+    let (mut order, mut aim) = (Vec::new(), Vec::new());
+    if found.is_some() {
+        if current.is_some() {
+            aim = state.table.take_n(tick, 2, "burrow: target");
+        } else {
+            order = state.table.take_n(tick, 10, "burrow: attack");
+            if let Some(e) = order.pop() {
+                state.table.defer(e, "burrow: attack");
+            }
+            aim = order.split_off(6);
+        }
+    }
+    let Some(b) = state.burrows.get_mut(&h) else {
+        return;
+    };
+    let battle = &mut b.battle;
+    battle.check = Some(add(at, period.to_bits()));
+    if found.is_none() {
+        return;
+    }
+    battle.target = found;
+    let old = std::mem::replace(&mut battle.aim, aim);
+    if current.is_none() {
+        battle.order = order;
+        battle.swing = Some(add(at, SWING_AFTER.to_bits()));
+    }
+    for e in old.into_iter().rev() {
+        state.table.defer(e, "burrow: target");
+    }
+}
+
+/// The weapon's `seconds` at the attack speed of burrow `h`.
+fn paced(state: &State, h: u32, seconds: u32) -> u32 {
+    let inside = state.burrows.get(&h).map_or(0, |b| b.inside.len());
+    div(seconds, factor(inside))
+}
+
+/// The cooldown of burrow `h` ends, or its first swing at a target starts: with
+/// the target in range it swings, else it loses it (c-SEA-4: 43213 at
+/// 245.423676).
+fn swung(state: &mut State, h: u32, at: u32) {
+    if let Some(b) = state.burrows.get_mut(&h) {
+        b.battle.cooldown = None;
+        b.battle.swing = None;
+    }
+    let Some(target) = target(state, h) else {
+        return;
+    };
+    let Some(owner) = state.unit(Some(h)).map(|u| u.owner) else {
+        return;
+    };
+    if !in_range(state, h, target) || !super::fog::unit_visible(state, target, owner) {
+        target_lost(state, h, at);
+        return;
+    }
+    let Some((cooldown, point)) = state
+        .unit(Some(h))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .and_then(|t| t.weapon.as_ref())
+        .map(|w| (w.cooldown, w.damage_point))
+    else {
+        return;
+    };
+    let (cooldown, point) = (paced(state, h, cooldown), paced(state, h, point));
+    if let Some(b) = state.burrows.get_mut(&h) {
+        b.battle.cooldown = Some(add(at, cooldown));
+        b.battle.launch = Some(add(at, point));
+    }
+}
+
+/// Burrow `h` loses its target at queue time `at`: its attack's records go, the
+/// next check comes 0.01 s later.
+fn target_lost(state: &mut State, h: u32, at: u32) {
+    let Some(b) = state.burrows.get_mut(&h) else {
+        return;
+    };
+    let battle = &mut b.battle;
+    battle.target = None;
+    battle.launch = None;
+    battle.swing = None;
+    battle.check = Some(add(at, CHECK_AFTER.to_bits()));
+    let mut old = std::mem::take(&mut battle.order);
+    old.append(&mut battle.aim);
+    for e in old.into_iter().rev() {
+        state.table.defer(e, "burrow: attack");
+    }
+}
+
+/// Unit `dead` died: the burrows that attack it lose it, and the AI that knows it
+/// at its base forgets it.
+pub(super) fn target_died(state: &mut State, dead: u32) {
+    state.base_enemies.retain(|_, &mut (enemy, _)| enemy != dead);
+    let at = state.event_time.unwrap_or_else(|| state.timers.time());
+    let burrows: Vec<u32> = state
+        .burrows
+        .iter()
+        .filter(|(_, b)| b.battle.target == Some(dead))
+        .map(|(&h, _)| h)
+        .collect();
+    for h in burrows {
+        target_lost(state, h, at);
+    }
+}
+
+/// Whether `enemy` is within the attack range of burrow `h`.
+fn in_range(state: &State, h: u32, enemy: u32) -> bool {
+    let range = state
+        .unit(Some(h))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .and_then(|t| t.weapon.as_ref())
+        .map_or(0.0, |w| real(w.range));
+    distance(state, h, enemy) <= range + collision(state, h) + collision(state, enemy)
+}
+
+/// The first alarm check of building `h` ran at queue time `at`: the next one
+/// comes 3.0 s later.
+pub(super) fn alarm_started(state: &mut State, h: u32, at: u32) {
+    state.alarms.push((add(at, ALARM_PERIOD.to_bits()), h));
+}
+
+/// The alarm checks due in this tick before queue time `before` (all without
+/// it), in the order of their times (SPEC-0026, "The later alarm checks";
+/// c-SEA-4: Orc burrow 41919 at q 242.873978 on ghoul 42830).
+pub(super) fn alarms_before(state: &mut State, before: Option<u32>) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    let due = |at: u32| real(at) <= real(end) && before.is_none_or(|b| real(at) < real(b));
+    if !state.alarms.iter().any(|&(at, _)| due(at)) {
+        return;
+    }
+    let (mut now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.alarms)
+        .into_iter()
+        .partition(|&(at, _)| due(at));
+    state.alarms = later;
+    now.sort_by(|a, b| real(a.0).total_cmp(&real(b.0)));
+    for (at, h) in now {
+        if state.unit(Some(h)).is_none_or(|u| !u.alive) {
+            continue;
+        }
+        state.alarms.push((add(at, ALARM_PERIOD.to_bits()), h));
+        let enemies = enemies_near(state, h);
+        for &enemy in &enemies {
+            told(state, h, enemy, at);
+        }
+        if let Some(&enemy) = enemies.first() {
+            seen_at_base(state, h, enemy);
+        }
+    }
+}
+
+/// The stand-down timers due in this tick before queue time `before` (all without
+/// it), in the order of their times.
+pub(super) fn stand_downs_before(state: &mut State, before: Option<u32>) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    let mut due: Vec<(u32, u32)> = state
+        .burrows
+        .iter()
+        .filter_map(|(&h, b)| b.stand_down.map(|at| (at, h)))
+        .filter(|&(at, _)| real(at) <= real(end) && before.is_none_or(|b| real(at) < real(b)))
+        .collect();
+    due.sort_by(|a, b| real(a.0).total_cmp(&real(b.0)));
+    for (_, h) in due {
+        if let Some(b) = state.burrows.get_mut(&h) {
+            b.stand_down = None;
+        }
+        if state.unit(Some(h)).is_some_and(|u| u.alive) {
+            stood_down(state, h);
+        }
+    }
+}
+
+/// Burrow `h` gives itself Stand Down (852113): its peons come out and go to
+/// deliver what they carry, its attack is off (SPEC-0055, "Standing down";
+/// c-SEA-4: 105433 .. 105618 at 256.538910).
+fn stood_down(state: &mut State, h: u32) {
+    let tick = state.table.now;
+    let now = state.move_clock;
+    let parts = state.table.take_n(tick, 11, "burrow: stand down");
+    for k in [1, 10, 9, 8, 7, 6] {
+        state.table.defer(parts[k], "burrow: stand down");
+    }
+    if target(state, h).is_some() {
+        target_lost(state, h, now);
+    }
+    let Some(b) = state.burrows.get_mut(&h) else {
+        return;
+    };
+    let inside = std::mem::take(&mut b.inside);
+    let passengers = std::mem::take(&mut b.passengers);
+    // The rest of the cooldown runs on at the empty burrow's pace.
+    b.battle = Battle {
+        cooldown: b
+            .battle
+            .cooldown
+            .map(|end| add(now, mul(sub(end, now), factor(inside.len())))),
+        ..Battle::default()
+    };
+    // Each looks for its place with the others still inside: all four came out at
+    // one point.
+    let centre = state.unit(Some(h)).map(|u| [u.x, u.y]);
+    for &peon in &inside {
+        if let (Some(Object::Unit(u)), Some([x, y])) = (state.objects.get_mut(&peon), centre) {
+            [u.x, u.y] = [x, y];
+        }
+    }
+    let places: Vec<Option<[u32; 2]>> = inside
+        .iter()
+        .map(|&p| harvest::exit_place(state, p, false, true))
+        .collect();
+    for (&peon, place) in inside.iter().zip(places) {
+        if let (Some(Object::Unit(u)), Some([x, y])) = (state.objects.get_mut(&peon), place) {
+            [u.x, u.y] = [x, y];
+        }
+        harvest::hide(state, peon, false);
+    }
+    for (&peon, record) in inside.iter().zip(passengers) {
+        put_out(state, peon, record);
+    }
+    let end = state.table.take_n(tick, 3, "burrow: order end");
+    state.table.defer(end[1], "burrow: order end");
+    for k in [5, 4, 3, 2, 0] {
+        state.table.defer(parts[k], "burrow: stand down");
+    }
+    for k in [2, 0] {
+        state.table.defer(end[k], "burrow: order end");
+    }
+}
+
+/// Peon `peon`, out of its burrow with the passenger record `record`: its place
+/// part, a stop (7 records), the end of it (2), its AI's order to bring its load
+/// back (13 and a walk) and that order's own (14 and a walk), of which 8 stay with
+/// it.
+///
+/// PROVISIONAL: with no load it stands; what it takes then is not read.
+fn put_out(state: &mut State, peon: u32, record: u32) {
+    let tick = state.table.now;
+    if let Some((_, work)) = state.boarding.remove(&peon) {
+        harvest::work_again(state, peon, work);
+    }
+    table::place_taken(state, peon);
+    state.table.defer(record, "burrow: passenger");
+    let stop = state.table.take_n(tick, 9, "burrow: peon's stop");
+    for k in [1, 6, 5, 4, 3, 2, 0, 8, 7] {
+        state.table.defer(stop[k], "burrow: peon's stop");
+    }
+    if harvest::carried(state, peon).is_none() {
+        return;
+    }
+    let first = state.table.take_n(tick, 13, "burrow: return order");
+    if !harvest::order_back(state, peon) {
+        return;
+    }
+    table::walk_made_at_order(state, peon);
+    let second = state.table.take_n(tick, 14, "burrow: return order");
+    harvest::order_back(state, peon);
+    table::walk_made_at_order(state, peon);
+    for k in (8..13).rev() {
+        state.table.defer(first[k], "burrow: return order");
+    }
+    state.table.defer(second[1], "burrow: return order");
+    for &e in first[..8].iter().rev() {
+        state.table.defer(e, "burrow: return order");
+    }
+    for &e in second[9..].iter().rev() {
+        state.table.defer(e, "burrow: return order");
+    }
+    let kept = [8, 7, 6, 5, 4, 3, 2, 0].map(|k| second[k]).to_vec();
+    for e in table::order_replaced(state, peon, kept) {
+        state.table.defer(e, "burrow: old order");
+    }
+}
+
+/// The enemies the alarm of building `h` finds: visible units of players with
+/// a working attack, within the range and the unit's collision size (c-SEA-4: a
+/// ghoul of 31 found at 830.67, not at 832.8).
+fn enemies_near(state: &State, h: u32) -> Vec<u32> {
+    let Some(owner) = state.unit(Some(h)).map(|u| u.owner) else {
+        return Vec::new();
+    };
+    state
+        .units
+        .iter()
+        .copied()
+        .filter(|&o| {
+            state.unit(Some(o)).is_some_and(|u| {
+                u.alive
+                    && !u.hidden
+                    && u.owner < super::creeps::CREEPS
+                    && movement::enemies(state, owner, u.owner)
+                    && !u.attack_removed
+                    && state
+                        .data
+                        .units
+                        .get(&u.type_id)
+                        .is_some_and(|t| t.weapon.is_some() && !t.building)
+            }) && distance(state, h, o) <= ALARM_RANGE + collision(state, o)
+                && super::fog::unit_visible(state, o, owner)
+        })
+        .collect()
+}
+
+/// Unit `attacked` was attacked by `enemy`, or its building's alarm found it:
+/// the burrows of its player that its call for help reaches call their peons
+/// (SPEC-0055, "When it calls peons").
+pub(super) fn told(state: &mut State, attacked: u32, enemy: u32, at: u32) {
+    let Some(owner) = state.unit(Some(attacked)).map(|u| u.owner) else {
+        return;
+    };
+    let burrows: Vec<u32> = state
+        .units
+        .iter()
+        .copied()
+        .filter(|&h| {
+            state.unit(Some(h)).is_some_and(|u| {
+                u.alive && u.type_id == BURROW && u.owner == owner && u.construction.is_none()
+            }) && (h == attacked || distance(state, h, attacked) <= CALL_RANGE)
+        })
+        .collect();
+    for h in burrows {
+        if state.burrows.get(&h).is_some_and(|b| b.inside.len() >= PLACES)
+            || !in_range(state, h, enemy)
+        {
+            continue;
+        }
+        let calls = state
+            .burrows
+            .get(&h)
+            .and_then(|b| b.stand_down)
+            .is_none_or(|t| real(t) - real(at) < CALL_AGAIN);
+        if calls {
+            peons_called(state, h, at);
+        }
+        state.burrows.entry(h).or_default().stand_down = Some(add(at, STAND_DOWN.to_bits()));
+    }
+}
+
+/// Burrow `h` gives itself Battle Stations (852099): its own order's records
+/// (c-SEA-4: 101050 .. 101060 at 242.873489, five of them to 243.383011), then
+/// as many peons as it has places left are ordered in.
+fn peons_called(state: &mut State, h: u32, at: u32) {
+    let tick = state.table.now;
+    let parts = state.table.take_n(tick, 11, "burrow: call");
+    for k in [1, 10, 9, 8, 7, 6] {
+        state.table.defer(parts[k], "burrow: call");
+    }
+    let end = add(at, CALL_KEPT.to_bits());
+    for k in [5, 4, 3, 2, 0] {
+        state.table.free_at_q(end, parts[k], "burrow: call");
+    }
+    let places = PLACES - state.burrows.get(&h).map_or(0, |b| b.inside.len());
+    for peon in candidates(state, h).into_iter().take(places) {
+        boards(state, peon, h);
+    }
+}
+
+/// The peons burrow `h` can call, in the order it takes them: idle ones first,
+/// then by the cost of their high-level paths, then the newest.
+fn candidates(state: &mut State, h: u32) -> Vec<u32> {
+    let Some((owner, bx, by)) = state.unit(Some(h)).map(|u| (u.owner, u.x, u.y)) else {
+        return Vec::new();
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let peons: Vec<(u32, bool, [u32; 2])> = state
+        .units
+        .iter()
+        .copied()
+        .filter(|&p| distance(state, p, h) <= PEON_RANGE)
+        .filter_map(|p| {
+            let u = state.unit(Some(p))?;
+            let busy = u.movement.is_some() || u.harvest.is_some();
+            (u.alive
+                && !u.hidden
+                && u.type_id == PEON
+                && u.owner == owner
+                && !state.boarding.contains_key(&p))
+            .then_some((p, busy, [u.x, u.y]))
+        })
+        .collect();
+    let goal = super::follow::to_cells(movement::relative([bx, by], min));
+    let Some(grid) = state.grid.as_mut() else {
+        return Vec::new();
+    };
+    let mut found: Vec<(bool, u32, u32)> = Vec::new();
+    for (p, busy, at) in peons {
+        let from = super::follow::to_cells(movement::relative(at, min));
+        let cost = grid.with_free_around(goal, |g| {
+            crate::path::high_level_path_cost(g, from, goal, 0, COST_LIMIT)
+        });
+        if let Some((_, cost)) = cost {
+            found.push((busy, cost, p));
+        }
+    }
+    found.sort_by_key(|&(busy, cost, p)| (busy, cost, std::cmp::Reverse(p)));
+    found.into_iter().map(|(_, _, p)| p).collect()
+}
+
+/// Peon `peon` is called into burrow `h`: a stop (7 records, all transient),
+/// the board order (12, seven of them kept to its entry) and its walk
+/// (c-SEA-4: peon 42019's 101061 .. 101082 at 242.873489). Its load and its
+/// work wait for its way out.
+fn boards(state: &mut State, peon: u32, h: u32) {
+    let Some(at) = state.unit(Some(h)).map(|u| [u.x, u.y]) else {
+        return;
+    };
+    let tick = state.table.now;
+    let stop = state.table.take_n(tick, 7, "burrow: peon's stop");
+    let parts = state.table.take_n(tick, 12, "burrow: board order");
+    let work = harvest::work_left(state, peon);
+    // The stop leaves it where it is now, off the ground of another unit (c-SEA-4:
+    // 42416 at (8977.54, 8955.33), 42626 put to (9072, 9008)).
+    movement::stop_at(state, peon, state.move_clock);
+    harvest::replace(state, peon);
+    movement::harvest_order(state, peon, Order::Board { building: h }, ORDER_BOARD, at);
+    state.boarding.insert(peon, (h, work));
+    state.board_stands.remove(&peon);
+    table::walk_made_at_order(state, peon);
+    state.table.defer(stop[1], "burrow: peon's stop");
+    let kept = [7, 6, 5, 4, 3, 2, 0].map(|k| parts[k]).to_vec();
+    for e in table::order_replaced(state, peon, kept) {
+        state.table.defer(e, "burrow: old order");
+    }
+    for k in [6, 5, 4, 3, 2, 0] {
+        state.table.defer(stop[k], "burrow: peon's stop");
+    }
+    state.table.defer(parts[1], "burrow: board order");
+    for k in [11, 10, 9, 8] {
+        state.table.defer(parts[k], "burrow: board order");
+    }
+}
+
+/// The range within which peon `h` enters `building`, in cells.
+pub(super) fn board_reach(state: &State, h: u32, building: u32) -> u32 {
+    ((BOARD_RANGE + collision(state, h) + collision(state, building)) / 32.0).to_bits()
+}
+
+/// Peon `peon` reached its burrow and goes in: it is hidden, its place's record
+/// made and its order and walk given up (c-SEA-4: 42019 at 243.707245).
+pub(super) fn entered(state: &mut State, peon: u32, h: u32) {
+    if state.unit(Some(h)).is_none_or(|u| !u.alive) {
+        state.boarding.remove(&peon);
+        movement::stop(state, peon);
+        return;
+    }
+    let tick = state.table.now;
+    let record = state.table.take(tick, "burrow: passenger");
+    let now = state.update_time;
+    let b = state.burrows.entry(h).or_default();
+    let old = factor(b.inside.len());
+    b.inside.push(peon);
+    b.passengers.push(record);
+    // The rest of a cooldown is shortened in the ratio of the attack speeds.
+    let new = factor(b.inside.len());
+    b.battle.cooldown = b
+        .battle
+        .cooldown
+        .map(|end| add(now, div(mul(sub(end, now), old), new)));
+    if b.inside.len() == 1 {
+        b.battle.check = Some(add(now, CHECK_AFTER.to_bits()));
+    }
+    // Its place part goes after the first of its order's (c-SEA-4: 101075, 57007,
+    // 101074 .. 101068 at 243.707336).
+    let mut old = table::order_replaced(state, peon, Vec::new());
+    if let Some(e) = table::place_left(state, peon) {
+        old.insert(old.len().min(1), e);
+    }
+    for e in old {
+        state.table.defer(e, "burrow: board order");
+    }
+    table::walk_dropped_at_update(state, peon);
+    state.drop_path(peon);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&peon) {
+        u.movement = None;
+    }
+    harvest::hide(state, peon, true);
+}
+
+/// An alarm of `building` shows its player `enemy` at its base: the AI knows it
+/// from then, and its attack captain, not ready, is turned to its place with a
+/// group order on no unit, unless it was known already (SPEC-0027; c-SEA-4: the
+/// Orc captain at 242.873489 and 245.873489, not at 246.536850).
+///
+/// PROVISIONAL: the first enemy the alarm finds alone, as one order came at
+/// 245.873489 for two ghouls.
+fn seen_at_base(state: &mut State, building: u32, enemy: u32) {
+    let Some(owner) = state.unit(Some(building)).map(|u| u.owner) else {
+        return;
+    };
+    let known = state.base_enemies.insert(owner, (enemy, 0));
+    if known.is_some_and(|(e, _)| e == enemy) {
+        return;
+    }
+    let key = table::ATTACK_CAPTAIN + owner;
+    let ready = state
+        .table
+        .captain_members
+        .get(&key)
+        .is_none_or(|m| m.iter().all(|h| state.table.captain_counted.contains(h)));
+    let Some(point) = state.unit(Some(enemy)).map(|u| [u.x, u.y]) else {
+        return;
+    };
+    if !ready && state.captain_agents.contains_key(&key) {
+        super::attack_group_ordered(state, key, point, None);
+    }
+}
+
+/// The captains' own 1.0 s timers: an enemy at the base not seen for three runs
+/// is forgotten (c-SEA-4: Orc, last seen at 246.536850, at 248.996246).
+pub(super) fn base_enemies_aged(state: &mut State) {
+    state.base_enemies.retain(|_, (_, runs)| {
+        *runs += 1;
+        *runs < 3
+    });
+}

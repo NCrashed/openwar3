@@ -873,6 +873,37 @@ fn strike(
         super::movement::killed(&mut s, h, tick, backswing);
     }
 }
+/// Burrow `h` launches at `target` at queue time `at` (SPEC-0055): the sight at
+/// the target, 3.0 s from the last launch, then the missile (c-SEA-4: 101502 and
+/// 101503 .. 101507 at 243.966705).
+pub(super) fn burrow_launch(s: &mut State, h: u32, target: u32, at: u32) {
+    let Some((type_id, owner)) = s.unit(Some(h)).map(|u| (u.type_id, u.owner)) else {
+        return;
+    };
+    let Some(mut weapon) = weapon_for(s, type_id, Some(target)) else {
+        return;
+    };
+    weapon.dice += upgrade_dice(s, owner, type_id);
+    let amount = hit_amount(&weapon, 0, &mut s.game_random[ATTACK_DICE]);
+    s.game_random[ATTACK_DICE].fraction();
+    super::table::fog_pass(s, h, at, true);
+    let clock = s.move_clock;
+    let artillery = weapon.kind == WeaponKind::Artillery;
+    if let Some(mut missile) = launch(
+        s,
+        h,
+        target,
+        amount,
+        weapon.attack_type,
+        weapon.area,
+        artillery,
+        clock,
+    ) {
+        missile.objects = super::table::missile_launched(s);
+        s.missiles.push(missile);
+    }
+}
+
 /// A missile in flight (SPEC-0016, "Missiles"). One without homing hits
 /// its target wherever it is when a timer of `L / Missilespeed` from the
 /// launch expires (`L` the plane distance at the launch); a homing one

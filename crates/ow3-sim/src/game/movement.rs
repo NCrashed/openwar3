@@ -248,6 +248,8 @@ pub enum Order {
     Gather { target: u32 },
     /// Carry a load to a building that takes it.
     Return { building: u32 },
+    /// Walk to an Orc Burrow and go in (SPEC-0055).
+    Board { building: u32 },
     /// Stand at a mine or tree and gather (or wait at the mine).
     Work { target: u32 },
     /// Walk into the range of an ability on `target` to cast it
@@ -4877,6 +4879,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if !state.picked_up.is_empty() {
             super::widgets::captain_items_picked(state);
         }
+        for (peon, building) in std::mem::take(&mut state.boarded) {
+            super::burrow::entered(state, peon, building);
+        }
         if !state.standby_takes.is_empty() {
             if let Some(c) = walk.and_then(|key| super::table::visited_walk_creation(state, h, key)) {
                 super::table::cluster_walks_flushed(state, Some(c));
@@ -6255,7 +6260,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     let building = match m.order {
                         Order::Gather { target }
                         | Order::Return { building: target }
-                        | Order::Resume { building: target } => state
+                        | Order::Resume { building: target }
+                        | Order::Board { building: target } => state
                             .unit(Some(target))
                             .filter(|b| b.footprint.is_some())
                             .map(|_| target),
@@ -6311,6 +6317,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                         Order::Return { building } if !state.assault_return_kept.contains_key(&h) => {
                             let reach = super::harvest::drop_off_reach(state, h, building);
                             Some((mul(reach.to_bits(), CELL), m.heading, false))
+                        }
+                        Order::Board { building } => {
+                            Some((super::burrow::board_reach(state, h, building), m.heading, false))
                         }
                         // A walk to a point that gave up with the mark of reach
                         // arrives once turned to the point (SPEC-0025).
@@ -6454,7 +6463,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             // captain's agent has left (c-SEA-4: beetle 39552 at
                             // 201.739517, its search held to 201.769455).
                             if on_captain {
-                            } else if matches!(m.order, Order::Gather { target } | Order::Work { target } | Order::Return { building: target } | Order::Resume { building: target } if super::harvest::is_mine(state, target) || state.unit(Some(target)).is_some_and(|b| b.footprint.is_some()))
+                            } else if matches!(m.order, Order::Gather { target } | Order::Work { target } | Order::Return { building: target } | Order::Resume { building: target } | Order::Board { building: target } if super::harvest::is_mine(state, target) || state.unit(Some(target)).is_some_and(|b| b.footprint.is_some()))
                             {
                                 state.paths.remove(&h);
                             } else {
@@ -6536,6 +6545,32 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if m.skip && m.walking {
             m.skip = false;
             m.since = add(state.move_clock, crate::timers::TICK);
+        }
+        // A peon in reach of its burrow goes in when it faces it, else it stands
+        // and turns first (c-SEA-4: 42019, 0.275 off, stands at 243.682297 and is
+        // in at 243.707245; 41863, 0.02 off, is in at once at 244.640305).
+        if let Order::Board { building } = m.order
+            && (m.arrived || state.board_stands.contains(&h))
+        {
+            let at = position_of(state, building).map(|p| relative(p, min));
+            // By the heading it came with.
+            let came = state.unit(Some(h)).and_then(|u| u.movement).unwrap_or(m);
+            let (heading, d) = at.map_or((m.heading, 0), |p| heading_and_turn(&came, p));
+            if real_of(d).abs() < ATTACK_ANGLE {
+                state.board_stands.remove(&h);
+                state.boarded.push((h, building));
+            } else {
+                state.board_stands.insert(h);
+                m.arrived = true;
+                m.walking = false;
+                m.velocity = [0, 0];
+                if real_of(d).abs() <= real_of(turn_rate) {
+                    face_target(state, &mut m, building, min);
+                } else {
+                    let turn = if real_of(d) > 0.0 { turn_rate } else { turn_rate ^ SIGN };
+                    m.heading = wrapped(add(heading, turn));
+                }
+            }
         }
         // A worker whose walk to its mine, tree or drop-off ended without
         // touching it takes it as reached (PROVISIONAL: SPEC-0029 measured
@@ -6797,6 +6832,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     if !state.picked_up.is_empty() {
         super::widgets::captain_items_picked(state);
     }
+    for (peon, building) in std::mem::take(&mut state.boarded) {
+        super::burrow::entered(state, peon, building);
+    }
     super::harvest::standby_taken(state, None);
     super::table::cluster_walks_flushed(state, None);
     for (k, _) in arrivals {
@@ -7017,7 +7055,7 @@ fn distance(a: [u32; 2], b: [u32; 2]) -> u32 {
 fn agents_going(state: &State, keys: &[i32]) -> Vec<i32> {
     keys.iter()
         .copied()
-        .filter(|k| state.captains_retreating.contains_key(k) || follow::agent_homeward(state, *k))
+        .filter(|k| state.captains_retreating.contains(k) || follow::agent_homeward(state, *k))
         .filter(|&k| !follow::agent_at_goal(state, k))
         .collect()
 }
@@ -7675,7 +7713,11 @@ pub(super) fn first_check(state: &State) -> Option<u32> {
     state
         .units
         .iter()
-        .filter_map(|&h| state.unit(Some(h)).filter(|u| u.alive))
+        .filter_map(|&h| {
+            state
+                .unit(Some(h))
+                .filter(|u| u.alive && !super::burrow::is_burrow(u.type_id))
+        })
         .flat_map(|u| {
             let own = (u.acquire_phase != super::NO_PHASE).then_some(u.next_acquire);
             own.into_iter().chain(u.attack_move.map(|a| a.next_check))
@@ -7867,8 +7909,9 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         if !u.alive {
             continue;
         }
-        // No check and no timer until its next order (SPEC-0045).
-        if u.checks_off {
+        // No check and no timer until its next order (SPEC-0045), nor for an Orc
+        // Burrow, whose attack has its own (SPEC-0055).
+        if u.checks_off || super::burrow::is_burrow(u.type_id) {
             continue;
         }
         // One whose stun ends now checks after the stun's end.
@@ -8770,6 +8813,19 @@ impl Targets {
     }
 }
 
+/// The target a building that attacks takes at its check: the best in its
+/// range, or a better one than its `current`; one its player sees (c-SEA-4: not
+/// the Crypt Lord in the fog at 243.717224, taken at 244.216187).
+pub(super) fn standing_target(state: &State, h: u32, current: Option<u32>) -> Option<u32> {
+    let owner = state.unit(Some(h))?.owner;
+    let mut targets = Targets::new(state);
+    targets.list.retain(|t| super::fog::unit_visible(state, t.5, owner));
+    match current {
+        Some(current) => targets.better_than(state, h, current),
+        None => targets.nearest_enemy(state, h),
+    }
+}
+
 /// What enemy `other` does as unit `h` rates it (SPEC-0019, "Choice of
 /// target"): 0 when it attacks `h`, 1 when it attacks another unit of
 /// `h`'s player or an ally, 2 when it attacks nobody (an attack-move
@@ -8809,7 +8865,8 @@ fn threat(state: &State, h: u32, other: u32) -> u8 {
         .or(match o.movement.map(|m| m.order) {
             Some(Order::Attack { target }) => Some(target),
             _ => None,
-        });
+        })
+        .or_else(|| super::burrow::target(state, other));
     // Only while that attack goes on: a target that died counts as none
     // (c-RXR-1: rifleman 7 after its kill of grunt 13, rated at 6420).
     let Some(target) = target.filter(|&t| state.unit(Some(t)).is_some_and(|t| t.alive)) else {
@@ -8895,6 +8952,10 @@ pub(super) fn retaliate(
     attacker: u32,
     impact: Option<([u32; 2], f32)>,
 ) {
+    if hostile(state, victim, attacker) {
+        let at = state.event_time.unwrap_or_else(|| state.timers.time());
+        super::burrow::told(state, victim, attacker, at);
+    }
     retaliate_hit(state, victim, attacker, impact);
     // The creeps the hit wakes round its victim, each after the one before:
     // its watches, its attack on the attacker, the draw of its delay.

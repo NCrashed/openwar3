@@ -1023,6 +1023,54 @@ the group step. The step is walk first there (368.5 from the target,
 limit 232) and members first at 232.360840 (216.4). Vector:
 `c-SEA-4.troll39916-death-232.360-records.tsv`.
 
+**Who is told of the death first.** Read in `c-SEA-4` at the three deaths of
+241.117630, 249.939285 and 255.213318; vector
+`c-SEA-4.target-death-order-240.88-255.22.tsv`.
+
+The death reaches everything that watches the dead unit one after another,
+in the order in which it began to watch: a unit when it took it as attack
+target, a captain when it became its target or next target. So it matters
+who came first, the member or the captain:
+
+- **The member took the target after the captain** (the usual case: the
+  captain offered it). The captain is told while the member still has the
+  dead unit as target: steps 1 and 2 above, whatever the state of its swing.
+  Also in its backswing it gets the stop and the attack order at once.
+- **The member took it before the captain.** Its attack has ended by itself
+  when the captain asks, so it has no target and gets no stop. It keeps its
+  order and its point, and takes the order up again as in SPEC-0019, "When
+  the target dies": at once, or at the end of its backswing. A swing that
+  has not hit is lost, with its cooldown.
+
+At 249.939285 (39946 dies; the captain took it at 241.500000):
+
+| member | took 39946 | order, point | swing | what it gets |
+|---|---|---|---|---|
+| 42456 | 241.127609 | 851983, (10693, -8988.25) | hit 249.879410, in backswing | nothing now; record only; refuses the offer |
+| 41519 | 241.127609 | 851983, (10693, -8988.25) | began 249.470261, no hit yet | walk to its point; record only; takes 39976 |
+| 42667 | 246.127213 | 851983, (10780, -8834) | hits now | stop, attack order; record only; takes 39976 |
+| 42608 | 241.500000, offered by the captain | 851983, (10823, -8995) | hit 249.365479, in backswing | the same |
+| 43219 | target 39976 | 851983, (10693, -8988.25) | - | record only |
+| 38520 | no target, held | 851988 on the captain unit | - | full order |
+
+- 41519: the walk of its order (3 records) is replaced in the same tick by
+  the chase of 39976 that the captain offers (7 records). It searches at
+  249.949265, reaches the range at 250.548019 and swings at once: hit at
+  251.046982.
+- 42456: a unit whose attack has ended but whose backswing still runs does
+  not take the offered target. The backswing ends at 250.378372: the walk of
+  its order (the 3 records). 0.01 s later its own check finds 39976 (the 7
+  records).
+
+At 241.117630 and 255.213318 all members with the dead unit as target had
+taken it after their captain, and all got the stop. At 255.213318 this is
+also seen with two captains: the Human defense captain is told after the
+attack captain, and its members 38346 and 38799 get their stop only then.
+39976 was the attack captain's target, then its next target, then its target
+again; 43219 had it since 241.117630 and still came after the captain. So the
+captain's place in the order seems to stay when the unit moves between the
+two slots (one case).
+
 **Record only or full order.** A member gets the record only when one of
 these holds:
 
@@ -1032,7 +1080,9 @@ these holds:
 - it already has the order the step gives, to a place near the new one.
   Ghoul 42830 (held, no target, attack order kept): new place 154.6 from
   the old one: record only (234.616150); 312.4 away: full order
-  (232.360840). The limit lies between, its value was not read;
+  (232.360840). The limit is 200: nearer than that is "near" (value read;
+  the two cases agree). Another order never counts: 38520 at 249.939285
+  has 851988, the step gives 851983, so it gets the full order;
 - it has one of two other orders (not looked at).
 
 **The target dies and there is no next target.** `c-SEA-4`

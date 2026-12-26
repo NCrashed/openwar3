@@ -1542,6 +1542,24 @@ fn decide(
         }
         return Steer::Stand(member_place(follow, to_world(follow.goal)));
     }
+    // A member of a formation onto its captain's unit within reach of its own
+    // place has arrived: it stands and passes the test again at every update, with
+    // no block and no search (SPEC-0027, "The walk to the captain unit"; c-SEA-4:
+    // grunt 43590 from 236.896408, 11.98 from its place).
+    if shared.captain_group
+        && super::movement::within_reach(walker.here, walker.order, ARRIVAL)
+    {
+        let (dx, dy) = (
+            sub(walker.order[0], walker.here[0]),
+            sub(walker.order[1], walker.here[1]),
+        );
+        let off =
+            super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
+        if real(off).abs() > 0.2 {
+            return Steer::Stand(walker.order);
+        }
+        return Steer::Keep;
+    }
     // A member that stands at the captain's agent has the mark: it turns to its
     // place, and turned to it passes the arrival test, its path kept (SPEC-0027,
     // "A member that stands beside the agent"; c-SEA-4: footman 42667 at
@@ -2539,7 +2557,10 @@ fn count_block(
             .map_or(order, |&p| path::blocks_to_cells(p));
         let (dx, dy) = (sub(goal[0], at[0]), sub(goal[1], at[1]));
         let near = real(add(mul(dx, dx), mul(dy, dy))) <= NEAR_GOAL;
-        follow.patience = if near && walker.cluster <= 1 {
+        // A member of a formation onto its captain's unit counts as one of a
+        // cluster (c-SEA-4: grunt 38455's draws at 237.230713 and 237.410339,
+        // 104.76 and 86.82 from its place).
+        follow.patience = if near && walker.cluster <= 1 && !shared.captain_group {
             2
         } else {
             7 + ((shared.random.step() >> 22) & 1)

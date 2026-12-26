@@ -1119,6 +1119,9 @@ pub struct UnitEntries {
     /// and its corpse's end with the objects freed then, for a
     /// Resurrection (`resurrected`).
     pub dead_queue: Vec<u32>,
+    /// The newest creation number among them: an entry with a later one has
+    /// been freed and taken again by something else.
+    pub dead_queue_made: u32,
     /// An Avatar's buff and watch, kept to its end.
     pub avatar: Vec<u32>,
     /// A worker's build order: its order and kept parts, freed at the
@@ -6865,9 +6868,7 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
         // (c-SEA-4: troll 40672's 81346 .. 81344).
         let corpse = super::cast::cast_target(state, h);
         if let Some(corpse) = corpse {
-            let pending: Vec<u32> = entries(state, corpse)
-                .map(|e| e.dead_queue.clone())
-                .unwrap_or_default()
+            let pending: Vec<u32> = dead_queue_of(state, corpse)
                 .into_iter()
                 .filter(|&e| {
                     state.table.timed_q.iter().any(|t| t.1 == e)
@@ -9007,7 +9008,9 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
                         == i32::from_be_bytes(*b"Adef")
                 })
             });
+        let made = queue[..5].iter().map(|&e| state.table.creation_of(e)).max();
         if let Some(e) = entries(state, h) {
+            e.dead_queue_made = made.unwrap_or(0);
             e.dead_queue = queue[..5].to_vec();
             e.dead_corpse = Some((gone, corpse.clone()));
         }
@@ -9566,12 +9569,27 @@ pub(super) fn animated(state: &mut super::State, h: u32) {
     }
 }
 
+/// The death-queue objects of dead unit `h`, without those whose entries
+/// something else has taken since (c-SEA-4: troll 35710's 41557, 41555, taken by
+/// a missile as 99151, 99152 before the Crypt Lord's beetle of 238.557953).
+fn dead_queue_of(state: &mut super::State, h: u32) -> Vec<u32> {
+    let (queue, made) = entries(state, h)
+        .map(|e| (e.dead_queue.clone(), e.dead_queue_made))
+        .unwrap_or_default();
+    queue
+        .into_iter()
+        .filter(|e| state.table.live.get(e).is_none_or(|&c| c <= made))
+        .collect()
+}
+
 /// The death-queue objects dead unit `h` still holds and its corpse's,
 /// their timers cancelled, for a unit brought back.
 fn held_dead(state: &mut super::State, h: u32) -> (Vec<u32>, Option<(u32, Vec<u32>)>) {
-    let (queue, corpse) = entries(state, h)
-        .map(|e| (std::mem::take(&mut e.dead_queue), e.dead_corpse.take()))
-        .unwrap_or_default();
+    let queue = dead_queue_of(state, h);
+    let corpse = entries(state, h).and_then(|e| {
+        e.dead_queue.clear();
+        e.dead_corpse.take()
+    });
     state.table.timed_q.retain(|t| !queue.contains(&t.1));
     if let Some((gone, list)) = &corpse {
         state.table.timed_w.retain(|t| {
@@ -14914,9 +14932,7 @@ pub(super) fn beetles_corpse_removed(state: &mut super::State, h: u32, corpse: u
     let parts = state.table.take_n(tick, 2, "beetles: corpse removal");
     // Only the queue's objects still waiting for their timers (c-SEA-4:
     // 35748's, its entries 39209, 39210 freed before and taken again).
-    let pending: Vec<u32> = entries(state, corpse)
-        .map(|e| e.dead_queue.clone())
-        .unwrap_or_default()
+    let pending: Vec<u32> = dead_queue_of(state, corpse)
         .into_iter()
         .filter(|&e| {
             state.table.timed_q.iter().any(|t| t.1 == e)

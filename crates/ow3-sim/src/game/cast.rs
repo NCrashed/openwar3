@@ -98,6 +98,8 @@ pub struct Casting {
     end_at: u64,
     /// The queue time of the effect: the start's time plus the cast point.
     effect_q: u32,
+    /// It ends with its channel, by a timer of that, not by its backswing.
+    channels: bool,
     /// The point of a point spell.
     pub(super) point: Option<[u32; 2]>,
 }
@@ -210,6 +212,7 @@ pub(super) fn order(state: &mut State, h: u32, name: &str, target: u32) -> Optio
         effect_at: None,
         end_at: 0,
         effect_q: 0,
+        channels: false,
         point: None,
     };
     let set = |state: &mut State| {
@@ -298,6 +301,7 @@ pub(super) fn immediate_order(state: &mut State, h: u32, name: &str) -> Option<b
             effect_at: None,
             end_at: 0,
             effect_q: 0,
+            channels: false,
             point: None,
         };
         let mut deferred = Vec::new();
@@ -331,6 +335,7 @@ pub(super) fn immediate_order(state: &mut State, h: u32, name: &str) -> Option<b
             effect_at: None,
             end_at: 0,
             effect_q: 0,
+            channels: false,
             point: None,
         };
         let mut deferred = Vec::new();
@@ -366,6 +371,7 @@ pub(super) fn immediate_order(state: &mut State, h: u32, name: &str) -> Option<b
             effect_at: None,
             end_at: 0,
             effect_q: 0,
+            channels: false,
             point: None,
         };
         let mut deferred = Vec::new();
@@ -385,6 +391,7 @@ pub(super) fn immediate_order(state: &mut State, h: u32, name: &str) -> Option<b
             effect_at: None,
             end_at: 0,
             effect_q: 0,
+            channels: false,
             point: None,
         });
     }
@@ -435,6 +442,7 @@ pub(super) fn point_order(state: &mut State, h: u32, name: &str, at: [u32; 2]) -
         effect_at: None,
         end_at: 0,
         effect_q: 0,
+        channels: false,
         point: Some(at),
     };
     let set = |state: &mut State| {
@@ -765,6 +773,7 @@ pub(super) fn start(state: &mut State, h: u32, tick: u64) {
     {
         c.effect_at = Some(effect);
         c.effect_q = effect_q;
+        c.channels = channel.is_some();
         c.end_at = end;
     }
 }
@@ -902,6 +911,7 @@ pub(super) fn creep_cast(state: &mut State, h: u32, ability: i32, level: i32, ta
         effect_at: None,
         end_at: 0,
         effect_q: 0,
+        channels: false,
         point: None,
     };
     let set = |state: &mut State| {
@@ -963,6 +973,7 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
         effect_at: None,
         end_at: 0,
         effect_q: 0,
+        channels: false,
         point: None,
     };
     let turned =
@@ -1489,7 +1500,7 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                     deferred.push(Deferred::ChannelEnd { caster: h });
                 }
             }
-            if c.effect_at.is_some() && tick >= c.end_at && !early_ends.contains(&h) {
+            if cast_ends_now(s, &c, tick) && !early_ends.contains(&h) {
                 if let Some(eating) = s.eating.remove(&h) {
                     cannibalize_ended(s, h, eating, tick);
                     continue;
@@ -1788,8 +1799,23 @@ fn cast_end_q(s: &State, c: &Casting, tick: u64) -> u32 {
     if base_code(s, c.ability) == i32::from_be_bytes(*b"AHfs") {
         return add(c.effect_q, numbers(s, c.ability, c.level).cast);
     }
-    let after = (tick - c.effect_at.unwrap_or(tick)) as f32 * 0.005;
-    add(c.effect_q, after.to_bits())
+    let effect = c.effect_at.unwrap_or(tick);
+    let after = tick.min(c.end_at.max(effect)) - effect;
+    add(c.effect_q, (after as f32 * 0.005).to_bits())
+}
+
+/// Whether cast `c` ends in this tick: the queue time of its end is reached,
+/// which may lie a tick past the one counted from its effect (c-SEA-4: the Crypt
+/// Lord's Carrion Beetles, ending at q 239.660828 after the updates of 239.660782).
+/// A channel and a Cannibalize end in the tick of their own timers (c-SBX-1:
+/// Death and Decay at 39.996334; c-SEA-4: ghoul 42830 at 208.540375).
+fn cast_ends_now(s: &State, c: &Casting, tick: u64) -> bool {
+    let end = add(s.move_clock, crate::timers::TICK);
+    c.effect_at.is_some()
+        && tick >= c.end_at
+        && (c.channels
+            || c.order_id == CANNIBALIZE_ORDER
+            || tick > c.end_at || f32::from_bits(cast_end_q(s, c, tick)) <= f32::from_bits(end))
 }
 
 /// The effect of `h`'s cast if it is due at the order itself (no cast point).
@@ -1842,12 +1868,9 @@ pub(super) fn effects_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: u32
             .iter()
             .filter_map(|&h| s.unit(Some(h)).and_then(|u| u.casting).map(|c| (h, c)))
             .filter(|(h, c)| {
-                c.effect_at.is_some_and(|e| {
-                    let after = (tick.saturating_sub(e)) as f32 * 0.005;
-                    tick >= c.end_at
-                        && !s.early_ends.contains(h)
-                        && f32::from_bits(add(c.effect_q, after.to_bits())) < f32::from_bits(limit)
-                })
+                cast_ends_now(s, c, tick)
+                    && !s.early_ends.contains(h)
+                    && f32::from_bits(cast_end_q(s, c, tick)) < f32::from_bits(limit)
             })
             .collect();
         for (h, c) in ending {
@@ -4458,6 +4481,7 @@ pub(super) fn beetle_checks_due(state: &mut State, before: Option<u32>) {
             effect_at: None,
             end_at: 0,
             effect_q: 0,
+            channels: false,
             point: Some(at),
         };
         if movement::cast_point_order(state, h, BEETLES_ORDER, at)
@@ -4736,6 +4760,7 @@ pub(super) fn cannibalize(state: &mut State, h: u32, ability: i32, corpse: u32) 
         effect_at: None,
         end_at: 0,
         effect_q: 0,
+        channels: false,
         point: None,
     };
     movement::stop(state, h);

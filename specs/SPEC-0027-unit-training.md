@@ -565,6 +565,66 @@ Records of the attack re-order at 170.0, in this order:
    163.0 order are freed, the new one first. Nothing is taken between
    170.006 and 170.06.
 
+#### Which units `AddAssault` takes
+
+`AddAssault(n, type)` works for the attack captain, `AddDefenders(n, type)`
+for the defense captain by the same steps. `need` starts at `n`. The units
+are met in the order of the AI's own unit list (in `c-SEA-4` at
+254.429947: 38997, 41748, 42460, 42894, 33702, 43329, 43414, 42830). The
+call ends with true as soon as `need` is 0.
+
+1. **Members first.** Each member of this group of the type lowers `need`
+   by 1, whatever it does (ghoul 42460, eating a corpse, counts).
+   Two exceptions, read, no case seen:
+   - attack group only: a member that is not a hero and has less than half
+     of its full life leaves for the defense group and loses its order;
+   - a member with a load gets 852660 and is not counted.
+2. **Healthy units.** Each other unit of the type, in list order:
+   - skipped when it has less than **half of its full life**;
+   - skipped when its running order is 851982 or 851983;
+   - a unit of one class is skipped unless it is idle or gathering (most
+     likely the worker class of the unit data, a guess; the ghoul is not in
+     it, no case seen);
+   - with a **load** (any amount): it gets 852660 (`AddDefenders`: nothing)
+     and is **not counted**; it is free to join at a later call;
+   - skipped when it belongs to a captain of the same or a higher rank
+     (attack above defense): `AddAssault` takes units of the defense
+     group, `AddDefenders` takes none of the attack group;
+   - else it leaves its old group, joins this one, gets `move` to the
+     captain unit, and `need` falls by 1.
+3. **Injured units**, only if `need` is still above 0. The same list once
+   more. With `SetIgnoreInjured(true)`, which the melee AI sets at its
+   start, a unit below half of its life that passes the tests of step 2 on
+   membership, class and order lowers `need` by 1 and gets **nothing**: no
+   order, no membership; healthy units are passed over. With
+   `SetIgnoreInjured(false)` this pass takes units by step 2 without the
+   life test (read, no case seen).
+4. `need` still above 0: the call returns false.
+
+Types with two forms count as one: after each step for the type the same
+step is made for its other form (`edoc`/`edcm`, `edot`/`edtm`,
+`ohun`/`otbk`, `ospw`/`ospm`, `ugar`/`ugrm`; read, no case seen).
+
+Verified on all 72 calls of `c-SEA-4` from 133.77 to 256.27, every decision
+and result. Low life decided three times: 43329 with 102.5 of 330 at
+198.431396 and 132.5 at 201.430161, 33702 with 125.0 at 254.429947. The
+lowest healthy unit taken had 0.80 of its life, so the limit of one half is
+read, not bracketed by cases. The 254.429947 call, `n` = 6:
+
+| Step | Unit | Life | Load | Decision | `need` after |
+|---|---|---|---|---|---|
+| 1 | 42460 | 219 | 0 | member, counted | 5 |
+| 2 | 38997 | 330 | 14 | 852660 | 5 |
+| 2 | 41748 | 330 | 8 | 852660 | 5 |
+| 2 | 42894 | 263 | 0 | joins | 4 |
+| 2 | 33702 | 125 | 0 | skipped, below 165 | 4 |
+| 2 | 43329 | 330 | 2 | 852660 | 4 |
+| 2 | 43414 | 330 | 0 | joins | 3 |
+| 2 | 42830 | 292 | 0 | joins | 2 |
+| 3 | 33702 | 125 | 0 | counted, no order | 1 |
+
+Result false. Vector `c-SEA-4.add-assault-125-256.6.tsv`.
+
 #### The captain's own agent
 
 A captain has a movement agent of its own: a mover with no unit, at the

@@ -255,24 +255,23 @@ pub(super) fn captain_search_waits(state: &State, h: u32) -> bool {
     state.budget.window_high[usize::from(move_kind(state, h) & 0xF)] > CAPTAIN_BUDGET
 }
 
-/// The high-level search of a melee AI attack group's re-order from member
-/// `h`'s place to its captain's place `to` (world), limit 5000, counted in
-/// its player's window table (c-SEA-4: from (8808.56, -9864.84) to the Human
-/// attack home at 134.000381, 5001).
-pub(super) fn captain_group_search(state: &mut State, h: u32, to: [u32; 2]) {
-    let min = [state.world_bounds[0], state.world_bounds[1]];
-    let Some(u) = state.unit(Some(h)) else {
+/// The search of a group itself from `from` to `goal` (cells) for all its
+/// `members`, limit 5000, counted in its player's window table (SPEC-0021,
+/// "High-level budgets"; c-SEA-4: that of beetle 39552 and the Crypt Lord at
+/// 253.397095, 5001, the captain's agent refused there and at 253.427032).
+/// PROVISIONAL: a group whose own search finds the table used up is not refused.
+pub(super) fn charge_group_search(
+    state: &mut State,
+    members: &[u32],
+    from: [u32; 2],
+    goal: [u32; 2],
+    class: u8,
+) {
+    let (Some(&first), Some(grid)) = (members.first(), state.grid.as_ref()) else {
         return;
     };
-    let from = to_cells(super::movement::relative([u.x, u.y], min));
-    let class = path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
-    let to = to_cells(super::movement::relative(to, min));
-    let kind = usize::from(move_kind(state, h) & 0xF);
-    let Some(grid) = state.grid.as_ref() else {
-        return;
-    };
-    let cost = path::high_level_cost(grid, from, to, class);
-    state.budget.window_high[kind] += cost;
+    let cost = path::high_level_cost(grid, from, goal, class);
+    state.budget.window_high[usize::from(move_kind(state, first) & 0xF)] += cost;
 }
 
 /// The budget of the 5000 / 800 table.
@@ -688,7 +687,7 @@ fn others(state: &State, h: u32) -> Others {
                 && u.alive
                 && !u.hidden
             {
-                see(state, &mut others, o, u, min);
+                see(state, &mut others, h, o, u, min);
             }
         }
         return others;
@@ -733,7 +732,7 @@ fn others(state: &State, h: u32) -> Others {
         if to_tree && super::harvest::paid_working(state, o) && !super::harvest::is_wisp(state, o) {
             continue;
         }
-        see(state, &mut others, o, u, min);
+        see(state, &mut others, h, o, u, min);
     }
     // The melee AI captains' own agents, one cell each, moving while they
     // walk (SPEC-0027, "The captain's own agent").
@@ -782,8 +781,15 @@ fn others(state: &State, h: u32) -> Others {
     others
 }
 
-/// Unit `o` as the others' searches and look-aheads see it.
-fn see(state: &State, others: &mut Others, o: u32, u: &super::Unit, min: [u32; 2]) {
+/// Unit `o` as the searches and look-aheads of `h` see it.
+fn see(
+    state: &State,
+    others: &mut Others,
+    h: u32,
+    o: u32,
+    u: &super::Unit,
+    min: [u32; 2],
+) {
     let class = path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
     // The look-ahead reads the velocity the other unit has at the
     // check. A unit alone that stopped at its update earlier in this
@@ -826,9 +832,14 @@ fn see(state: &State, others: &mut Others, o: u32, u: &super::Unit, min: [u32; 2
             [0, 0],
         ),
     };
+    // Marked group members are passed by as moving ones are, by their own group
+    // (c-SEA-4: the Undead agent's search of 254.539719 meets ghoul 43414, turning
+    // on the group's walk since 254.449905).
+    let marked = state.marked.get(&o).is_some_and(|&(group, marked)| {
+        marked && state.marked.get(&h).is_some_and(|&(own, _)| own == group)
+    });
     for cell in path::occupied_cells(to_cells(position), class) {
-        // Marked group members are passed by as moving ones are.
-        if stands && !state.marked.contains(&o) {
+        if stands && !marked {
             others.standing.insert(cell);
         }
         others.by_cell.entry(cell).or_default().push(o);
@@ -875,6 +886,8 @@ struct Shared<'a> {
     captain: Vec<(i32, i32)>,
     /// It walks so as a member of a group (`State::captain_group_walks`).
     captain_group: bool,
+    /// That group walks in formation, more than one of it near enough to each other.
+    formation: bool,
     /// The cell of the item it walks to, where its local search ends.
     item: Vec<(i32, i32)>,
 }
@@ -1084,12 +1097,16 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             )
         });
     let player = usize::from(move_kind(state, walker.handle) & 0xF);
+    // A member of a group makes no search in the 5000 / 800 table: the group made
+    // one for all (`charge_group_search`; c-SEA-4: ghoul 42830 and two more
+    // searching at 254.449905 with the table at 5001).
+    let member = walker.cluster > 1 && walker.chase.is_none() && !gathering;
     let high_used = if wander {
         state.budget.high_wander > WANDER_HIGH_BUDGET
     } else if gathering {
         state.budget.high[player] > HIGH_BUDGET
     } else {
-        state.budget.window_high[player] > CAPTAIN_BUDGET
+        !member && state.budget.window_high[player] > CAPTAIN_BUDGET
     };
     // Not one whose start and goal share a block or a node: that call
     // runs no search (SPEC-0021, "Searches that need no high-level
@@ -1205,7 +1222,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             state.budget.high_wander += cost;
         } else if gathering {
             state.budget.high[player] += cost;
-        } else {
+        } else if !member {
             state.budget.window_high[player] += cost;
         }
         found
@@ -1305,6 +1322,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     // captain's own agent (SPEC-0027; c-SEA-4: ghoul 42460's search of
     // 159.442474 ending at (8720, 5104), 80 short of the agent).
     let captain_group = on_captain_group(state, walker.handle);
+    let formation = captain_group && super::movement::in_captain_formation(state, walker.handle);
     let captain_cells = if captain_group || state.captain_walkers.contains_key(&walker.handle) {
         state
             .table
@@ -1370,6 +1388,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         tree: tree_cells,
         captain: captain_cells,
         captain_group,
+        formation,
         item: item_cells,
         group,
         kind,
@@ -1561,13 +1580,7 @@ fn decide(
     if shared.captain_group
         && super::movement::within_reach(walker.here, walker.order, ARRIVAL)
     {
-        let (dx, dy) = (
-            sub(walker.order[0], walker.here[0]),
-            sub(walker.order[1], walker.here[1]),
-        );
-        let off =
-            super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
-        if real(off).abs() > 0.2 {
+        if !turned_to(walker.here, walker.order, walker.heading) {
             return Steer::Stand(walker.order);
         }
         return Steer::Keep;
@@ -1871,7 +1884,7 @@ fn decide(
                 return Steer::Stand(walker.order);
             }
             if !close(follow.local[last], follow.goal) {
-                if walker.squared_speed == 0 {
+                if shared.formation && walker.squared_speed == 0 {
                     follow.patience = 0;
                 }
                 let fresh = follow.patience == 0;
@@ -2495,6 +2508,13 @@ fn member_place(follow: &Follow, otherwise: [u32; 2]) -> [u32; 2] {
     place.map_or(otherwise, to_world)
 }
 
+/// Whether `heading` is within 0.2 of the direction from `here` to `place`.
+pub(super) fn turned_to(here: [u32; 2], place: [u32; 2], heading: u32) -> bool {
+    let (dx, dy) = (sub(place[0], here[0]), sub(place[1], here[1]));
+    let off = super::facing::angle_difference(super::movement::angle(dx, dy), heading);
+    real(off).abs() <= 0.2
+}
+
 /// Whether unit `h`'s walk gave up at its last block, the mark of reach
 /// given at the end of its patience (SPEC-0025, "Blocked units").
 pub(super) fn boxed_in(state: &State, h: u32) -> bool {
@@ -2594,7 +2614,9 @@ fn count_block(
         // A member of a formation onto its captain's unit counts as one of a
         // cluster (c-SEA-4: grunt 38455's draws at 237.230713 and 237.410339,
         // 104.76 and 86.82 from its place).
-        follow.patience = if near && walker.cluster <= 1 && !shared.captain_group {
+        // One on that order alone does not (c-SEA-4: footman 38799 at 256.757782, no
+        // draw, 38346 too far off for a formation).
+        follow.patience = if near && walker.cluster <= 1 && !shared.formation {
             2
         } else {
             7 + ((shared.random.step() >> 22) & 1)
@@ -2805,6 +2827,9 @@ pub struct CaptainAgent {
     hold_until: u64,
     /// It has waited and not walked since.
     waited: bool,
+    /// The unit of the script's call it goes to while its captain is on a target of
+    /// its own (SPEC-0027, "Which unit the agent goes to").
+    goal_unit: Option<u32>,
     /// Its patience counter (SPEC-0025, "Blocked units").
     patience: u32,
     /// The reach of its walk to W, squared cells: 6.25 for a re-order on a
@@ -2921,6 +2946,7 @@ pub(super) fn agent_order(
     // to wait at 256.936859, walking from 256.996552).
     agent.wait = 0;
     agent.goal = Some(super::movement::relative(goal, min));
+    agent.goal_unit = None;
     agent.speed = speed;
     agent.given = given;
     agent.group_search = true;
@@ -2954,6 +2980,7 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
         return;
     }
     agent.given = given;
+    agent.goal_unit = None;
     if agent.done {
         return;
     }
@@ -2965,6 +2992,9 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
         add(agent.origin[1], mul(agent.velocity[1], dt)),
     ];
     agent.since = at;
+    // It turns to its W while its search waits when it had a walk to this goal
+    // (c-SEA-4: the Undead agent, sent to a new goal twice at 253.387, does not).
+    agent.reordered |= !agent.walk.is_empty();
     agent.velocity = [0, 0];
     agent.searched = false;
     agent.reblocked = false;
@@ -2973,7 +3003,6 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
     agent.walk.clear();
     agent.w = 0;
     agent.advance = false;
-    agent.reordered = true;
 }
 
 /// Captain `key`'s agent at its target gives its group order again: its
@@ -2987,6 +3016,17 @@ pub(super) fn agent_group_walk(state: &mut State, key: i32) {
         agent.renew_set = tick;
         agent.reach = AGENT_GROUP_REACH;
         agent.renew_at = RENEW_NEXT;
+    }
+}
+
+/// Captain `key`'s agent goes to `unit` of its script's call, at `place` (absolute
+/// world), its captain keeping a target of its own (SPEC-0027, "Which unit the agent
+/// goes to"; c-SEA-4: the Undead agent to nmrm 36014 from 254.429947 to 254.998764,
+/// its captain on burrow 41919).
+pub(super) fn agent_to_unit(state: &mut State, key: i32, unit: u32, place: [u32; 2]) {
+    agent_goal(state, key, place);
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.goal_unit = Some(unit);
     }
 }
 
@@ -3006,6 +3046,9 @@ pub(super) fn agent_goal(state: &mut State, key: i32, goal: [u32; 2]) {
     agent.goal = Some(goal);
     agent.group_search = true;
     agent.searched = false;
+    // To a new goal it has no W to turn to while its search waits (c-SEA-4: the
+    // Undead agent at 253.397095, standing, and at 254.449905, on its way).
+    agent.reordered = false;
     agent.reblocked = false;
     agent.arrived = false;
     agent.reach = AGENT_REACH;
@@ -3163,10 +3206,9 @@ pub(super) fn agents_before_groups(state: &State) -> Vec<i32> {
 /// The captains whose agents update among the units in this tick, each with
 /// the count of orders of its walk: before the first unit whose order is no newer
 /// (SPEC-0027, "Update order"; c-SEA-4: the Undead agent before all its members
-/// from 201.47). Those with a member on an older walk of its own to the agent, a
-/// defense captain's also with one alone on an older group order (c-SEA-4: the
-/// Human agent, ordered at 249.540115, before footman 38799 of 247.060272 at
-/// 250.577957); the others update after the units.
+/// from 201.47, and with a walk of 254.998764 before those of 254.429947 at
+/// 257.175629). A group order counts the agent's walk before its members' ones, so
+/// it steps after them there, with the others that have no member on an older walk.
 pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
     let mut early: Vec<(u64, i32)> = state
         .captain_agents
@@ -3174,11 +3216,6 @@ pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
         .filter(|(key, agent)| {
             let members = state.table.captain_members.get(key).into_iter().flatten();
             members
-                .filter(|&&h| {
-                    own_captain_walk(state, h)
-                        || **key < super::table::ATTACK_CAPTAIN
-                            && super::movement::group_of(state, h).is_none()
-                })
                 .filter_map(|&h| state.unit(Some(h)).and_then(|u| u.movement))
                 .any(|m| m.given <= agent.given)
         })
@@ -3267,7 +3304,9 @@ fn agent_renewal(state: &State, key: i32, agent: &mut CaptainAgent) {
         .table
         .attack_targets
         .get(&key)
-        .and_then(|&t| state.unit(Some(t)).filter(|u| u.alive))
+        .copied()
+        .map(|t| agent.goal_unit.unwrap_or(t))
+        .and_then(|t| state.unit(Some(t)).filter(|u| u.alive))
         .map(|u| super::movement::relative([u.x, u.y], min))
     else {
         return;
@@ -3332,8 +3371,12 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         agent.searched = false;
     }
     if !agent.searched {
-        // The group's search first, in its player's window table.
-        if std::mem::take(&mut agent.group_search)
+        // The group's search first, in its player's window table. Refused with the
+        // table used up before it; its own cost holds no search of this update
+        // (c-SEA-4: the Undead agent at 253.456970, 5001 and its other searches).
+        let refused = state.budget.window_high[kind] > CAPTAIN_BUDGET;
+        if !refused
+            && std::mem::take(&mut agent.group_search)
             && let Some(grid) = state.grid.as_ref()
         {
             let cost = path::high_level_cost(grid, at, to_cells(goal), 0);
@@ -3356,7 +3399,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
                     agent.walk.push(to_cells(goal));
                 }
             }
-            if state.budget.window_high[kind] > CAPTAIN_BUDGET {
+            if refused {
                 let velocity = std::mem::take(&mut agent.velocity);
                 let w = to_world(agent.walk[0]);
                 agent.heading = agent_turn(agent, velocity, w);
@@ -3366,7 +3409,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         }
         if !reblocked
             && agent.walk.is_empty()
-            && state.budget.window_high[kind] > CAPTAIN_BUDGET
+            && refused
         {
             return;
         }
@@ -3672,7 +3715,9 @@ pub(super) fn agent_homeward(state: &State, key: i32) -> bool {
     state.captain_agents.get(&key).is_some_and(|a| a.homeward)
 }
 
-/// Whether captain `key`'s agent is within its walk's reach of its goal.
+/// Whether captain `key`'s agent is within its walk's reach of its goal and has turned
+/// to it (c-SEA-4: the Human one at 259.500000 ordered to the place it stands
+/// at, there at 259.757324 after its turn).
 pub(super) fn agent_at_goal(state: &State, key: i32) -> bool {
     state.captain_agents.get(&key).is_some_and(|agent| {
         if agent.goal.is_none() || agent.done {
@@ -3680,6 +3725,7 @@ pub(super) fn agent_at_goal(state: &State, key: i32) -> bool {
         }
         let at = to_cells(agent.origin);
         agent.w + 1 >= agent.walk.len()
+            && agent.advance
             && agent.walk.last().is_some_and(|&w| {
                 let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
                 real(add(mul(dx, dx), mul(dy, dy))) <= agent.reach_squared()
@@ -3719,6 +3765,15 @@ pub(super) fn agent_chases(state: &mut State, key: i32, target: u32) {
     let cells = (200.0 + collision) / 32.0;
     if let Some(agent) = state.captain_agents.get_mut(&key) {
         agent.reach = cells * cells;
+    }
+}
+
+/// The goal of captain `key`'s agent is the very place it stands at: there is no
+/// direction to it, so it turns to 0 and has arrived then (c-SEA-4: the Human
+/// one from 3.1541 to 0 at 259.732452, there at 259.757324).
+pub(super) fn agent_goal_here(state: &mut State, key: i32) {
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.goal = Some(agent.origin);
     }
 }
 

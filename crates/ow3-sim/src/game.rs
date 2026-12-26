@@ -1252,7 +1252,7 @@ pub struct State {
     /// Those of them that stand in reach of it and go in at their next update.
     board_stands: BTreeSet<u32>,
     /// Those that reached it in this update.
-    boarded: Vec<(u32, u32)>,
+    boarded: Vec<(u32, u32, u32)>,
     /// The next alarm check of each computer player's building: world time and
     /// building (`burrow::alarms_due`).
     alarms: Vec<(u32, u32)>,
@@ -1417,9 +1417,6 @@ pub struct State {
     /// member whose updates check it: whether the agent has searched, and
     /// the checks left after that (`table::ai_captain_reorders`).
     pub(super) member_pairs: BTreeMap<u32, (Vec<u32>, bool, u32)>,
-    /// An attack group's high-level search to its captain's place, made at
-    /// the first check of its pair (`follow::captain_group_search`).
-    pub(super) captain_group_searches: BTreeMap<u32, [u32; 2]>,
     /// The heading of each melee AI captain's own agent (0 at the start).
     pub(super) captain_headings: BTreeMap<i32, u32>,
     /// The levels of the researches each player finished, by (player, id).
@@ -1634,9 +1631,10 @@ pub struct State {
     /// Those initial miners after the observed wait transition. Their
     /// measured placement is outside another starting worker's local route.
     ai_mine_waiting: BTreeSet<u32>,
-    /// Group members marked during this tick's steps, which local
-    /// searches pass by (SPEC-0025).
-    marked: std::collections::BTreeSet<u32>,
+    /// The clusters stepped in this tick: each member with its cluster's first
+    /// one, and whether it is marked, passed by in the local searches of the
+    /// others of that cluster alone (SPEC-0025).
+    marked: BTreeMap<u32, (u32, bool)>,
     /// Timers of the engine on the movement clock, by expiry and start
     /// (SPEC-0027).
     engine_timers: BTreeMap<(u32, u64), training::EngineTimer>,
@@ -1730,6 +1728,9 @@ pub struct State {
     /// The captains whose group is on its way home (`CaptainRetreating`;
     /// SPEC-0027, "The retreat state").
     captains_retreating: BTreeSet<i32>,
+    /// The homes of the attack captains that met their own town hall away from
+    /// home (`table::captain_meets_hall`).
+    captain_homes: BTreeMap<i32, [u32; 2]>,
     /// Their members within the outer range at the last check.
     captain_outer_seen: BTreeMap<i32, std::collections::BTreeSet<u32>>,
     /// The held ghouls walking to their AI's tree (`table::ensnared_wood_ordered`).
@@ -1919,7 +1920,6 @@ impl State {
             members_replaced: BTreeSet::new(),
             walking_arrivals: BTreeSet::new(),
             member_pairs: BTreeMap::new(),
-            captain_group_searches: BTreeMap::new(),
             captain_headings: BTreeMap::new(),
             upgrade_levels: BTreeMap::new(),
             ai_alliance_targets: BTreeMap::new(),
@@ -1999,7 +1999,7 @@ impl State {
             ai_captains: BTreeMap::new(),
             ai_captain_places: BTreeMap::new(),
             ai_mine_waiting: BTreeSet::new(),
-            marked: std::collections::BTreeSet::new(),
+            marked: BTreeMap::new(),
             engine_timers: BTreeMap::new(),
             engine_started: 0,
             in_tick: false,
@@ -2035,6 +2035,7 @@ impl State {
             captain_outer_items: BTreeMap::new(),
             captain_items_again: std::collections::BTreeSet::new(),
             captains_retreating: BTreeSet::new(),
+            captain_homes: BTreeMap::new(),
             captain_outer_seen: BTreeMap::new(),
             ensnared_wood: BTreeSet::new(),
             captain_goal_override: BTreeMap::new(),
@@ -5309,6 +5310,42 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
     need <= outside.iter().filter(|&&h| injured(state, h)).count()
 }
 
+/// `RemoveInjuries` of `player`'s AI (SPEC-0027, "Which unit `RemoveInjuries`
+/// takes"): of the members of its attack group at half of their life or less, no
+/// hero and none with timed life, the one with the lowest part of its life goes to
+/// the defense group. It keeps its order and its walk (c-SEA-4: footman 38520
+/// with 77.48 of 420 at 259.762299, two others below half staying).
+/// PROVISIONAL: a captain that knows a fountain of health is not built.
+fn remove_injuries(state: &mut State, player: i32) {
+    let key = player + table::ATTACK_CAPTAIN;
+    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    let mut lowest: Option<(u32, f32)> = None;
+    for h in members {
+        let Some(u) = state.unit(Some(h)) else {
+            continue;
+        };
+        if !u.alive || crate::data::is_hero(u.type_id) || cast::is_summon_type(state, u.type_id) {
+            continue;
+        }
+        let part = f32::from_bits(u.life.value()) / f32::from_bits(u.life.max);
+        if part <= 0.5 && lowest.is_none_or(|(_, least)| part < least) {
+            lowest = Some((h, part));
+        }
+    }
+    let Some((h, _)) = lowest else {
+        return;
+    };
+    for groups in [&mut state.table.captain_members, &mut state.table.attack_members] {
+        if let Some(group) = groups.get_mut(&key) {
+            group.retain(|&m| m != h);
+        }
+    }
+    state.table.captain_in_range.remove(&h);
+    state.table.captain_counted.remove(&h);
+    state.table.captain_members.entry(player).or_default().insert(0, h);
+    table::member_record_renewed(state, h);
+}
+
 /// Unit `h` joins its player's attack group `key`.
 fn assault_joined(state: &mut State, h: u32, player: i32, key: i32) {
     if let Some(members) = state.table.captain_members.get_mut(&player) {
@@ -5663,6 +5700,16 @@ fn register_ai_natives(
             let key = player + table::ATTACK_CAPTAIN;
             let retreating = assault.borrow().captains_retreating.contains(&key);
             Ok(Some(Value::Boolean(retreating)))
+        }),
+    );
+    // Its attack group's injured members go to the defense group (SPEC-0027;
+    // c-SEA-4: footman 38520 with 74 of its life at 259.762299).
+    let hurt = state.clone();
+    add(
+        "native RemoveInjuries takes nothing returns nothing",
+        Rc::new(move |_, _| {
+            remove_injuries(&mut hurt.borrow_mut(), player);
+            Ok(None)
         }),
     );
     // True with a living target or next target of its captain (SPEC-0027, "In
@@ -8867,6 +8914,9 @@ fn ai_attack_move_kill(state: &mut State, player: i32, target: Option<u32>) {
         state.ai_attack_held.insert(key, t);
     }
     if table::captain_called_on_target(state, key) {
+        if let Some(t) = target {
+            follow::agent_to_unit(state, key, t, point);
+        }
         return;
     }
     state.ai_attack_points.insert(key, point);

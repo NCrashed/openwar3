@@ -4003,13 +4003,6 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 if let Some(&last_member) = ordered.last() {
                     let pair = arrival.iter().skip(1).rev().copied().collect();
                     state.member_pairs.insert(last_member, (pair, false, 1));
-                    // Its group's high-level search from a member to that place
-                    // comes first, in the same window (c-SEA-4: 5001 at 134.000381,
-                    // the agent's own search waiting to 134.060257).
-                    // PROVISIONAL: which member it starts from is not read.
-                    if let Some(&place) = state.ai_captain_places.get(&key) {
-                        state.captain_group_searches.insert(last_member, place);
-                    }
                 }
             } else if human
                 && n == 1
@@ -11167,9 +11160,9 @@ pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
         e.guard_kept = Some(own[0]);
     }
     let own = if own.len() > 7 { &own[1..] } else { &own[..] };
-    // One arriving on a walking update takes one, freed after its own and
-    // before the kept one; one arriving after a stand at a block or its
-    // path's end takes seven (c-SEA-4 at 139.793335: archer 40844 and
+    // One arriving by the test of its place takes one, freed after its own and
+    // before the kept one; one that gave up, marked at a block or its path's
+    // end, takes seven (c-SEA-4 at 139.793335: archer 40844 and
     // footman 42667 walking, one each; archer 42659 at 120.352066 after its
     // stand, seven; c-SEA-2: the footman alone at 105.954979, 30016; frees
     // 29571, 29570 .. 29567, 29565, 30016, 29580).
@@ -12206,6 +12199,10 @@ fn captain_home(state: &super::State, key: i32) -> Option<[u32; 2]> {
     if key < ATTACK_CAPTAIN {
         return state.ai_captains.get(&key).copied();
     }
+    // One that met its town hall has it there (`captain_meets_hall`).
+    if let Some(&moved) = state.captain_homes.get(&key) {
+        return Some(moved);
+    }
     captain_attack_home(state, key - ATTACK_CAPTAIN)
 }
 
@@ -12666,22 +12663,87 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
         }
         // At 190.0 the Human captain is handed murlocs 36720, 36788, 36818 and
         // 36758, at 230.0 the Undead one trolls 40034, 39916 and 35710 (c-SEA-4).
+        let halls = super::ai_town_halls(state, player);
         let fresh: Vec<u32> = handed
             .into_iter()
             .filter(|&h| {
-                state
-                    .unit(Some(h))
-                    .is_some_and(|u| super::movement::enemies(state, player, u.owner))
+                halls.contains(&h)
+                    || state
+                        .unit(Some(h))
+                        .is_some_and(|u| super::movement::enemies(state, player, u.owner))
             })
             .collect();
         // Each one handed, by the steps of SPEC-0027 ("What the captain does
         // with each enemy a check hands it").
         for enemy in fresh {
+            if halls.contains(&enemy) {
+                captain_meets_hall(state, key, centre);
+                continue;
+            }
             if all {
                 state.table.attack_offered.remove(&(key, enemy));
             }
             captain_enemy_step(state, key, enemy, second);
         }
+    }
+}
+
+/// An own town hall handed by the small check of captain `key`, standing at
+/// `place`: away from its home, its home moves there, and it walks to that place
+/// unless it has a target or a unit to attack (SPEC-0027, "An own town hall
+/// moves the home"; c-SEA-4: the Human attack captain at 259.500000, hall
+/// 43438). Its members keep their walks to the old home.
+/// PROVISIONAL: the group step of a captain that is not on its way home is not
+/// built, and `SetCaptainChanges` is taken as on.
+fn captain_meets_hall(state: &mut super::State, key: i32, place: [u32; 2]) {
+    let Some(home) = captain_home(state, key) else {
+        return;
+    };
+    let (dx, dy) = (
+        f32::from_bits(place[0]) - f32::from_bits(home[0]),
+        f32::from_bits(place[1]) - f32::from_bits(home[1]),
+    );
+    if dx * dx + dy * dy <= 500.0 * 500.0 {
+        return;
+    }
+    if key < ATTACK_CAPTAIN {
+        state.ai_captains.insert(key, place);
+    } else {
+        state.captain_homes.insert(key, place);
+    }
+    let alive = |t: &u32| state.unit(Some(*t)).is_some_and(|u| u.alive);
+    let named = state.ai_attack_targets.get(&key).copied().flatten();
+    if state.table.attack_targets.get(&key).is_some_and(alive) || named.as_ref().is_some_and(alive) {
+        return;
+    }
+    let Some((owner, speed)) = state.captain_agents.get(&key).map(|a| (a.owner, a.speed)) else {
+        return;
+    };
+    let tick = state.table.now;
+    super::follow::agent_order(state, key, owner, place, place, speed);
+    super::follow::agent_goal_here(state, key);
+    super::follow::agent_quiet(state, key);
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.homeward = true;
+    }
+    let group = state.table.take(tick, "captain: home group");
+    let walk = state.table.take_n(tick, 2, "captain: agent walk");
+    state.table.free(tick, group, "captain: home group");
+    if let Some(old) = state.table.agent_walks.insert(key, walk) {
+        state.table.agent_walks_gone.push((key, old));
+    }
+}
+
+/// Unit `h` changes its captain: a new member record, the old one going after
+/// the event (c-SEA-4: footman 38520's 106522 for 94133 at 259.762299).
+pub(super) fn member_record_renewed(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let record = state.table.take(tick, "AI assault: kept");
+    let old = entries(state, h)
+        .map(|e| std::mem::replace(&mut e.assault_kept, vec![record]))
+        .unwrap_or_default();
+    for o in old {
+        state.table.defer(o, "AI assault: kept");
     }
 }
 
@@ -14815,7 +14877,12 @@ pub(super) fn defense_members_stopped(state: &mut super::State, player: i32, dea
                 .unit(Some(h))
                 .is_some_and(|u| u.alive && u.casting.is_none())
     });
+    // They stop where they are at the death and search at their next update
+    // (c-SEA-4: 38423 at (8638.15, 8324.49), 0.014923 s after its update of
+    // 256.155884, searching at 256.185730).
+    let at = state.event_time.unwrap_or_else(|| state.timers.time());
     for h in members {
+        super::movement::stop_at(state, h, at);
         let notice = state.table.take(tick, "captain: death notice");
         let order = state.table.take(tick, "captain: attack order");
         let task = state.table.take(tick, "captain: attack order task");

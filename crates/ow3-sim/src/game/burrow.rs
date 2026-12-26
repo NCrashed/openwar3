@@ -639,7 +639,7 @@ pub(super) fn board_reach(state: &State, h: u32, building: u32) -> u32 {
 
 /// Peon `peon` reached its burrow and goes in: it is hidden, its place's record
 /// made and its order and walk given up (c-SEA-4: 42019 at 243.707245).
-pub(super) fn entered(state: &mut State, peon: u32, h: u32) {
+pub(super) fn entered(state: &mut State, peon: u32, h: u32, heading: u32) {
     if state.unit(Some(h)).is_none_or(|u| !u.alive) {
         state.boarding.remove(&peon);
         movement::stop(state, peon);
@@ -674,6 +674,7 @@ pub(super) fn entered(state: &mut State, peon: u32, h: u32) {
     state.drop_path(peon);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&peon) {
         u.movement = None;
+        u.facing = heading;
     }
     harvest::hide(state, peon, true);
 }

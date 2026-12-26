@@ -943,6 +943,9 @@ pub struct Cluster {
     /// (SPEC-0025, "Members in each other's searches").
     updates: u32,
     walked: std::collections::BTreeSet<u32>,
+    /// A member reached its place at the last waypoint of a walk to the captain's
+    /// unit and left the list here: the others keep to their own speeds.
+    first_in: bool,
 }
 
 impl Cluster {
@@ -1163,6 +1166,7 @@ pub(super) fn form_clusters_of(
                 angle: 0,
                 offsets: Vec::new(),
                 stall: 0,
+                first_in: false,
                 countdown: 0,
                 updates: 0,
                 walked: std::collections::BTreeSet::new(),
@@ -1270,6 +1274,13 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 })
                 .max()
                 .unwrap_or(0);
+            follow::charge_group_search(
+                state,
+                &cluster.members,
+                members[leader].position,
+                goal,
+                class,
+            );
             cluster.waypoints = cluster_path(state, members[leader].position, goal, class);
             let w = cluster.waypoints[0];
             let lead = cluster.lead.unwrap_or(members[leader].position);
@@ -1292,6 +1303,9 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         // arrival of its own update seen at the cluster's next step
         // (c-SEA-4: footman 41519 at its place at 135.981262, the cluster's
         // advance at 136.011200).
+        // Also one of those on their way to the captain's target that joined later
+        // (c-SEA-4: ghoul 43414 at its place at 255.886917, all three searching at
+        // 255.916855).
         // PROVISIONAL: so for an AI captain's group only; a player's group
         // counts by where it stands now (c-RTW-3).
         let ai_group = cluster
@@ -1300,6 +1314,13 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             .and_then(|&h| state.unit(Some(h)))
             .and_then(|u| u.movement)
             .is_some_and(|m| state.ai_group_orders.contains(&m.given));
+        let on_target = cluster.members.first().is_some_and(|&h| {
+            super::table::captain_key(state, h).is_some_and(|k| {
+                k >= super::table::ATTACK_CAPTAIN
+                    && state.table.attack_targets.contains_key(&k)
+                    && captain_group_of(state, &cluster.members).is_none()
+            })
+        });
         let at_update: Vec<[u32; 2]> = cluster
             .members
             .iter()
@@ -1308,7 +1329,7 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 state
                     .unit(Some(h))
                     .and_then(|u| u.movement)
-                    .filter(|_| ai_group)
+                    .filter(|_| ai_group || on_target)
                     .map_or(m.position, |mv| mul_both(mv.origin, CELL))
             })
             .collect();
@@ -1344,11 +1365,20 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             // An AI captain's group walk counts members near within 4 cells
             // (SPEC-0025; c-SEA-4: the Human attack cluster going on at
             // 161.273666, not at 160.819626).
+            // Toward an enemy its captain has as its target it is 16 (c-SEA-4: the
+            // Undead ones on their way to burrow 41919, the Crypt Lord at 4.75
+            // cells at 256.006653, ghoul 42830 at 8.2 at 255.886917).
             // PROVISIONAL: the flag taken for an attack captain's walk to
             // its target (AttackMoveKill); its other group walks keep 16.
             let ai_walk = cluster.members.iter().any(|&h| {
                 super::table::captain_key(state, h).is_some_and(|k| {
-                    k >= super::table::ATTACK_CAPTAIN && state.ai_attack_points.contains_key(&k)
+                    k >= super::table::ATTACK_CAPTAIN
+                        && state.ai_attack_points.contains_key(&k)
+                        && !state
+                            .table
+                            .attack_targets
+                            .get(&k)
+                            .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive))
                 }) && state
                     .unit(Some(h))
                     .and_then(|u| u.movement)
@@ -1433,9 +1463,8 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         }
         let all_walk = cluster.current > 0 || cluster.updates > ALL_WALK_AFTER;
         for (i, &h) in cluster.members.iter().enumerate() {
-            if !held[i] && !all_walk && !cluster.walked.contains(&h) {
-                state.marked.insert(h);
-            }
+            let marked = !held[i] && !all_walk && !cluster.walked.contains(&h);
+            state.marked.insert(h, (cluster.members[0], marked));
         }
         // The new places of a cluster gone on, and the first ones, are searched
         // in its member steps, in member order, the held ones not, with the
@@ -1454,6 +1483,7 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         // "Group speed"; c-SEA-4: footman 41519 at 119.332626, the Blood Mage
         // at its own speed from that update).
         let w_now = cluster.waypoints[cluster.current];
+        let on_captain = captain_group_of(state, &cluster.members).is_some();
         let arriving = !went_on
             && cluster.members.iter().zip(&cluster.offsets).any(|(&h, o)| {
                 state
@@ -1465,6 +1495,15 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                         }
                         let p = mul_both(mv.position(state.move_clock), CELL);
                         let place = [add(w_now[0], o[0]), add(w_now[1], o[1])];
+                        // So does one that stands at the captain's agent with the mark,
+                        // turned to its place (c-SEA-4: grunt 38455 at 246.616196, the
+                        // Blademaster at its own 300 in that update alone).
+                        if on_captain
+                            && follow::touching(state, h)
+                            && follow::turned_to(p, place, mv.heading)
+                        {
+                            return true;
+                        }
                         let (dx, dy) = (sub(place[0], p[0]), sub(place[1], p[1]));
                         real_of(add(mul(dx, dx), mul(dy, dy))) <= real_of(mul(ARRIVAL, ARRIVAL))
                     })
@@ -1476,7 +1515,11 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         let at_last = cluster.current + 1 == cluster.waypoints.len();
         let staying = arrived.iter().filter(|&&a| !(at_last && a)).count();
         let arrived_counted = !at_last && arrived.iter().any(|&a| a);
-        let speed = (!held.iter().any(|&h| h) && !arriving && !arrived_counted && staying >= 2)
+        // On the walk to the captain's unit the arrived one still counts (c-SEA-4:
+        // grunt 43590 at its place at 257.265167, the Blademaster at its own 300 to the
+        // end of its walk at 257.598450, two still under way with it).
+        let own_speeds = arriving || arrived_counted || cluster.first_in;
+        let speed = (!held.iter().any(|&h| h) && !own_speeds && staying >= 2)
             .then(|| {
                 let speeds: Vec<u32> = cluster
                     .members
@@ -1513,6 +1556,7 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 .filter(|(_, a)| **a)
                 .map(|(&m, _)| m)
                 .collect();
+            cluster.first_in |= on_captain && !leaving.is_empty();
             cluster.keep(|m| !leaving.contains(&m));
         }
     }
@@ -1530,6 +1574,16 @@ pub(super) struct GroupRenewal {
     at: [u32; 2],
     /// The updates left to the next renewal of the goals.
     left: u32,
+}
+
+/// Whether unit `h` walks to its captain's unit in a formation of several, those
+/// arrived too.
+pub(super) fn in_captain_formation(state: &State, h: u32) -> bool {
+    state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .and_then(|m| state.captain_group_renewals.get(&m.given))
+        .is_some_and(|group| group.members.contains(&h))
 }
 
 /// The order of the formation of `members`, when it walks to its captain's
@@ -1623,6 +1677,7 @@ fn renew_captain_groups(state: &mut State, tick: u64) {
             offsets: super::formation::offsets(&members, turned),
             waypoints,
             stall: 0,
+            first_in: false,
             countdown: 0,
             updates: ALL_WALK_AFTER,
             walked: group.members.iter().copied().collect(),
@@ -4917,8 +4972,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if !state.picked_up.is_empty() {
             super::widgets::captain_items_picked(state);
         }
-        for (peon, building) in std::mem::take(&mut state.boarded) {
-            super::burrow::entered(state, peon, building);
+        for (peon, building, heading) in std::mem::take(&mut state.boarded) {
+            super::burrow::entered(state, peon, building, heading);
         }
         if !state.standby_takes.is_empty() {
             if let Some(c) = walk.and_then(|key| super::table::visited_walk_creation(state, h, key)) {
@@ -6516,8 +6571,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             m.walking = false;
                             m.velocity = [0, 0];
                         } else {
-                            // Arrived on a walking update or after a stand (`table::ai_captain_arrived`).
-                            if m.velocity != [0, 0] {
+                            // Arrived by the test of its place, or given up with the mark
+                            // (`table::ai_captain_arrived`; c-SEA-4: Priestess 42414 at
+                            // 260.025940, standing in reach of her place, one record).
+                            if !follow::touching(state, h) {
                                 state.walking_arrivals.insert(h);
                             } else {
                                 state.walking_arrivals.remove(&h);
@@ -6587,9 +6644,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     // that finds its player's window budget open, turns, and
                     // the pair goes at the update after the turn
                     // (`table::ai_captain_reorders`).
-                    if let Some(to) = state.captain_group_searches.remove(&h) {
-                        follow::captain_group_search(state, h, to);
-                    }
                     let waits = state.member_pairs.contains_key(&h)
                         && follow::captain_search_waits(state, h);
                     if let Some((pair, searched, left)) = state.member_pairs.get_mut(&h) {
@@ -6634,7 +6688,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             let (heading, d) = at.map_or((m.heading, 0), |p| heading_and_turn(&came, p));
             if real_of(d).abs() < ATTACK_ANGLE {
                 state.board_stands.remove(&h);
-                state.boarded.push((h, building));
+                // It keeps that heading inside and comes out with it (c-SEA-4: 42416,
+                // 5.050563 at 246.436569 and at 256.538910).
+                state.boarded.push((h, building, normal(heading)));
             } else {
                 state.board_stands.insert(h);
                 m.arrived = true;
@@ -6924,8 +6980,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     if !state.picked_up.is_empty() {
         super::widgets::captain_items_picked(state);
     }
-    for (peon, building) in std::mem::take(&mut state.boarded) {
-        super::burrow::entered(state, peon, building);
+    for (peon, building, heading) in std::mem::take(&mut state.boarded) {
+        super::burrow::entered(state, peon, building, heading);
     }
     super::harvest::standby_taken(state, None);
     super::table::cluster_walks_flushed(state, None);

@@ -4158,6 +4158,21 @@ pub(super) fn replace(state: &mut State, h: u32) {
     state.paths.remove(&h);
 }
 
+/// Whether worker `h` stands at its drop-off with its load given and no next work:
+/// it closes its cells as any unit again (SPEC-0029, "Placed again at a delivery and
+/// at a mine exit"; c-SEA-4: peon 42416 for 42626 at 259.185272, both back with
+/// their loads in that update, 42416 first and not moved by the other).
+pub(super) fn delivered(state: &State, h: u32) -> bool {
+    let Some(super::movement::Order::Work { target }) =
+        state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.order)
+    else {
+        return false;
+    };
+    let own = state.unit(Some(h)).map(|u| u.owner);
+    get(state, h).is_some_and(|g| g.carry.is_none())
+        && state.unit(Some(target)).is_some_and(|b| Some(b.owner) == own)
+}
+
 /// The mine or tree worker `h` works.
 pub(super) fn target_of(state: &State, h: u32) -> Option<u32> {
     get(state, h).and_then(|g| g.target)

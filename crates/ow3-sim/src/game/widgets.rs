@@ -576,7 +576,9 @@ fn ring_place_on(
             && !builder
             && u.harvest.is_some()
             && (u.movement.is_some_and(|m| {
-                m.velocity != [0, 0] || matches!(m.order, super::movement::Order::Work { .. })
+                m.velocity != [0, 0]
+                    || matches!(m.order, super::movement::Order::Work { .. })
+                        && !super::harvest::delivered(state, o)
             }) || state.paths.contains_key(&o));
         if Some(o) != except && !walking && u.alive && !u.hidden && !d.building {
             // One walking past a worker placed again covers the cells it is on now

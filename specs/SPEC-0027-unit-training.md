@@ -601,6 +601,9 @@ call ends with true as soon as `need` is 0.
    life test (read, no case seen).
 4. `need` still above 0: the call returns false.
 
+`RemoveInjuries` is a different rule: it moves at most one unit, at half
+of the life or less ("Which unit `RemoveInjuries` takes" below).
+
 Types with two forms count as one: after each step for the type the same
 step is made for its other form (`edoc`/`edcm`, `edot`/`edtm`,
 `ohun`/`otbk`, `ospw`/`ospm`, `ugar`/`ugrm`; read, no case seen).
@@ -624,6 +627,38 @@ read, not bracketed by cases. The 254.429947 call, `n` = 6:
 | 3 | 33702 | 125 | 0 | counted, no order | 1 |
 
 Result false. Vector `c-SEA-4.add-assault-125-256.6.tsv`.
+
+#### Which unit `RemoveInjuries` takes
+
+The call looks at the members of the caller's attack captain in member
+order (the last to join first) and moves **at most one** of them to the
+defense captain:
+
+- left out: heroes, units with timed life, and units of one more kind
+  (most likely illusions, a guess);
+- left out: a member with more than half of its full life (exactly half
+  is not left out);
+- of the rest the one with the lowest **part** of its full life leaves; at
+  equal parts the first in member order.
+
+Not tested: the order, an attack target, casting, a load, the place, the
+retreat state, the ready count. Without a defense captain nothing happens.
+
+The unit that leaves gets one new member record and nothing else: it keeps
+its running order and walk until the defense captain gives a group order.
+It is the **first** in the member order of the defense captain.
+
+Exception, read, no case seen: when the captain remembers a fountain of
+health (one handed by its small range check) and an area of 900 around it
+is clear (of enemies, most likely), every member that passes the first two
+tests leaves, not only one, and each gets `move` (851986) onto the
+fountain.
+
+Verified on all 38 calls of `c-SEA-4` 0 .. 262
+(`c-SEA-4.remove-injuries-calls-0-262.tsv`): one unit moved. Human,
+259.762299: 38520 with 77.48 of 420 (0.184) leaves; 43219 (0.417) and 42667
+(0.462) are below half too and stay. In all other calls every member had
+more than half (lowest 0.534).
 
 #### The captain's own agent
 
@@ -1714,7 +1749,7 @@ that have the option for it (read, not studied).
 meets troll 39976 and makes it the target; the troll dies at 255.213318 and
 the captain goes home, with the retreat state until 256.0. Footman 38346,
 trained at 251.762085, joins it and walks to the captain unit. At 259.762299
-`RemoveInjuries` takes 38520 (life 74) out of the attack captain and puts it
+`RemoveInjuries` takes 38520 (life 77.5) out of the attack captain and puts it
 here.
 
 **The target is gone while the captain is at its home.** `c-SEA-4`, Orc

@@ -1,4 +1,4 @@
-//! How a ground unit                     path::high_level_cost_limited(grid, search_at, order_cells, class, WANDER_HIGH_LIMIT)ollows its path round obstacles (SPEC-0020,
+//! How a ground unit follows its path round obstacles (SPEC-0020,
 //! "Following the path", and SPEC-0021).
 //!
 //! At its first update after an order the unit searches the high-level
@@ -1561,6 +1561,14 @@ fn decide(
             return Steer::Walk(walker.order);
         }
     }
+    // A wisp whose walk goes to its tree now. At the end of a path that did not
+    // get to a waypoint of its route it goes on as any worker (SPEC-0029, "Night
+    // Elf: wisps on trees"; c-SEA-4: 43321 at (8487.58, -6543.98) from
+    // 233.388702, waypoint (8496, -6608), its tree at (8192, -5824)).
+    // PROVISIONAL: a walk whose search reached its waypoint, stopping short of it,
+    // counts as at the tree (33184 at 62.064106, 112 from its tree); the game
+    // walks a last leg from there (`harvest::wisps_turn`).
+    let wisp_there = walker.wisp && (follow.stop_at.is_none() || !follow.partial);
     // Arrival at its place: within the order's reach and turned to it;
     // it stands, keeps its heading, and searches again at its next update
     // (SPEC-0019; c-RYP-1 peasant 4 at 847).
@@ -1595,7 +1603,7 @@ fn decide(
             // At its target, or touching its tree: the walk ends there
             // (SPEC-0029, "Arriving at the tree"); else a new search at the
             // next update.
-            if walker.wisp && follow.touching || follow.final_goal && follow.stop_at.is_none() {
+            if wisp_there && follow.touching || follow.final_goal && follow.stop_at.is_none() {
                 return Steer::Arrived;
             }
             if follow.stop_at.is_some() {
@@ -1822,7 +1830,7 @@ fn decide(
         // A wisp walking to its tree stops at the end of its path and is
         // there at its next update (c-SEA-4: wisp 33184 at 62.064106 and
         // 62.094, wisp 43103 at 1.019999 and 1.049999).
-        if walker.wisp {
+        if wisp_there {
             follow.touching = true;
             return Steer::Stand(follow.stop_at.map_or(walker.order, to_world));
         }
@@ -1911,7 +1919,9 @@ fn decide(
                 // c-RYP-1: peasant 4 at 1231).
                 if follow.patience == 1 && walker.tree.is_some() {
                     follow.touching = true;
-                    return Steer::Stand(walker.order);
+                    // A wisp turns to the waypoint.
+                    let place = follow.stop_at.filter(|_| walker.wisp);
+                    return Steer::Stand(place.map_or(walker.order, to_world));
                 }
                 // So does a walk back to a drop-off (SPEC-0029, "A return walk that is
                 // boxed in"; c-SEA-4: peon 43345 at 197.658005).

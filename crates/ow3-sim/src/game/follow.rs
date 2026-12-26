@@ -3490,12 +3490,10 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
                 if !other.moving || state.paths.get(&o).is_some_and(|f| f.wait > 0) {
                     continue;
                 }
-                // Speeds a rounding apart are equal (c-SEA-4: the Human
-                // agent waiting for the Blood Mage, both at 270, at
-                // 167.540634).
-                // PROVISIONAL: the tolerance stands for the last bits of the
-                // agent's velocity, which are not read.
-                if real(other.squared_speed) >= real(own_speed) - 0.001
+                // The last bits decide (c-SEA-4: at 233.538391 the Human
+                // agent, 428e60e5, made footman 42456, at most 428e60e3, wait
+                // and went round it, both at 270).
+                if real(other.squared_speed) >= real(own_speed)
                     || usize::from(other.kind) != kind
                 {
                     waits = true;

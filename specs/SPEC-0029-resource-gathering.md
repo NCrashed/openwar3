@@ -1441,6 +1441,23 @@ a peasant. It does not enter the tree.
   - So the first tree most likely ran out of wood after 2.5 loads; the
     tree's life was not read. The next tree is the nearest one to the
     ghoul, (9472, 4352) at 140.8 from it; that is a guess from one case.
+- Every hit takes the full 2, in broken loads too. `c-SEA-4` tree 20920 at
+  (9536, 4608), all 25 hits of 0 .. 260 (written life read in the game;
+  `c-SEA-4.tree20920-life-0-260.tsv`):
+  - Ghoul 43414: 5 hits (load 10 -> 20), 10 hits, 3 hits (load 6); 42894:
+    1 hit (load 2); 38997: 6 hits. 50 life = 25 x 2, it falls at 252.498962.
+  - The load grows by 2 in the event of the hit. The hits of one stay are
+    1.350 apart in queue time.
+  - A ghoul that goes on at another tree in the middle of a load, with no
+    way to walk, keeps this rhythm: 43414's last hit at tree 20941 and its
+    first at 20920 are 1.35 apart, with the change of tree 0.44 after the
+    hit.
+  - `AddAssault` takes a ghoul off its tree between two hits (159.432495,
+    0.889 after the hit; 198.431396, 1.071 after it). The swing that
+    would hit next is dropped and takes nothing. The part load (6; 2) is
+    brought home by 852660.
+  - The hit that fells the tree still gives 2. The ghoul (load 12) stays until
+    the end of that swing, 0.44 later, and then takes another tree.
 - Records of every stage, with creation numbers and free times, are in
   `game-data/1.27b/replays/c-SEA-4.ghoul42830-wood.tsv`.
 

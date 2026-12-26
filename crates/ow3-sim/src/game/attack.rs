@@ -534,7 +534,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                         super::table::stun_objects(&mut s, h, target, Vec::new());
                     }
                 }
-                answer_hit(&mut state.borrow_mut(), h, target, None);
+                answer_hit(&mut state.borrow_mut(), h, target, attack_type, None);
                 super::widgets::damage_widget(vm, state, Some(h), Some(target), extra, 0, 0);
                 let mut s = state.borrow_mut();
                 if matches!(s.objects.get(&target), Some(Object::Unit(u)) if u.alive) {
@@ -738,7 +738,13 @@ fn splash_at(
 
 /// The answers to a hit of `h` on `target`: the creep's spell, the
 /// victim's call and its friends' (SPEC-0019, SPEC-0047).
-fn answer_hit(s: &mut State, h: u32, target: u32, impact: Option<[u32; 2]>) {
+fn answer_hit(
+    s: &mut State,
+    h: u32,
+    target: u32,
+    attack_type: i32,
+    impact: Option<[u32; 2]>,
+) {
     super::creeps::consider_spell(s, target, target, h, None);
     if matches!(s.objects.get(&target), Some(Object::Unit(u)) if u.alive) {
         // A poisoned weapon's effect comes before the call (c-SEA-4: footman
@@ -750,6 +756,7 @@ fn answer_hit(s: &mut State, h: u32, target: u32, impact: Option<[u32; 2]>) {
             h,
             impact.map(|p| (p, super::movement::IMPACT_REACH)),
         );
+        super::defend::hit(s, target, attack_type);
     }
 }
 
@@ -827,7 +834,7 @@ fn strike(
     if !answered {
         let mut s = state.borrow_mut();
         s.table.call_step_waits = true;
-        answer_hit(&mut s, h, target, impact);
+        answer_hit(&mut s, h, target, attack_type, impact);
         s.table.call_step_waits = false;
     }
     super::widgets::damage_widget(
@@ -1910,8 +1917,23 @@ pub(super) fn spell_hit(
             // footmen 43219 and 41519 taking murloc 36758 at 189.295395).
             super::movement::retaliate(&mut s, target, h, None);
             let eats = super::cast::cannibalize_corpse(&s, target, false).is_some();
+            let away = super::movement::away_point(&s, target);
             super::table::ensnared(&mut s, target, &objects, at);
+            let order = away
+                .and_then(|_| super::table::entries(&mut s, target))
+                .map(|e| std::mem::take(&mut e.order));
             super::movement::stop(&mut s, target);
+            // A move away from its attacker is given again, and the caster is
+            // not taken (c-SEA-4: footman 42667 at 235.898483).
+            if let (Some(point), Some(order)) = (away, order) {
+                super::movement::away_again(&mut s, target, point);
+                if let Some(Object::Unit(u)) = s.objects.get_mut(&target) {
+                    u.entries.order = order;
+                    u.entries.flee_order = true;
+                }
+                super::table::ensnared_away_walk(&mut s, target);
+                return;
+            }
             // One that ordered itself to Cannibalize has that stopped and its
             // captain's attack given again: held, it still searches and turns
             // (SPEC-0050; c-SEA-4: ghoul 43329 at 186.246735 to (11000.32,

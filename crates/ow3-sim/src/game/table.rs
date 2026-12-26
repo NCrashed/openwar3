@@ -3210,7 +3210,7 @@ fn entries_of_skills(state: &mut super::State, h: u32) -> UnitEntries {
 }
 
 /// The entries of unit `h`, if it is one.
-fn entries(state: &mut super::State, h: u32) -> Option<&mut UnitEntries> {
+pub(super) fn entries(state: &mut super::State, h: u32) -> Option<&mut UnitEntries> {
     match state.objects.get_mut(&h) {
         Some(super::Object::Unit(u)) => Some(&mut u.entries),
         _ => None,
@@ -13500,8 +13500,12 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     let images = state.table.take_n(tick, 8, "ensnare: effect images");
     let seen = ensnare_seen(state, target);
     let short = state.table.take_n(tick, 7, "ensnare: short order");
-    let order = state.table.take_n(tick, 5, "ensnare: order");
-    let transient = state.table.take_n(tick, 5, "ensnare: order tasks");
+    // A move away from its attacker given again has six of each
+    // (`ai_flee_ordered`; c-SEA-4: footman 42667 at 235.898483).
+    let away = entries(state, target).is_some_and(|e| e.flee_order && e.order.len() == 8);
+    let n = if away { 6 } else { 5 };
+    let order = state.table.take_n(tick, n, "ensnare: order");
+    let transient = state.table.take_n(tick, n, "ensnare: order tasks");
     let helper = state.table.take(tick, "search: helper");
     let walk = state.table.take_n(tick, 2, "walk: cluster and path");
     state.table.free(tick, helper, "search: helper");
@@ -13515,6 +13519,12 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
         // 189.295486).
         let mut old: Vec<u32> = e.current.take().into_iter().collect();
         old.extend(std::mem::take(&mut e.captain_tasks).into_iter().rev());
+        // A move away: its six from the last; its order target and record stay
+        // for the order given again (98468 .. 98463, 98461 and 98478 to
+        // 241.117722).
+        if away {
+            old.extend(e.order.splice(1..7, order.iter().copied()).rev());
+        }
         // An attack its captain gave again: its kept parts from the last, the
         // order target kept (83086 .. 83082, 83081 to 202.418198).
         if e.captain_cleanup.is_empty() && e.order.len() == 6 {
@@ -13585,9 +13595,28 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
             .into_iter()
             .chain(images[4..].iter().copied())
             .chain(seen)
-            .chain(order)
+            .chain(order.into_iter().filter(|_| !away))
             .chain(walk)
             .collect();
+    }
+}
+
+/// The walk made at the hit is that of unit `h`'s move away given again under
+/// the net.
+pub(super) fn ensnared_away_walk(state: &mut super::State, h: u32) {
+    let given = state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.given);
+    let walk: Vec<u32> = entries(state, h)
+        .map(|e| {
+            let at = e.ensnare.len().saturating_sub(2);
+            e.walk = e.ensnare.split_off(at).into_iter().rev().collect();
+            e.walk_ready = true;
+            e.walk.clone()
+        })
+        .unwrap_or_default();
+    for w in walk {
+        if let Some(given) = given {
+            state.table.walk_key.insert(w, given);
+        }
     }
 }
 

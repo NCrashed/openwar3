@@ -764,7 +764,11 @@ fn order_given(state: &mut State, h: u32, order: Order, order_id: i32, target: [
             order_id,
             target,
             restart: (m.walking && !state.regrouping) || m.restart,
-            replaced: true,
+            // A walk that ended at its waypoint is no movement to replace: the
+            // unit turns first as one that stood (c-SEA-4: wisp 33184 turned to
+            // its waypoint at 62.094090, its mine order's velocity set at
+            // 62.154).
+            replaced: !state.paths.get(&h).is_some_and(|p| p.at_waypoint()),
             reaction: None,
             reaction_end: None,
             goal_taken: false,
@@ -4704,13 +4708,21 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 // being stepped newest first (c-SEA-4: ghoul 43414's walk
                 // 81313 freed before the Undead agent's arrival (81259) at
                 // 183.322815).
-                // PROVISIONAL: one with no walk of its own (a group's, a
-                // harvest's) still comes after the arrival.
+                // One with no walk of its own (a group's, a harvest's) by its
+                // order's number against the agent's (c-SEA-4: troll 40034 at
+                // 235.459396, before the walks 98254 .. 98014 and the arrival).
                 None => Some(super::table::walk_creation(state, h)),
             };
             if let Some(c) = older {
+                let given = state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given);
                 let (now, later): (Vec<_>, Vec<_>) =
-                    arrivals.into_iter().partition(|&(_, agent)| agent > c);
+                    arrivals.into_iter().partition(|&(key, agent)| {
+                        if c > 0 {
+                            agent > c
+                        } else {
+                            state.captain_agents.get(&key).is_none_or(|a| given <= a.given)
+                        }
+                    });
                 arrivals = later;
                 for (k, _) in now {
                     super::table::captain_agent_arrived(state, k);
@@ -11280,6 +11292,24 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
         u.entries.order_check = true;
     }
     true
+}
+
+/// The point unit `h` goes to on a move away from its attacker.
+pub(super) fn away_point(state: &State, h: u32) -> Option<[u32; 2]> {
+    let u = state
+        .unit(Some(h))
+        .filter(|u| u.entries.flee_order && u.entries.order.len() == 8)?;
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    u.movement
+        .filter(|m| m.order == Order::Point)
+        .map(|m| absolute(m.target, min))
+}
+
+/// Unit `h` is given its move away to `point` again.
+pub(super) fn away_again(state: &mut State, h: u32, point: [u32; 2]) {
+    if order(state, h, Order::Point, ORDER_MOVE, point) {
+        set_attack_move(state, h, None);
+    }
 }
 
 /// Unit `h`, just ensnared by `caster` at `at` and given its captain's attack

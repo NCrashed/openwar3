@@ -1693,3 +1693,51 @@ fn item_attributes() {
     assert!((units[1].life - 1.0).abs() < 0.1, "{}", units[1].life);
     assert_eq!(units[1].attributes[0], 22);
 }
+
+/// SPEC-0027, "Computer footmen order Defend when hit": a computer player's
+/// footman orders Defend at the first pierce hit and orders it off 3.0 s
+/// after the last one; a user's footman, or one hit by a grunt, does not.
+#[test]
+fn footman_orders_defend() {
+    for (owner, attacker, orders) in [(1, "ohun", 2), (0, "ohun", 0), (1, "ogru", 0)] {
+        let units = format!(
+            "set a = CreateUnit(Player(2), '{attacker}', 0, 0, 0)\n    set t = CreateUnit(Player({owner}), 'hfoo', 300, 0, 180)"
+        );
+        let Some(mut game) = game(
+            &units,
+            "call IssueTargetOrder(a, \"attack\", t)\n    call TimerStart(CreateTimer(), 8.0, false, function Stop)\n---\nfunction Stop takes nothing returns nothing\n    call KillUnit(a)\nendfunction",
+            |d| {
+                for id in [b"hfoo", b"ohun", b"ogru"] {
+                    d.units.get_mut(&code(id)).unwrap().hp = 100_000f32.to_bits();
+                }
+            },
+        ) else {
+            return;
+        };
+        game.state.borrow_mut().setup.slots[1].controller = 1;
+        game.set_table(
+            ow3_sim::game::table::ObjectTable::new(821, Vec::new(), 821),
+            true,
+        );
+        let path = run(&mut game, 14 * 200);
+        // The ticks at which the footman lost life.
+        let hits: Vec<u64> = path
+            .windows(2)
+            .filter(|w| w[1].1[1].life < w[0].1[1].life)
+            .map(|w| w[1].0)
+            .collect();
+        assert!(hits.len() > 2, "{owner} {attacker} {hits:?}");
+        let made: Vec<u64> = game
+            .table_log()
+            .iter()
+            .filter(|e| e.new && e.tag == "defend: order")
+            .map(|e| e.tick)
+            .collect();
+        assert_eq!(made.len(), orders, "{owner} {attacker} {made:?} {hits:?}");
+        if orders > 0 {
+            assert!(made[0].abs_diff(hits[0]) <= 1, "{made:?} {hits:?}");
+            let last = hits.last().unwrap() + 600;
+            assert!(made[1].abs_diff(last) <= 2, "{made:?} {hits:?}");
+        }
+    }
+}

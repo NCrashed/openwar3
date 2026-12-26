@@ -4643,7 +4643,11 @@ fn cannibalize_of(state: &State, h: u32) -> Option<i32> {
 /// every 2.0 s from then on (SPEC-0051, "The check").
 pub(super) fn cannibalize_armed(state: &mut State, h: u32) {
     if cannibalize_of(state, h).is_some() {
-        let first = add(state.move_clock, 2.0f32.to_bits());
+        // From the clock of the tick that its training ends in and not the
+        // training's own expiry (c-SEA-4: a ghoul trained at 233.431046, at queue
+        // time 233.433609).
+        let from = state.engine_clock.unwrap_or(state.move_clock);
+        let first = add(from, 2.0f32.to_bits());
         state.cannibalize_checks.insert(h, first);
     }
 }

@@ -161,6 +161,7 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         if matches!(timer, EngineTimer::AiWorker { .. }) && worker_frees.is_none() {
             worker_frees = Some(state.borrow().table.deferred_count());
         }
+        state.borrow_mut().engine_clock = Some(clock);
         match timer {
             EngineTimer::Construction(h) => super::finish_construction(vm, state, h),
             EngineTimer::Training(h) => end_training(vm, state, h),
@@ -178,6 +179,7 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 records,
             } => finish_ai_research(state, owner, building, id, records),
         }
+        state.borrow_mut().engine_clock = None;
         state.borrow_mut().move_clock = clock;
     }
     // So do those of the last one before this tick's unit updates (c-SEA-4: the

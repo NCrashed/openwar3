@@ -337,6 +337,11 @@ pub fn segment_goals(grid: &Grid, from: [u32; 2], order: [u32; 2], class: u8) ->
 }
 
 impl Follow {
+    /// Its walk ended at its waypoint: the next one starts at the next update.
+    pub(super) fn at_waypoint(&self) -> bool {
+        self.advance
+    }
+
     /// Where a unit blocked on its way turns to, in world units: its place, the
     /// end of its own walk (SPEC-0020, step 3; c-SEA-4: ghoul 42460 at
     /// 209.448486 to (8499.445, 6422.891), 42830 at 222.256851 to (9520, 7152)):
@@ -1565,10 +1570,10 @@ fn decide(
     // get to a waypoint of its route it goes on as any worker (SPEC-0029, "Night
     // Elf: wisps on trees"; c-SEA-4: 43321 at (8487.58, -6543.98) from
     // 233.388702, waypoint (8496, -6608), its tree at (8192, -5824)).
-    // PROVISIONAL: a walk whose search reached its waypoint, stopping short of it,
-    // counts as at the tree (33184 at 62.064106, 112 from its tree); the game
-    // walks a last leg from there (`harvest::wisps_turn`).
-    let wisp_there = walker.wisp && (follow.stop_at.is_none() || !follow.partial);
+    // So it does at the end of one that did: it walks a last leg to the tree from
+    // there (43321 at 239.056915, from the waypoint (8048, -5840) to the tree at
+    // (8064, -5824), put on it at 239.116791).
+    let wisp_there = walker.wisp && follow.stop_at.is_none();
     // Arrival at its place: within the order's reach and turned to it;
     // it stands, keeps its heading, and searches again at its next update
     // (SPEC-0019; c-RYP-1 peasant 4 at 847).
@@ -1985,11 +1990,13 @@ fn decide(
                 // moves on at the next (c-SEA-1: wisp 10114, 0.28 off at
                 // 63.683, dropped at 63.713; peon 10461 facing W at 50.485).
                 // PROVISIONAL: the 0.2 of the arrival's turn is taken.
+                // A wisp on its way to a tree always does (c-SEA-4: 33184, 0.198
+                // off at 62.064106, turned and there at 62.094090).
                 let w = to_world(w);
                 let (dx, dy) = (sub(w[0], walker.here[0]), sub(w[1], walker.here[1]));
                 let off =
                     super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
-                if real(off).abs() > 0.2 {
+                if real(off).abs() > 0.2 || walker.wisp {
                     follow.at_w = true;
                     return Steer::Stand(w);
                 }

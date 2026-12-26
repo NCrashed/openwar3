@@ -52,6 +52,7 @@ mod attack;
 mod auras;
 mod blight;
 mod creeps;
+mod defend;
 mod enumerate;
 mod facing;
 pub mod fog;
@@ -1241,6 +1242,10 @@ pub struct State {
     beetle_checks: BTreeMap<u32, u32>,
     /// The finished Graveyards and their corpses (SPEC-0054).
     graveyards: graveyard::Graveyards,
+    /// While a timer of the engine runs, the clock of its tick.
+    engine_clock: Option<u32>,
+    /// The pauses of the computer players' footmen in Defend (SPEC-0027).
+    defend_timers: defend::Timers,
     /// The timer checks of Cannibalize of the computer players' ghouls, by
     /// ghoul: the queue time of the next (`cast::cannibalize_checks_due`).
     cannibalize_checks: BTreeMap<u32, u32>,
@@ -1826,6 +1831,8 @@ impl State {
             picked_events: Vec::new(),
             beetle_checks: BTreeMap::new(),
             graveyards: BTreeMap::new(),
+            engine_clock: None,
+            defend_timers: BTreeMap::new(),
             cannibalize_checks: BTreeMap::new(),
             eating: BTreeMap::new(),
             poisoned: BTreeMap::new(),
@@ -3238,6 +3245,7 @@ impl<'a> Game<'a> {
             cast::beetle_checks_due(&mut self.state.borrow_mut(), Some(at));
             cast::cannibalize_checks_due(&mut self.state.borrow_mut(), Some(at));
             graveyard::corpses_before(&mut self.state.borrow_mut(), Some(at));
+            defend::ends_before(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
         if let Some(at) = at {
@@ -3330,6 +3338,7 @@ impl<'a> Game<'a> {
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(fired.expiry));
             widgets::blight_checks_before(&mut self.state.borrow_mut(), Some(fired.expiry));
             graveyard::corpses_before(&mut self.state.borrow_mut(), Some(fired.expiry));
+            defend::ends_before(&mut self.state.borrow_mut(), Some(fired.expiry));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(fired.expiry));
             self.fire(fired);
             self.park();
@@ -3371,6 +3380,7 @@ impl<'a> Game<'a> {
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
         graveyard::corpses_before(&mut self.state.borrow_mut(), None);
+        defend::ends_before(&mut self.state.borrow_mut(), None);
         // The critters' wanders due before a blight check come first (c-SEA-4:
         // nsea 40862's at 213.425217 before the ghouls' checks, their rates
         // freed after its order's records).
@@ -8541,12 +8551,14 @@ fn start_ai_research(state: &mut State, player: i32, id: i32) -> bool {
 
 /// `GetCreepCamp(min, max, flyers)` of player `player`'s AI (SPEC-0030,
 /// "The melee AI's creep targets"): through the creep groups in their
-/// order, the nearest one by a high-level path from the attack home whose
-/// level is within
-/// `min` .. `max`, else the nearest below `min`; one too strong caps the
+/// order, the nearest one by a high-level path from the attack captain's
+/// present place (c-SEA-4: (4966.69, 6440.77) at 232.266037, its group out;
+/// its home while it stands there) whose level is within `min` .. `max`, else the nearest below `min`; one too strong caps the
 /// distance of those taken at its own + 200. Its first living member.
-/// PROVISIONAL: the search is made for a size class 1; the air test is
-/// taken as a flying member, and the second skip test is not made.
+/// A flying member counts twice and one netted to the ground does not fly; a
+/// group hidden whole is skipped.
+/// PROVISIONAL: the search is made for a size class 1; of the hidden only
+/// those hiding at night are known, and detection is not looked at.
 fn ai_creep_camp(state: &mut State, player: i32, min: i32, max: i32, air: bool) -> Option<u32> {
     let at = state
         .ai_captains
@@ -8556,7 +8568,18 @@ fn ai_creep_camp(state: &mut State, player: i32, min: i32, max: i32, air: bool) 
     let cells = |p: [u32; 2]| {
         movement::relative(p, world).map(|c| ow3_math::mul(c, (1.0f32 / 32.0).to_bits()))
     };
+    let at = state
+        .captain_agents
+        .get(&(player + table::ATTACK_CAPTAIN))
+        .map_or(at, |a| movement::absolute(a.place_at(state.move_clock), world));
     let from = cells(at);
+    let clock = state.move_clock;
+    let flies = |state: &State, h: u32| {
+        state.unit(Some(h)).is_some_and(|u| {
+            f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(clock)
+                && state.data.units.get(&u.type_id).is_some_and(|t| t.flying)
+        })
+    };
     let groups = state.creep_groups.clone();
     let Some(grid) = state.grid.as_ref() else {
         return None;
@@ -8572,6 +8595,9 @@ fn ai_creep_camp(state: &mut State, player: i32, min: i32, max: i32, air: bool) 
         let Some(&first) = living.first() else {
             continue;
         };
+        if living.iter().all(|&h| widgets::hides_at_night(state, h)) {
+            continue;
+        }
         let Some(goal) = state.unit(Some(first)).map(|u| cells([u.x, u.y])) else {
             continue;
         };
@@ -8585,16 +8611,12 @@ fn ai_creep_camp(state: &mut State, player: i32, min: i32, max: i32, air: bool) 
         }
         let level: i32 = living
             .iter()
-            .filter_map(|&h| state.unit(Some(h)))
-            .filter_map(|u| state.data.units.get(&u.type_id))
-            .map(|t| t.level)
+            .filter_map(|&h| {
+                let t = state.data.units.get(&state.unit(Some(h))?.type_id)?;
+                Some(if flies(state, h) { 2 * t.level } else { t.level })
+            })
             .sum();
-        let flying = living.iter().any(|&h| {
-            state
-                .unit(Some(h))
-                .and_then(|u| state.data.units.get(&u.type_id))
-                .is_some_and(|t| t.flying)
-        });
+        let flying = living.iter().any(|&h| flies(state, h));
         if std::env::var("OW3_CAMP").is_ok() {
             eprintln!(
                 "CAMP first {first} n {} level {level} distance {distance} limit {limit} cap {cap}",

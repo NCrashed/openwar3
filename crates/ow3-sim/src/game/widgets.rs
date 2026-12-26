@@ -491,7 +491,7 @@ pub(super) fn off_other_units(state: &State, type_id: i32, at: [u32; 2]) -> (u32
 /// occupied ground, the other units standing counted (SPEC-0029, "Placed
 /// again at a delivery and at a mine exit"; c-SEA-1: peon 11229 at
 /// 128.960861 next to the Blademaster, to (8976, 8912)).
-/// Units walking, or with a walk started, do not count.
+/// Workers in the gathering cycle do not count, other units do, walking too.
 pub(super) fn placed_again(state: &State, h: u32) -> Option<(u32, u32)> {
     let u = state.unit(Some(h))?;
     Some(ring_place(state, u.type_id, [u.x, u.y], Some(h)))
@@ -577,7 +577,16 @@ fn ring_place_on(
                 m.velocity != [0, 0] || matches!(m.order, super::movement::Order::Work { .. })
             }) || state.paths.contains_key(&o));
         if Some(o) != except && !walking && u.alive && !u.hidden && !d.building {
-            taken.extend(occupied_cells(cells([u.x, u.y]), size_class(d.collision)));
+            // One walking past a worker placed again covers the cells it is on now
+            // (SPEC-0029; c-SEA-4: headhunter 43593 at (8501.20, 8781.74) at
+            // peon 43261's delivery of 234.770828).
+            let at = match u.movement {
+                Some(m) if except.is_some() && !builder && m.velocity != [0, 0] => {
+                    super::follow::to_cells(m.position(state.move_clock))
+                }
+                _ => cells([u.x, u.y]),
+            };
+            taken.extend(occupied_cells(at, size_class(d.collision)));
         }
     }
 

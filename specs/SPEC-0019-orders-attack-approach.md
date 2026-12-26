@@ -657,7 +657,8 @@ time to time:
   (353.5, 393.5) cells, reach 4.125: at 1003 4.1293 from the place,
   walked on; at 1009 3.9610, angle -0.3400: stood, heading 0.721511 ->
   0.381491 (the exact direction to the place; whether the turn rate can
-  limit this turn was not seen); at 1015 angle 0: arrived; at 1021 its
+  limit this turn was not seen here; it does, see "A start within the
+  reach" below); at 1015 angle 0: arrived; at 1021 its
   search to the tree's point (360, 390). Replay `c-RYP-1`, peasant 4 on its
   way to a tree, read in the game: order reach 4.125 cells (132, which
   is the gather range `Rng1` 116 of `Ahar` plus 16; where the 16 comes
@@ -693,6 +694,27 @@ time to time:
   throughout. The earlier reading of a reach of about 66 to the
   current path point (`c-RXD-1` worker 5 at 3583) was a misreading of
   this test (it is the arrival of worker 5 at 3583 above).
+- **A start within the reach.** The same test decides: within the reach and
+  the direction to the place at most 0.2 rad off the heading. A walk that
+  starts within its reach but turned away makes no search and no step. At
+  each update it turns by at most the unit's turn per update, the last turn
+  ending exactly on the direction, and it arrives at the first update whose
+  test (made before that update's turn) finds the angle within 0.2. Read in
+  `c-SEA-4` for sea turtle 41166 (0.5 rad per update), a wander move ordered
+  at 251.835342 to a point 11.4 away with reach 15.68 (vector
+  `c-SEA-4.turtle41166-turn-251.80-252.02.tsv`):
+
+  | update | angle at the test | heading after |
+  |---|---|---|
+  | 251.835342 | -1.7276 | 0.3583 |
+  | 251.870270 | -1.2276 | 6.1415 |
+  | 251.900208 | -0.7276 | 5.6415 |
+  | 251.930145 | -0.2276 | 5.4139 (exact) |
+  | 251.960083 | 0 | arrives |
+
+  The order ends at 251.960175 (0.0001 s later), the walk's cluster and path
+  go at the next update, 251.990021. The agent of the Orc defense captain
+  did the same at 252.558838 .. 252.738464, with 0.4 rad per update.
 - **A new goal and the existing path.** At a renewal the target's
   position becomes the new goal only if it lies in another cell of the
   64 grid of the high-level search (cells of 64 x 64 counted from the

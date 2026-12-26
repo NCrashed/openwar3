@@ -2916,6 +2916,10 @@ pub(super) fn agent_order(
         agent.since = at;
         agent.velocity = [0, 0];
     }
+    // Its search to the new goal ends a wait of either kind, as a unit's does
+    // (SPEC-0021, "A new goal during a wait"; c-SEA-4: the Orc attack agent, made
+    // to wait at 256.936859, walking from 256.996552).
+    agent.wait = 0;
     agent.goal = Some(super::movement::relative(goal, min));
     agent.speed = speed;
     agent.given = given;

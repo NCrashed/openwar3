@@ -68,6 +68,7 @@ mod obstacles;
 pub mod players;
 mod queue;
 mod regions;
+mod repair;
 mod revive;
 pub mod table;
 mod training;
@@ -1265,6 +1266,8 @@ pub struct State {
     /// The timer checks of Cannibalize of the computer players' ghouls, by
     /// ghoul: the queue time of the next (`cast::cannibalize_checks_due`).
     cannibalize_checks: BTreeMap<u32, u32>,
+    /// Repairs that workers start by themselves (SPEC-0056).
+    repairs: repair::Repairs,
     /// The units healing on a corpse (`cast::cannibalize_heals`).
     eating: BTreeMap<u32, cast::Eating>,
     /// The units poisoned by an Envenomed Weapons hit, to the clock its
@@ -1860,6 +1863,7 @@ impl State {
             engine_clock: None,
             defend_timers: BTreeMap::new(),
             cannibalize_checks: BTreeMap::new(),
+            repairs: repair::Repairs::default(),
             eating: BTreeMap::new(),
             poisoned: BTreeMap::new(),
             poison_ticks: BTreeMap::new(),
@@ -3296,6 +3300,7 @@ impl<'a> Game<'a> {
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(at));
             cast::beetle_checks_due(&mut self.state.borrow_mut(), Some(at));
             cast::cannibalize_checks_due(&mut self.state.borrow_mut(), Some(at));
+            repair::checks_due(&mut self.state.borrow_mut(), Some(at));
             graveyard::corpses_before(&mut self.state.borrow_mut(), Some(at));
             defend::ends_before(&mut self.state.borrow_mut(), Some(at));
             // So do the blight checks (c-SEA-4: those of ghouls 33702 and 43414 at q
@@ -3443,6 +3448,9 @@ impl<'a> Game<'a> {
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
+        repair::checks_due(&mut self.state.borrow_mut(), None);
+        repair::paid(&mut self.state.borrow_mut());
+        repair::watch_all(&mut self.state.borrow_mut());
         graveyard::corpses_before(&mut self.state.borrow_mut(), None);
         defend::ends_before(&mut self.state.borrow_mut(), None);
         // The critters' wanders due before a blight check come first (c-SEA-4:
@@ -8271,6 +8279,12 @@ pub(super) fn start_records() -> Vec<(i32, [u32; 7])> {
     ]
 }
 
+/// Worker `h` in reach of the finished `building` starts to repair it.
+fn repair_started(state: &mut State, h: u32, building: u32) {
+    table::repair_begun(state, h);
+    repair::work_started(state, h, building);
+}
+
 /// Helpers on buildings under construction (c-SBZ-1, hub #13): each
 /// worker that starts to help makes its objects; a building with its
 /// builder at work grows faster by Repair's DataD for each helper, from
@@ -8285,7 +8299,9 @@ fn power_building(state: &mut State) {
         let others = movement::workers_of(state, building)
             .into_iter()
             .any(|w| w != h);
-        if others {
+        if movement::finished(state, building) {
+            repair_started(state, h, building);
+        } else if others {
             table::helper_started(state, h, building);
         }
     }

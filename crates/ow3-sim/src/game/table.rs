@@ -1291,6 +1291,8 @@ pub struct UnitEntries {
     pub blight_rate: Option<u32>,
     /// A helper's order part freed when its help starts.
     pub repair_part: Option<u32>,
+    /// The ability target of the repairs of this building (`repair_ordered_itself`).
+    pub repair_target: Option<u32>,
     /// The rate parts of a building's life set anew by its helpers.
     pub construction_rates: Vec<u32>,
     pub dead_corpse: Option<(u32, Vec<u32>)>,
@@ -8838,12 +8840,33 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
             .and_then(|u| state.data.units.get(&u.type_id))
             .map_or(3.0f32.to_bits(), |t| t.death_time);
         let later = ow3_math::add(at, time);
+        // The parts of its making in the order of any corpse's (`corpse` of the
+        // plans; c-SEA-4: beetle 43808's 99388 .. 99375 at 259.200287).
+        let first = corpse.iter().map(|&e| state.table.creation_of(e)).min().unwrap_or(0);
+        corpse.sort_by_key(|&e| {
+            let part = state.table.creation_of(e) - first;
+            std::cmp::Reverse(match part {
+                // After the fourth, and the second before the third.
+                9 => 7,
+                2 => 6,
+                3 => 5,
+                _ => 2 * part,
+            })
+        });
         for &e in [queue[2], queue[1]]
             .iter()
             .chain(&corpse)
             .chain([&queue[0]])
         {
             state.table.free_at_q(later, e, "summon: corpse");
+        }
+        // Those of a net it was held by go 0.0001 s after them (99795, 99796).
+        let seen = entries(state, h)
+            .map(|e| std::mem::take(&mut e.ensnare_seen))
+            .unwrap_or_default();
+        for e in seen {
+            let after = ow3_math::add(later, 0.0001f32.to_bits());
+            state.table.free_at_q(after, e, "summon: net");
         }
         return;
     }
@@ -10886,6 +10909,50 @@ pub(super) fn repair_ordered(state: &mut super::State, h: u32) {
         kept.extend(&parts[..4]);
         e.work = kept;
         e.repair_part = Some(parts[4]);
+    }
+}
+
+/// Worker `h` orders itself to repair `building` (SPEC-0056; c-SEA-4: 106253 ..
+/// 106268 of peon 41863 at 258.697784): the order target, the notice, five parts
+/// of the order, the building's ability target for the first worker sent to it,
+/// five more and the walk. The notice and the five go 0.0001 s later.
+pub(super) fn repair_ordered_itself(state: &mut super::State, h: u32, building: u32) {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "repair order");
+    let notice = state.table.take(tick, "order record");
+    state.table.defer(notice, "order record");
+    order_ended(state, h);
+    let parts = state.table.take_n(tick, 5, "repair order: order start");
+    if entries(state, building).is_some_and(|e| e.repair_target.is_none()) {
+        let target = state.table.take(tick, "repair order: ability target");
+        if let Some(e) = entries(state, building) {
+            e.repair_target = Some(target);
+        }
+    }
+    let more = state.table.take_n(tick, 5, "repair order: order start");
+    for &e in more.iter().rev() {
+        state.table.defer(e, "repair order: order start");
+    }
+    walk_made_at_order(state, h);
+    if let Some(e) = entries(state, h) {
+        let mut kept = vec![order];
+        kept.extend(&parts[..4]);
+        e.work = kept;
+        e.repair_part = Some(parts[4]);
+    }
+}
+
+/// Worker `h` starts its repair (SPEC-0056; c-SEA-4: 106822 taken, 106259 freed
+/// 0.0001 s later at 260.687531).
+/// PROVISIONAL: when the building's ability target goes is not read.
+pub(super) fn repair_begun(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let rate = state.table.take(tick, "unit state: rate part");
+    if let Some(o) = entries(state, h).and_then(|e| e.repair_part.take()) {
+        state.table.defer(o, "repair order: order start");
+    }
+    if let Some(e) = entries(state, h) {
+        e.work.push(rate);
     }
 }
 
@@ -16553,6 +16620,17 @@ pub(super) fn captain_member_strays(state: &super::State, h: u32) -> bool {
             return false;
         }
         !captain_within(state, key, captain_inner(state, key)).contains(&h)
+    })
+}
+
+/// The same of a member of a defense captain: outside the inner range now and at
+/// the last whole second's check.
+pub(super) fn defender_strays(state: &super::State, h: u32) -> bool {
+    captain_key(state, h).is_some_and(|key| {
+        key < ATTACK_CAPTAIN
+            && state.captain_agents.contains_key(&key)
+            && !state.table.captain_in_range.contains(&h)
+            && !captain_within(state, key, captain_inner(state, key)).contains(&h)
     })
 }
 

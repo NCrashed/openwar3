@@ -2696,6 +2696,30 @@ fn unfinished_of_own(state: &State, h: u32, building: u32) -> bool {
     }
 }
 
+/// Whether worker `h` sent to `building` has work there: to go on building it or
+/// to repair it (SPEC-0056).
+fn to_work_on(state: &State, h: u32, building: u32) -> bool {
+    unfinished_of_own(state, h, building) || super::repair::hurt_of_own(state, h, building)
+}
+
+/// Whether `building` is not under construction.
+pub(super) fn finished(state: &State, building: u32) -> bool {
+    state
+        .unit(Some(building))
+        .is_some_and(|b| b.construction.is_none())
+}
+
+/// Worker `h` orders itself to repair `building` (SPEC-0056; c-SEA-4: peon 41863
+/// at 258.697784).
+pub(super) fn repair_order(state: &mut State, h: u32, building: u32) {
+    let Some(at) = position_of(state, building) else {
+        return;
+    };
+    if order(state, h, Order::Resume { building }, ORDER_REPAIR, at) {
+        super::table::repair_ordered_itself(state, h, building);
+    }
+}
+
 /// Whether `target` is a destructable (a tree to gather).
 fn is_tree_target(state: &State, target: u32) -> bool {
     matches!(state.objects.get(&target), Some(Object::Destructable(_)))
@@ -5170,8 +5194,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     .contains(&m.given)
                     .then(|| state.clusters.iter().find(|c| c.members.contains(&h)))
                     .flatten()
-                    .and_then(|c| c.waypoints.get(c.current))
-                    .map_or(relative(m.target, min), |&w| mul_both(w, CELLS_TO_WORLD));
+                    .and_then(|c| c.waypoints.get(c.current).copied())
+                    // The last one on the way keeps the waypoint of the formation,
+                    // its cluster gone (c-SEA-4: grunt 43590 at 270 to 247.190002,
+                    // 23.6 from its place, the others arrived at 246.856).
+                    .or_else(|| {
+                        let group = state.captain_group_renewals.get(&m.given)?;
+                        Some(group.at)
+                    })
+                    .map_or(relative(m.target, min), |w| mul_both(w, CELLS_TO_WORLD));
                 let next = here;
                 let (dx, dy) = (
                     mul(sub(goal[0], next[0]), CELL),
@@ -5469,7 +5500,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         if let Order::Resume { building } = m.order
             && !waiting
         {
-            if !unfinished_of_own(state, h, building) {
+            if !to_work_on(state, h, building) {
                 m.arrived = true;
             } else if repair_reach(state, h, here, building) {
                 // In reach its help starts if its heading is within 0.2 of the
@@ -5485,7 +5516,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     m.order = Order::Repair { building };
                     super::table::chase_walk_ended(state, h);
                     let others = workers_of(state, building).into_iter().any(|w| w != h);
-                    if others {
+                    if finished(state, building) {
+                        super::repair_started(state, h, building);
+                    } else if others {
                         super::table::helper_started(state, h, building);
                     }
                     face_target(state, &mut m, building, min);
@@ -5689,7 +5722,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             let building_now = matches!(
                 state.objects.get(&building),
                 Some(Object::Unit(b)) if b.alive && b.construction.is_some()
-            );
+            ) || super::repair::hurt_of_own(state, h, building);
             if !building_now {
                 m.arrived = true;
             }
@@ -6640,7 +6673,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // turning to it (`help`).
         if m.arrived
             && let Order::Resume { building } = m.order
-            && unfinished_of_own(state, h, building)
+            && to_work_on(state, h, building)
         {
             m.arrived = false;
             m.walking = false;
@@ -6762,6 +6795,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 // A move of its own, as a creep's return home, too (2616).
                 let attack_move = u.attack_move.take().is_some();
                 let strays = attack_move && super::table::captain_member_strays(state, h);
+                let defender = super::table::defender_strays(state, h);
                 if m.order_id == ORDER_MOVE {
                     let q = state.update_time;
                     move_hold(state, h, q);
@@ -6789,6 +6823,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     super::table::walk_dropped(state, h);
                 } else if state.table.recycled_guard_unit == Some(h) && u.harvest.is_none() {
                     super::table::recycled_guard_ended(state, h);
+                } else if defender && u.entries.home_move == Some(m.given) {
+                    // One of a defense captain too (c-SEA-4: footman 38346 at the
+                    // home point at 259.155426, 106355 .. 106371).
+                    // The home order's own record goes after the new order's first.
+                    let own = u.entries.home_record.take();
+                    if own.is_some() && u.entries.order.first() == own.as_ref() {
+                        let own = u.entries.order.remove(0);
+                        u.entries.captain_cleanup.insert(0, own);
+                    }
+                    super::table::captain_stray_ordered(state, h);
                 } else if !u.entries.captain_cleanup.is_empty()
                     && (u.harvest.is_none() || off_work)
                     && !(assault_member && on_captain_walk)
@@ -6966,7 +7010,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     for (h, building) in help_starts {
         super::table::chase_walk_ended(state, h);
         let others = workers_of(state, building).into_iter().any(|w| w != h);
-        if others {
+        if finished(state, building) {
+            super::repair_started(state, h, building);
+        } else if others {
             super::table::helper_started(state, h, building);
         }
     }

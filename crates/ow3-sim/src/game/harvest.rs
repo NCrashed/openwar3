@@ -31,8 +31,8 @@ pub const ORDER_HARVEST: i32 = 852_018;
 pub const ORDER_RESUME_HARVESTING: i32 = 852_017;
 
 /// The player states of gold and lumber.
-const GOLD: i32 = 1;
-const LUMBER: i32 = 2;
+pub(super) const GOLD: i32 = 1;
+pub(super) const LUMBER: i32 = 2;
 const GOLD_GATHERED: i32 = 15;
 const LUMBER_GATHERED: i32 = 16;
 /// `PLAYER_STATE_RESOURCE_FOOD_USED`.
@@ -503,8 +503,16 @@ pub(super) fn work_left(state: &mut State, h: u32) -> Option<Harvest> {
     left
 }
 
-/// Worker `h` has the work `left` again that `work_left` took from it.
-pub(super) fn work_again(state: &mut State, h: u32, left: Option<Harvest>) {
+/// Worker `h` has the work `left` again that `work_left` took from it, without
+/// the pace of its gold trips (c-SEA-4: peons 42416 and 42626 at 190 from
+/// 256.613525, at 181 and 175 before the burrow).
+/// PROVISIONAL: which of its orders ends the pace is not read.
+pub(super) fn work_again(state: &mut State, h: u32, mut left: Option<Harvest>) {
+    if let Some(g) = left.as_mut() {
+        g.bonus = 0;
+        g.last_trip = 0;
+        g.last_bonus = 0;
+    }
     set(state, h, left);
 }
 
@@ -875,6 +883,7 @@ pub(super) fn deliveries(state: &mut State) {
             state.objects_change_in(tick + 2 * UPDATE);
         }
         deliver(state, h);
+        super::repair::watch(state, h, state.update_time);
     }
 }
 
@@ -2534,10 +2543,9 @@ fn deliver(state: &mut State, h: u32) {
     // At a delivery it is placed again where it stands, off a standing
     // unit's footprint (SPEC-0029, "Placed again at a delivery and at a mine
     // exit"), with lumber as with gold (c-SEA-4: peon 43277, its tree felled, at
-    // 200.811447, from (8549.76, 8883.86) to (8528, 8816)).
-    if target.is_some() {
-        replace(state, h);
-    }
+    // 200.811447, from (8549.76, 8883.86) to (8528, 8816)), also one with no work
+    // to go back to (peon 42019 at 258.677887, to (8816, 8016)).
+    replace(state, h);
     if target.is_none() || !walk_to_work(state, h) {
         movement::stop(state, h);
     } else if target.is_some_and(|t| is_tree(state, t)) {

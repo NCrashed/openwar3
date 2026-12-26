@@ -65,6 +65,11 @@ pub struct UnitType {
     /// finished unit gives (`fmade`, `ufma`), SPEC-0026.
     pub build_time: u32,
     pub food_made: i32,
+    /// The time of a full repair in seconds as a real (`reptm`) and its cost
+    /// (`goldRep`, `lumberRep`), before the ability's ratios (SPEC-0056).
+    pub repair_time: u32,
+    pub repair_gold: i32,
+    pub repair_lumber: i32,
     /// The food a unit uses (`fused`, `ufoo`), SPEC-0027.
     pub food_used: i32,
     /// Armor value (`def`), armor type (`defType`, an index into
@@ -887,6 +892,9 @@ impl ObjectData {
                 "bountysides",
                 "bountyplus",
                 "upgrades",
+                "reptm",
+                "goldRep",
+                "lumberRep",
             ],
         )? {
             let b = Balance {
@@ -922,6 +930,9 @@ impl ObjectData {
                 unit.bounty_dice = cost(values[27].as_ref());
                 unit.bounty_sides = cost(values[28].as_ref());
                 unit.bounty_plus = cost(values[29].as_ref());
+                unit.repair_time = real(values[31].as_ref());
+                unit.repair_gold = cost(values[32].as_ref());
+                unit.repair_lumber = cost(values[33].as_ref());
                 unit.upgraded_by = values[30]
                     .as_deref()
                     .unwrap_or("")

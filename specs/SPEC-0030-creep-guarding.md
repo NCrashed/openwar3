@@ -412,18 +412,36 @@ to 220.0, so tests 4 to 7 have no example there.
 
 The AI natives `GetCreepCamp`, `SetAllianceTarget` and `AttackMoveKill`
 work on the creep groups above. Read in `c-SEA-4` (Human AI, 154.762207
-and 157.765961; vector `c-SEA-4.creep-camps-154.76.tsv`).
+and 157.765961; vector `c-SEA-4.creep-camps-154.76.tsv`; all 15 calls of
+the four AIs from 232.266037 to 259.762299; vector
+`c-SEA-4.creep-camps-232.27-259.76.tsv`).
 
 **`GetCreepCamp(min, max, allowAir)`** goes through all creep groups in
 the order they were made and returns the first member of the chosen
 group, or none.
 
-1. A group with no members is skipped.
-2. A second test, not read, can skip a group. It skipped none here.
+1. A group with no members is skipped. Dead members are no members.
+2. A group is skipped when every member is hidden from the AI's player.
+   A member is hidden when one of these holds:
+   - it is invisible, and the player has no detection of invisible units
+     on it;
+   - it is burrowed or submerged, and the player has no detection of
+     burrowed units on it (the detection types of the unit editor).
+   One member that is not hidden keeps the group. This skipped none in
+   the calls read: at night the `nmrm` of a murloc group is invisible,
+   but the other three members are not.
 3. Its distance comes from a high-level (region) search of SPEC-0020.
-   - It runs from the AI's attack home, the attack captain's home
-     (hall - 300 x unit(mine - hall); here (8330.23,
-     -9491.96)), to the group's first member.
+   - It runs from the **present place of the attack captain** (its own
+     agent, SPEC-0027) to the group's first member. While the captain
+     stands at its home this is the attack home (hall - 300 x
+     unit(mine - hall); at 154.762207 (8330.23, -9491.96)). While its
+     group is out it is the captain's place in the field, moved on to
+     the time of the call.
+   - The script calls `AttackMoveKill` for its last choice before the
+     next `GetCreepCamp`, in the same update. If that order puts the
+     captain at another place (SPEC-0027), the search starts from the
+     new place: 235.264801 from (4592, 6384), not from
+     (4379.64, 5894.77).
    - It uses the same arguments as the captain's group search of
      SPEC-0027. No unit's cells are freed for it.
    - Its iteration limit is 5000 for the first group. After every
@@ -444,11 +462,14 @@ group, or none.
 4. A group farther than the **distance cap** (at first 999999) is
    skipped.
 5. Its **level** is the sum of the `level` of its members (`UnitBalance`).
-   Under a condition no member met here, a member counts twice.
+   A flying member counts twice. Flying means the movement type `fly`,
+   and not brought to the ground by Ensnare or Web. No member flew in
+   the calls read.
 6. A group with level above `max`, or (when `allowAir` is false) with a
-   member that flies (most likely; the test was not decoded), is **too strong**. It is not chosen, and the cap
-   becomes min(cap, its distance + 200). A best choice found so far that
-   is farther than the new cap is dropped.
+   flying member (as in step 5), is **too strong**. It is not chosen, and
+   the cap becomes min(cap, its distance + 200). A nearest group or
+   nearest weak group found so far that is farther than the new cap is
+   dropped.
 7. Otherwise, a group with level below `min` is kept as the nearest weak
    group, and one with `min <= level <= max` as the nearest group. A tie
    keeps the earlier group.
@@ -464,6 +485,19 @@ In the call of 154.762207 (0, 8, false), 56 groups:
   distance 192, no air) is chosen;
 - all other groups gave no distance within the search limit (5000 for group 0, which used 50 iterations; then 150; 113 after group 31 used 13; group 40 used 70). The region paths of groups 0, 31 and 40 give 114, 77 and 192 by the sum above.
 The result is unit 36720 (`nmrm`) at (2398, -8431).
+
+In the call of 232.266037 (0, 9, false) of the Orc AI, whose group is
+out, the search starts at (4966.69, 6440.77):
+- groups 0, 12, 18 and 19 are too strong; the cap falls to 382;
+- group 24 (three `nitt`, level 9, distance 142) is the nearest so far;
+- group 25 (`nitt` 35710, 39916, 40034, level 9, distance 178) passes
+  every test, but is not nearer;
+- group 37 (`nmrm` 36371 and three more, level 8, distance 58) is nearer
+  and is chosen. Group 54 (distance 46) is too strong (16).
+
+These steps, applied to the distances read, give the limit of every
+search, every cap and the result of all 15 calls. The distance sum of
+step 3 gives all 112 distances found in them.
 
 **`SetAllianceTarget(unit)`** stores the unit as the alliance target of
 this AI and of the AI of every player allied with it. No other effect

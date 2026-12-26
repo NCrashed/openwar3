@@ -1489,6 +1489,40 @@ trained at 251.762085, joins it and walks to the captain unit. At 259.762299
 `RemoveInjuries` takes 38520 (life 74) out of the attack captain and puts it
 here.
 
+**The target is gone while the captain is at its home.** `c-SEA-4`, Orc
+defense captain (home (9024, 8928)); track
+`c-SEA-4.orc-defense-captain-agent-244.66-260.29.tsv`.
+
+When the target is gone (dead, or dropped by the 1.0 s timer) and there is
+no next target, the captain first tries to go home. An agent within 500 of
+the home is not sent. The captain then gets a group order (reach 200) to the
+first of these that exists (the order of the list and point 2 were read;
+points 1 and 3 were seen):
+
+1. the enemy the AI keeps, at the place it has at that moment;
+2. the unit given by `AttackMoveKill`;
+3. the captain's home.
+
+Members get 851988 to that point. The captain gets no target from it.
+
+| Time | Target gone | Agent, distance to home | Goal | Arrival (distance to goal) |
+|---|---|---|---|---|
+| 248.996246 | 42830, dropped by the timer | at home, 0 | (8746.3242, 7042.3906), kept ghoul 33702 | 252.558838 (184.6) |
+| 256.170807 | 43808, dies (it was also the kept enemy) | (9163.0352, 8655.3184), 306 | the home | 256.847321 (193.3) |
+
+- The goal does not follow the enemy. That the AI forgets 33702 at its 2.0 s
+  pass of 249.999161 does not stop the walk either.
+- An ordinary arrival ends the walk, and the captain tries to go home again.
+  Farther than 500 and without a member (252.558838), the agent is placed at
+  the home in that same tick and gets a walk to it with reach 500. This walk
+  only turns the agent to heading 0 and arrives at 252.738464. Within 500
+  (256.847321) nothing happens and the agent stays where it is.
+- The cluster and the path of a walk are freed at the next movement update
+  after its arrival.
+- Speed of the agent: without a member 0.49 cells per update (522.6667 per
+  second, the most a unit can move in one update); with one, the speed of
+  the slowest member (270 for Headhunter 38423).
+
 #### Heroes take items
 
 A captain is handed items as well as units by its range checks (an

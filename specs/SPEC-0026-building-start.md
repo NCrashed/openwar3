@@ -305,6 +305,19 @@ Measured:
   player, not on a running AI.
 
 The checks after the first take nothing that has been seen.
+
+**The later alarm checks.** For a computer player's building the check
+repeats every 3.0 s from the first one, with range 800 (`Aalr`: `Dur1` 3,
+`Rng1` 800). Burrow 41919 of `c-SEA-4` reported at 242.873489, 245.873489
+and 254.873489, War Mill 43266 at 246.536850 and 255.536850. For each enemy
+found, the building is treated as attacked by it, without damage: it calls
+for help (radius 900), and the AI's captains and an Orc Burrow (SPEC-0055)
+react as to a real hit. An enemy counts only if (read, the refusals were not
+seen) it is visible to the owner, belongs to a player (not neutral) that is
+no ally, and has a working attack. Open: the exact distance test. At
+245.873489 ghouls 624.3 and 823.9 from the centre were reported, one at
+832.8 was not.
+
 Not tested: a building of a user-controlled player in a network game
 seen from another computer.
 

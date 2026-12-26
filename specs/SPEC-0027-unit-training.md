@@ -701,8 +701,8 @@ vectors
 - **The attack captain is turned to an enemy at the base.** At 242.873489
   and 245.873489, 3.0 s apart, the Orc captain on its way got a group
   order to the place of an Undead ghoul: 42830 at (9847.34, 7677.43), then
-  33702 at (9346.39, 7536.74). It came from a range check of 800 with
-  period 3.0 s, most likely of one Orc building (whose, was not read). The
+  33702 at (9346.39, 7536.74). It came from the alarm of Orc Burrow 41919
+  (range 800, period 3.0 s; SPEC-0026, "The later alarm checks"). The
   agent walked toward that place until the next `AttackMoveKill` or timer
   drop; the members, not ready, got nothing.
 - **The captain's own 1.0 s timer drops a target it cannot see.** Each

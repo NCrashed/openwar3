@@ -4600,10 +4600,11 @@ fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLe
         }
         return;
     }
-    let Some((owner, facing)) = s.unit(Some(h)).map(|u| (u.owner, u.facing)) else {
+    let Some(owner) = s.unit(Some(h)).map(|u| u.owner) else {
         return;
     };
-    let Some(place) = s.unit(Some(corpse)).map(|t| [t.x, t.y]) else {
+    // The beetle has the corpse's facing (c-SEA-4: 5.0992 of troll 35710's).
+    let Some((place, facing)) = s.unit(Some(corpse)).map(|t| ([t.x, t.y], t.facing)) else {
         return;
     };
     let beetle = super::widgets::create_unit_by_script(

@@ -214,12 +214,19 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 /// PROVISIONAL: timed life is taken from the type; no attack (300) and the
 /// captain's flag (+200) are not seen in a case.
 pub(super) fn captain_reach(s: &State, type_id: i32) -> u32 {
+    captain_reach_timed(s, type_id, super::cast::is_summon_type(s, type_id))
+}
+
+/// `captain_reach` for a unit with (`timed`) or without timed life: a summoned
+/// unit is ordered at its making before it gets it (SPEC-0041; c-SEA-4: 140 for
+/// beetle 43808 at 238.557953).
+pub(super) fn captain_reach_timed(s: &State, type_id: i32, timed: bool) -> u32 {
     let t = s.data.units.get(&type_id);
     let range = t.and_then(|t| t.weapon.as_ref()).map(|w| w.range);
     let r = range.map_or(300f32.to_bits(), |r| {
         add(mul(0.6f32.to_bits(), r), 70f32.to_bits())
     });
-    let r = if super::cast::is_summon_type(s, type_id) {
+    let r = if timed {
         50f32.to_bits()
     } else if crate::data::is_hero(type_id) && f32::from_bits(r) < 600.0 {
         600f32.to_bits()

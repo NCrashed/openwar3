@@ -519,6 +519,7 @@ fn ring_place(state: &State, type_id: i32, at: [u32; 2], except: Option<u32>) ->
         at,
         except,
         terrain,
+        except.is_none(),
     )
 }
 
@@ -526,7 +527,7 @@ fn ring_place(state: &State, type_id: i32, at: [u32; 2], except: Option<u32>) ->
 /// size class 0 (SPEC-0021, "Town markers of the melee AI"; c-SEA-2: the
 /// Human mine marker off peasant 12064, (8896, -9888) -> (8944, -9840)).
 pub(super) fn marker_place(state: &State, at: [u32; 2]) -> [u32; 2] {
-    let (x, y) = ring_place_on(state, 0, at, None, None);
+    let (x, y) = ring_place_on(state, 0, at, None, None, false);
     [x, y]
 }
 
@@ -534,7 +535,7 @@ pub(super) fn marker_place(state: &State, at: [u32; 2]) -> [u32; 2] {
 /// cells the pathing map leaves open (c-SEA-4: (9200, 5136) by ghoul 42460 at
 /// 201.430161, the three cells east of it closed by the altar).
 pub(super) fn agent_place(state: &State, at: [u32; 2]) -> [u32; 2] {
-    let (x, y) = ring_place_on(state, 0, at, None, state.grid.as_ref());
+    let (x, y) = ring_place_on(state, 0, at, None, state.grid.as_ref(), false);
     [x, y]
 }
 
@@ -544,6 +545,7 @@ fn ring_place_on(
     at: [u32; 2],
     except: Option<u32>,
     terrain: Option<&crate::path::Grid>,
+    new_unit: bool,
 ) -> (u32, u32) {
     use crate::path::{occupied_cells, size_class};
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -590,6 +592,18 @@ fn ring_place_on(
         }
     }
 
+    // A new unit meets the captains' standing agents, one cell each (SPEC-0041,
+    // "The beetle's place and facing"; c-SEA-4: beetle 43808 at (10256, 7600) at
+    // 238.557953, the first tries on the Undead agent at (10279.03, 7591.59)).
+    // PROVISIONAL: read for a beetle, taken for every unit made.
+    if new_unit {
+        for agent in state.captain_agents.values().filter(|a| !a.on_its_way()) {
+            taken.extend(occupied_cells(
+                super::follow::to_cells(agent.place_at(state.move_clock)),
+                0,
+            ));
+        }
+    }
     // A worker placed again also meets the melee AI's town markers
     // (SPEC-0021; c-SEA-4: peasant 43689 at 85.676124 on the Human back
     // marker's cell (644, 87)).

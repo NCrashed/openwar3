@@ -1745,9 +1745,6 @@ pub(super) fn summon_made(state: &mut super::State, caster: u32, h: u32, cost: i
 /// record, the unit AI's order again and a second move. All go at the end
 /// of the tick but the second move's first seven parts, held to its next
 /// order, and the first walk, freed at the beetle's next update.
-/// PROVISIONAL: the moves (on a unit) are not walked: the beetle stands
-/// until its attack at the next whole second (c-SEA-4: at (10800, 6000)
-/// to 182.000565).
 pub(super) fn summon_taken_up(state: &mut super::State, caster: u32, h: u32) {
     let tick = state.table.now;
     let computer = state.unit(Some(h)).is_some_and(|u| {
@@ -1763,17 +1760,16 @@ pub(super) fn summon_taken_up(state: &mut super::State, caster: u32, h: u32) {
     let Some(key) = captain_key(state, caster) else {
         return;
     };
-    // Its move takes no step before its attack at the next whole second (c-SEA-4:
-    // the beetle at (10800, 6000) to 182.000565).
-    // PROVISIONAL: what holds it (its birth) is not read.
+    // Its second move is a walk to the captain's unit: within its reach it only
+    // turns to it (SPEC-0041, "The beetle's place and facing"; c-SEA-4: beetle
+    // 43808 24.5 away, from 5.0992 to 5.9331 at 238.607849).
     if let Some(agent) = state.captain_agents.get(&key) {
         let min = [state.world_bounds[0], state.world_bounds[1]];
         let place = super::movement::absolute(agent.origin, min);
         super::movement::point_order(state, h, "move", place);
-        if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
-            && let Some(m) = u.movement.as_mut()
-        {
-            m.next_update = u64::MAX;
+        if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+            let reach = super::training::captain_reach_timed(state, type_id, false);
+            state.captain_walkers.insert(h, reach);
         }
     }
     let first = state.table.take_n(tick, 7, "AI unit: order");

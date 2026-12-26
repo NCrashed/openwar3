@@ -6569,12 +6569,16 @@ pub(super) fn cluster_walks_flushed(state: &mut super::State, older: Option<u32>
 /// 931, 1027).
 pub(super) fn walks_freed(state: &mut super::State) {
     let tick = state.table.now;
-    // Units that stand: their walks go at the update they would have had.
+    // Units that stand: their walks go at the update they would have had, a
+    // tick later when the update cycle itself has moved on by one (c-SEA-4: sea
+    // turtle 40974's 97848, 97847 at 237.170837, after the haunted mine's payment
+    // of 237.167130).
+    let updating = state.update_now;
     let standing: Vec<u32> = state
         .units
         .iter()
         .copied()
-        .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.movement.is_none()))
+        .filter(|&h| updating && state.unit(Some(h)).is_some_and(|u| u.movement.is_none()))
         .collect();
     for h in standing {
         let due = entries(state, h).and_then(|e| {
@@ -7022,6 +7026,22 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
         {
             state.orders_given += 1;
             let given = state.orders_given;
+            for e in walk {
+                state.table.walk_key.insert(e, given);
+            }
+        }
+        // Several units switching together have their movements stored before
+        // these records: the walk is the stored movement's own (c-SEA-4: troll
+        // 39946's 98800, 98799 at 236.387466 after troll 39976's, before the
+        // sea turtle 41166's arrival).
+        let stored = state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .filter(|m| target.is_some_and(|t| m.order == super::movement::Order::Attack { target: t }))
+            .map(|m| m.given);
+        if let Some(given) = stored
+            && let Some((walk, _)) = state.table.walk_pending.remove(&h)
+        {
             for e in walk {
                 state.table.walk_key.insert(e, given);
             }

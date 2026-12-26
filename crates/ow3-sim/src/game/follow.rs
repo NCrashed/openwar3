@@ -713,12 +713,15 @@ fn others(state: &State, h: u32) -> Others {
         // A worker in the gathering cycle is seen by no one (SPEC-0029),
         // but when it stands at its work, or stands with no work after a
         // delivery (c-SEA-4: ghoul 43414, home for an assault, met by ghoul
-        // 33702's look-ahead at 161.273666).
+        // 33702's look-ahead at 161.273666), or walks from its arrival at its
+        // tree to its work spot (c-SEA-4: peon 42149 made to wait by headhunter
+        // 43593 at 230.479752).
         if !u.alive
             || u.hidden
             || (super::harvest::passes_through(state, o)
                 && super::harvest::target_of(state, o).is_some()
-                && !super::harvest::standing_at_work(state, o))
+                && !super::harvest::standing_at_work(state, o)
+                && !super::harvest::before_first_hit(state).any(|w| w == o))
             || super::harvest::gone_in_now(state, o)
             // Nor a worker on a build order (c-SEA-4: peasant 41372 met by
             // 33659's look-ahead at 90.143669, its entry without the gathering
@@ -1515,6 +1518,17 @@ fn decide(
         && follow.wait > 0
         && follow.next == Next::Search
         && tick >= follow.hold_until
+    {
+        follow.wait = 0;
+    }
+    // A worker in reach of its tree arrives there during a wait too (c-SEA-4:
+    // peon 42149, made to wait at 230.479752, at its work from 230.539627).
+    // PROVISIONAL: read on this one; other walks' arrivals in a wait are open.
+    if follow.wait > 0
+        && walker.tree.is_some()
+        && walker.arrive.is_some_and(|(reach, _, _)| {
+            follow.touching || super::movement::within_reach(walker.here, walker.order, reach)
+        })
     {
         follow.wait = 0;
     }

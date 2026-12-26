@@ -864,6 +864,8 @@ struct Shared<'a> {
     standby: bool,
     /// The red cells of the building walked to, if any.
     building: Vec<(i32, i32)>,
+    /// The red cells of the building attacked, if any.
+    attacked: Vec<(i32, i32)>,
     /// The cells of the tree walked to, for the touch test at the end of
     /// a path; they do not end a local search (SPEC-0020: the tree's own
     /// layer that closes its cells comes first in its cells).
@@ -1326,9 +1328,23 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             _ => None,
         })
         .unwrap_or_default();
+    // A chase of a building touches its footprint, as a walk to it does (c-SEA-4:
+    // beetle 43808's search of 253.397095 to burrow 41919 ending at (9360, 8048),
+    // walked to straight).
+    let attacked = walker
+        .chase
+        .filter(|c| !c.corpse)
+        .and_then(|_| state.unit(Some(walker.handle))?.movement)
+        .and_then(|m| match m.order {
+            super::movement::Order::Attack { target } => state.unit(Some(target))?.footprint.as_ref(),
+            _ => None,
+        })
+        .map(|f| f.red().to_vec())
+        .unwrap_or_default();
     let group = super::movement::group_of(state, walker.handle);
     let kind = move_kind(state, walker.handle);
     let mut shared = Shared {
+        attacked,
         budget: &mut state.budget,
         paths: &mut state.paths,
         random: &mut state.random,
@@ -1756,6 +1772,14 @@ fn decide(
                 class,
                 limit,
                 &shared.captain,
+            ),
+            Some(_) if follow.final_goal && !shared.attacked.is_empty() => path::local_to_building(
+                &searched,
+                search_at,
+                follow.goal,
+                class,
+                limit,
+                &shared.attacked,
             ),
             // A chase searches to its goal and ends where it touches its
             // target (SPEC-0019).
@@ -3662,12 +3686,14 @@ pub(super) fn agent_home(state: &mut State, key: i32) {
     }
 }
 
-/// Captain `key`'s agent is put at `home`, its walk there reaching 500.
+/// Captain `key`'s agent is put at `home`, its walk there reaching 500; it turns to
+/// it while its search waits for the window (c-SEA-4: the Human one at 255.228287).
 pub(super) fn agent_put_home(state: &mut State, key: i32, home: [u32; 2]) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     if let Some(agent) = state.captain_agents.get_mut(&key) {
         agent.origin = super::movement::relative(home, min);
         agent.reach = AGENT_HOME_REACH;
+        agent.reordered = true;
     }
 }
 

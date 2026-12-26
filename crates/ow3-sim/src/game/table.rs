@@ -204,6 +204,8 @@ pub struct ObjectTable {
     pub dying: Option<u32>,
     /// The summon dying as its time ran out (`unit_died`).
     pub expiring: Option<u32>,
+    /// The two records of its AI the summon just made took (`computer_tail`).
+    pub summon_tail: Vec<u32>,
     /// The unit being made is a building whose construction starts
     /// (`unit_made`, `construction_started`).
     pub constructing: bool,
@@ -467,6 +469,7 @@ impl ObjectTable {
             answering: false,
             dying: None,
             expiring: None,
+            summon_tail: Vec::new(),
             constructing: false,
             ai_constructing: false,
             ai_supply_constructing: false,
@@ -1297,6 +1300,9 @@ pub struct UnitEntries {
     /// after the first (c-RZJ-1: the Ogre Lord at 37.137905: 1093 first,
     /// then 1094 and 1096, then 1087, 1089, 1088).
     pub death_first: Vec<u32>,
+    /// A computer's summon: its ability's buff, freed at its death before its own
+    /// (`summon_taken_up`).
+    pub summon_buff: Option<u32>,
     pub death_late: Vec<u32>,
     pub death_mana: Option<u32>,
     /// The objects of its making kept to its corpse's end, in the order
@@ -1811,8 +1817,14 @@ pub(super) fn summon_taken_up(state: &mut super::State, caster: u32, h: u32) {
     let a_walk = entries(state, h)
         .map(|e| std::mem::take(&mut e.walk))
         .unwrap_or_default();
-    state.table.take(tick, "beetles: buff");
-    state.table.take(tick, "AI captain: unit");
+    let buff = state.table.take(tick, "beetles: buff");
+    let unit = state.table.take(tick, "AI captain: unit");
+    let tail = std::mem::take(&mut state.table.summon_tail);
+    if let Some(e) = entries(state, h) {
+        e.death_first = tail;
+        e.death_first.push(unit);
+        e.summon_buff = Some(buff);
+    }
     // First in its captain's list, as any new member (c-SEA-4: beetle 39552
     // before 42830 and 43213, behind those of 198.431396, at 217.500000).
     state.table.captain_members.entry(key).or_default().insert(0, h);
@@ -2057,7 +2069,7 @@ fn computer_tail(state: &mut super::State, h: u32, owner: i32, type_id: i32, bui
     let kept = 2;
     if state.table.summon_made {
         let tick = state.table.now;
-        state.table.take_n(tick, kept, "computer unit");
+        state.table.summon_tail = state.table.take_n(tick, kept, "computer unit");
         return;
     }
     // A worker sent to gather at once takes none: its order's runs follow
@@ -8751,15 +8763,50 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     // death time the third and second of the queue, its corpse's objects
     // and the first (c-RZJ-1: the first Water Elemental at 62.298977 and
     // 63.798252).
+    // So does a summon that is killed; what a computer's captain keeps for it and
+    // its orders go with it (c-SEA-4: beetle 43808 at 256.170898, 105303 .. 105310).
+    let killed_summon = state.unit(Some(h)).is_some_and(|u| {
+        u.owner != super::creeps::CREEPS
+            && u.illusion.is_none()
+            && !u.raised
+            && super::cast::is_summon_type(state, u.type_id)
+    });
     if state.table.expiring == Some(h) && state.unit(Some(h)).is_some_and(|u| u.illusion.is_none())
+        || killed_summon
     {
+        let expired = state.table.expiring == Some(h);
+        let (first, mut own, buff) = entries(state, h)
+            .filter(|_| !expired)
+            .map(|e| {
+                let mut first = std::mem::take(&mut e.death_first);
+                let mut cleanup = std::mem::take(&mut e.captain_cleanup);
+                if !cleanup.is_empty() {
+                    first.push(cleanup.remove(0));
+                }
+                let mut own = std::mem::take(&mut e.reaction);
+                own.extend(e.current.take());
+                own.extend(std::mem::take(&mut e.target_death).into_iter().map(|(_, o)| o));
+                own.extend(std::mem::take(&mut e.acquisition));
+                own.extend(std::mem::take(&mut e.captain_tasks));
+                own.extend(std::mem::take(&mut e.order));
+                own.extend(cleanup);
+                (first, own, e.summon_buff.take())
+            })
+            .unwrap_or_default();
+        own.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
+        for e in first {
+            state.table.defer(e, "unit death");
+        }
         let record = state.table.take(tick, "death order record");
         let queue = state.table.take_n(tick, 7, "death order queue");
         state.table.defer(record, "death order record");
+        for e in own {
+            state.table.defer(e, "unit death");
+        }
         for &e in queue[4..].iter().rev() {
             state.table.defer(e, "death order queue");
         }
-        let (buffs, death, corpse) = entries(state, h)
+        let (buffs, mut death, mut corpse) = entries(state, h)
             .map(|e| {
                 (
                     std::mem::take(&mut e.aura_buffs),
@@ -8770,6 +8817,14 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
             .unwrap_or_default();
         for (_, b) in buffs {
             state.table.defer(b, "aura buff");
+        }
+        for b in buff {
+            state.table.defer(b, "beetles: buff");
+        }
+        // The first of the two a plain unit keeps to its death goes with the corpse's.
+        if death.len() == 2 {
+            corpse.push(death.remove(0));
+            corpse.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
         }
         for e in death {
             state.table.defer(e, "unit death");
@@ -14699,7 +14754,8 @@ pub(super) fn defense_members_stopped(state: &mut super::State, player: i32, dea
             .map(|e| {
                 let mut old: Vec<u32> = e.current.take().into_iter().collect();
                 old.extend(std::mem::take(&mut e.captain_tasks).into_iter().rev());
-                old.extend(std::mem::replace(&mut e.order, parts[..kept].to_vec()).into_iter().rev());
+                let kept: Vec<u32> = parts[..kept].iter().rev().copied().collect();
+                old.extend(std::mem::replace(&mut e.order, kept).into_iter().rev());
                 old.extend(std::mem::take(&mut e.captain_cleanup).into_iter().rev());
                 old
             })

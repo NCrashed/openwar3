@@ -1786,6 +1786,44 @@ Members get 851988 to that point. The captain gets no target from it.
   second, the most a unit can move in one update); with one, the speed of
   the slowest member (270 for Headhunter 38423).
 
+#### An enemy at the base: the hero uses a Town Portal
+
+Seen once (`c-SEA-4`, Orc, 268.119232); the conditions are read and their
+path lengths were not measured. The test runs for every serious report ("An
+enemy at the base: which captain goes"), for the attack captain when it is
+sent and for the defense captain, just before its group order.
+
+1. Nothing happens when a member's present target is a worker, a town hall or
+   a Haunted Gold Mine.
+2. The hero is the first member that is a hero (no illusion) and can use Mass
+   Teleport now; without one, the first that can use a Town Portal item now.
+3. The path from the hero to the reported enemy (the high-level path cost of
+   SPEC-0025, used there to split walk groups; limit 5000) must be at least 60.
+4. Town Portal: the goal is the player's own town hall with the shortest path
+   to the enemy. Mass Teleport: a unit of its own near the enemy (which units
+   count was not isolated; it falls back on the town hall).
+5. saved = path of the hero - path from that goal to the enemy (limit 200).
+   It must be at least 150 for a Town Portal and 60 for Mass Teleport.
+6. Town Portal only: saved / (walk speed of the slowest member) must be at
+   least 0.7. At speed 270 this is 189.
+
+Then the hero gets the order to use the item on that town hall, and at the
+same moment
+
+- the captain's home becomes the place of the enemy;
+- its attack target, next target and `AttackMoveKill` unit are cleared;
+- its agent is put there at once, wherever it was;
+- the usual group order to the enemy's place follows.
+
+`c-SEA-4`: ghoul 43414 at (9162.9531, 8041.7637) hits burrow 43266.
+Blademaster 43647 gets order 852008 on town hall 42305. The home changes from
+(8568.6924, 8415.7793) to the ghoul's place, the agent from
+(3806.3, 5313.7) to (9200, 8016). The members are far away now, so the checks
+of 269.0 drop all of them from the count and order each to the captain (851988,
+then 851986). The portal ends at 273.277649. At the report of 260.873474
+(beetle 39552) the captain only turned; which condition failed is not known,
+the last one is a guess.
+
 #### Heroes take items
 
 A captain is handed items as well as units by its range checks (an

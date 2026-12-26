@@ -363,6 +363,9 @@ pub struct ObjectTable {
     /// freed at the agent's next update.
     pub agent_walks: std::collections::BTreeMap<i32, Vec<u32>>,
     pub agent_walks_gone: Vec<(i32, Vec<u32>)>,
+    /// The walks given up at a captain's target's death in this tick, with the
+    /// tick (`captain_target_died`).
+    pub death_walks: (u64, Vec<u32>),
     pub trigger_regs: std::collections::BTreeMap<u32, Vec<u32>>,
     /// The objects of `TriggerExecute` in the loading, freed after the
     /// loading's 0.0001 s frees, ahead of the removals' tails (c-SCC-1: 10045,
@@ -518,6 +521,7 @@ impl ObjectTable {
             trigger_objects: std::collections::BTreeMap::new(),
             agent_walks: std::collections::BTreeMap::new(),
             agent_walks_gone: Vec::new(),
+            death_walks: Default::default(),
             trigger_regs: std::collections::BTreeMap::new(),
             executed: Vec::new(),
             timer_starts: std::collections::BTreeMap::new(),
@@ -14168,17 +14172,11 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             .get(&key)
             .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
         let home = (!next_alive).then(|| captain_attack_home(state, key - ATTACK_CAPTAIN)).flatten();
-        // Sent home, there is no group record: the one there is the home order
-        // waiting behind a member's Cannibalize (c-SEA-4: 83546 at 188.502045,
-        // none at 202.418106).
-        let eating = members.iter().any(|&h| cannibalizes(state, h));
-        let group = if home.is_none() {
+        // Sent home, there is no group record.
+        if home.is_none() {
             let group = state.table.take(tick, "captain: movement group");
             state.table.late_frees.push((after, group));
-            Some(group)
-        } else {
-            eating.then(|| state.table.take(tick, "captain: home order waiting"))
-        };
+        }
         if let Some(home) = home {
             // With the inner range of the group it had (c-SEA-4: 975 still at
             // 194.0, with 3 members left).
@@ -14202,23 +14200,18 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             }
             let mut ensnare_walks: Vec<(u32, Vec<u32>)> = Vec::new();
             let mut frees = Vec::new();
-            // A member on Cannibalize lets its order record go (c-SEA-4: 42830's
-            // 82960).
-            // PROVISIONAL: read on this one.
             for &h in &members {
-                let eats = cannibalizes(state, h);
-                // The home order waits behind it as one record (c-SEA-4: 83546,
-                // replaced at 192.0).
-                if eats
-                    && let Some(group) = group
-                    && let Some(e) = entries(state, h)
-                    && let Some(r) = e.order.pop()
-                {
-                    e.order.push(group);
-                    frees.push(r);
+                // The home order waits behind a member's Cannibalize as one record,
+                // in the order of the group; its order record goes (c-SEA-4: 83546
+                // for 82960 of ghoul 42830 at 188.502045, replaced at 192.0; ghoul
+                // 42460's 100583 at 241.117630, none at 202.418106).
+                if cannibalizes(state, h) {
+                    let waiting = state.table.take(tick, "captain: home order waiting");
+                    if let Some(e) = entries(state, h) {
+                        frees.extend(e.order.pop());
+                        e.order.push(waiting);
+                    }
                 }
-            }
-            for &h in &members {
                 // Not one casting, nor a summon (c-SEA-4: ghoul 42830 on
                 // Cannibalize, beetle 39552).
                 // One moving away from a hit goes on with it, with no record: a
@@ -14276,7 +14269,27 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             // before it (c-SEA-4: 83542, 83541 .. 83470, 83469, the dead
             // troll's 83450, 83449, 43329's Ensnare walk 82534, 82533, then the
             // agent's 81530, 81529 at 188.512024).
-            let mut gone: Vec<(i32, Vec<u32>)> = walks.iter().rev().map(|(_, w)| (key, w.clone())).collect();
+            let mut gone: Vec<(i32, Vec<u32>)> = Vec::new();
+            // Those of another captain's target dead in the same tick go with
+            // them, the newest first (c-SEA-4: 100528, 100527 .. 100453, 100452
+            // before 100358, 100357 at 241.127609).
+            let other = (state.table.death_walks.0 == tick)
+                .then(|| {
+                    let of = &state.table.death_walks.1;
+                    state.table.late_frees.iter().position(|(_, e)| of.contains(e))
+                })
+                .flatten();
+            if let Some(i) = other {
+                let at = state.table.late_frees[i].0;
+                let ours: Vec<(u64, u32)> = walks
+                    .iter()
+                    .rev()
+                    .flat_map(|(_, w)| w.iter().rev().map(|&e| (at, e)).collect::<Vec<_>>())
+                    .collect();
+                state.table.late_frees.splice(i..i, ours);
+            } else {
+                gone.extend(walks.iter().rev().map(|(_, w)| (key, w.clone())));
+            }
             let dead_walk = entries(state, dead)
                 .map(|e| {
                     let mut w = std::mem::take(&mut e.walk);
@@ -14335,6 +14348,8 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         // The group's walk to it: a helper first, its cluster and path after
         // the records, given up at once (c-SEA-4: 81262, 81299, 81300).
         let group_helper = (!full.is_empty()).then(|| state.table.take(tick, "walk: search helper"));
+        let mut group_walks = false;
+        let last_full = full.last().copied();
         let mut fresh = Vec::new();
         let mut full_frees = Vec::new();
         for &h in &members {
@@ -14350,6 +14365,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 let transient =
                     state.table.take_n(tick, if walking { 6 } else { 5 }, "captain: full order");
                 super::movement::captain_attack_point(state, h, point);
+                group_walks |= walking;
                 if !walking {
                     walk_made_at_order(state, h);
                     // The walk of its Ensnare's order goes after the agent's
@@ -14386,7 +14402,11 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                         }
                         e.order = std::iter::once(order_target).chain(kept).collect();
                         e.group_point = Some(point);
-                        (arrival, rest, order, ensnare)
+                        // A move away's record goes before the order's (c-SEA-4:
+                        // footman 42667's 98478, 100369 at 241.117722).
+                        let mut order = order;
+                        let away = std::mem::take(&mut e.flee_order).then(|| order.pop()).flatten();
+                        (arrival.into_iter().chain(away).collect::<Vec<u32>>(), rest, order, ensnare)
                     })
                     .unwrap_or_default();
                 let (arrival, rest, order, ensnare) = old;
@@ -14400,11 +14420,18 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             }
             let e = state.table.take(tick, "captain: member record");
             fresh.push((h, e));
-        }
-        if let Some(helper) = group_helper {
-            let walk = state.table.take_n(tick, 2, "captain: group walk");
-            state.table.free(tick, helper, "walk: search helper");
-            walks.push((full[0], walk));
+            // With none of them in the group's walk there is none (c-SEA-4:
+            // footman 42667 alone at 241.117630, the helper 100363 given up
+            // before the Blood Mage's record).
+            if Some(h) == last_full
+                && let Some(helper) = group_helper
+            {
+                if group_walks {
+                    let walk = state.table.take_n(tick, 2, "captain: group walk");
+                    walks.push((full[0], walk));
+                }
+                state.table.free(tick, helper, "walk: search helper");
+            }
         }
         // The walks given up go after it at the next update, the last
         // member's first, path before cluster (c-SEA-4: 79295, 79291, 79290,
@@ -14424,6 +14451,10 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                     state.late_due.push(e);
                 } else {
                     state.table.late_frees.push((next.max(state.ticks + 1), e));
+                    if state.table.death_walks.0 != tick {
+                        state.table.death_walks = (tick, Vec::new());
+                    }
+                    state.table.death_walks.1.push(e);
                 }
             }
         }
@@ -14495,8 +14526,12 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
                 && u.acquire_phase != super::NO_PHASE
             {
+                // From the hit's own time (c-SEA-4: of q 241.120926, the checks at
+                // q 241.130920 in the tick of 241.127609).
                 u.next_acquire = ow3_math::add(
-                    ow3_math::add(state.move_clock, crate::timers::TICK),
+                    state
+                        .event_time
+                        .unwrap_or(ow3_math::add(state.move_clock, crate::timers::TICK)),
                     super::movement::AFTER_DEATH,
                 );
             }

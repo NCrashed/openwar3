@@ -132,6 +132,31 @@ the interval was (75.1 - 73.972742) / 0.8999999 = 1.252509. It fired at
 checked at 52.478168 (71.972824, rate 1.0), got 3.127174 and fired at
 55.605343.
 
+**Cost watches: the two limits, and a re-base near the crossing.** Read in
+`c-SEA-4` for Blood Mage 42608 (vector
+`c-SEA-4.bloodmage42608-mana-180-251.35.tsv`). A watch looks in one
+direction: while the mana is below the cost it waits for cost + 0.1
+(Flame Strike: 135.1), while it is above for a fall below cost - 0.1
+(134.9; Siphon Mana, cost 10: 9.9).
+
+The test for a nearer crossing is made at a re-base too, with the value and
+rate after it: the next check is `min(4.0, (cost + 0.1 - value) / rate)`
+after the re-base. The watch for 135.1, made by the cast at 191.959854, is
+re-based by the level gain (the last time at 249.939377: value 133.712418,
+rate 1.2). (135.1 - 133.712418) / 1.2 = 1.156318, so it is due at 251.095695
+and fired at 251.095688. A full step of 4.0 s would give 253.939.
+
+**A level gain, in order.** Same hero, level 2 -> 3 at 249.939285, inside
+the event of the kill:
+
+1. Life: maximum and value up, its new regeneration part.
+2. Mana: re-base (88.712425), maximum + 15 per point of intelligence (21 ->
+   24: 315 -> 360), value + the same 45 (133.712418, not rounded, no
+   fraction kept), the new part (0.05 x 24 = 1.2) added: rate 2.25.
+3. The computer player spends the skill point (Siphon Mana): the ability and
+   its watch at 9.9.
+4. 0.0001 s later, 249.939377: the old part is removed, rate 1.2.
+
 **Night.** For `regenType` `night` it counts as night while the
 clock runs from 18.01 to 6.01 hours (not from 18 to 6). With the clock
 running (`GAME_STATE_TIME_OF_DAY` advancing, at time-of-day scale 0.5, 1

@@ -499,6 +499,12 @@ impl Moving {
         self.since = clock;
     }
 
+    /// An order without the loss of its first tick of motion.
+    pub(super) fn first_step_kept(&mut self) {
+        self.skip = false;
+        self.restart = false;
+    }
+
     /// Puts the unit at `at` (relative) from movement clock `clock` on, its
     /// velocity kept (a worker pushed aside, SPEC-0029).
     pub(super) fn put(&mut self, at: [u32; 2], clock: u32) {
@@ -5420,19 +5426,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 let centre = relative([b.x, b.y], min);
                 let to = angle(sub(centre[0], here[0]), sub(centre[1], here[1]));
                 let off = super::facing::angle_difference(to, m.heading);
-                // One its AI sent home for an assault faces the centre at
-                // once and delivers (c-SEA-4: ghoul 42830 at 160.580109).
                 // Turned to within 0.2 it keeps its heading (c-SEA-4: ghoul
                 // 42894 at 161.752716, 0.0726 off, heading 1.5707 kept).
-                if state.assault_return_kept.contains_key(&h) && real_of(off).abs() > 0.2 {
-                    m.heading = to;
-                    state.deliver_at_once.insert(h);
-                } else if real_of(off).abs() <= 0.2 {
+                if real_of(off).abs() <= 0.2 {
                     state.deliver_at_once.insert(h);
                 } else {
                     // Else it turns to the centre this update, by its turn
                     // rate at most (c-SEA-4: ghoul 42830 at 106.224831, 0.288
-                    // to the Necropolis).
+                    // to the Necropolis); one its AI sent home for an assault too: 38997 at 257.086090,
+                    // 0.305 off).
                     m.heading = if real_of(off).abs() <= real_of(turn_rate) {
                         to
                     } else if real_of(off) > 0.0 {

@@ -1664,6 +1664,8 @@ pub struct State {
     /// The tree of its AI list each worker was last named for
     /// (`ai_wood_tree`).
     ai_tree_holders: BTreeMap<u32, u32>,
+    /// By player, the job each worker has from the AI's latest pass.
+    ai_job_marks: BTreeMap<i32, Rc<RefCell<BTreeMap<u32, harvest::Resource>>>>,
     /// Workers sent to wood while carrying gold: they deliver and then stand
     /// (`harvest::deliver`).
     deliver_then_stand: BTreeSet<u32>,
@@ -2005,6 +2007,7 @@ impl State {
             wisp_sat_from: BTreeMap::new(),
             ai_tree_lists: BTreeMap::new(),
             ai_tree_holders: BTreeMap::new(),
+            ai_job_marks: BTreeMap::new(),
             deliver_then_stand: BTreeSet::new(),
             ai_tree_values: BTreeMap::new(),
             paid_walking: BTreeSet::new(),
@@ -2585,6 +2588,9 @@ impl AiEngine {
             // 40642's and murloc 36720's at q 187.4329 before the Human AI's
             // wake at q 187.433319).
             attack::after_swing_walks(&mut state.borrow_mut(), Some(time));
+            // So do the frees of the queue's timers (c-SEA-4: a missile's 103450 ..
+            // 103446 before the old orders' of the AI's harvest pass at 257.096039).
+            state.borrow_mut().table.queue_before(time);
             // Its natives see the queue at its expiry (SPEC-0027, "Timers of
             // the engine").
             let outer = state.borrow_mut().timers.enter(time);
@@ -5178,6 +5184,36 @@ fn ai_tree_list_check(state: &mut State, worker: u32) {
     }
 }
 
+/// Worker `h` of an AI, in no captain's group, lost its last order: one its latest
+/// pass had on wood is sent to the next tree of the list at once (SPEC-0029, "A
+/// marked worker that becomes idle"; c-SEA-4: ghouls 41748 at 256.966705 and 38997
+/// at 257.115936, 43329 with no mark at 256.608551).
+/// PROVISIONAL: called at the end of the return order of `AddAssault` alone; the
+/// gold mark is not built.
+fn ai_worker_idle(state: &mut State, h: u32) {
+    let Some(owner) = state.unit(Some(h)).map(|u| u.owner) else {
+        return;
+    };
+    let marked = state
+        .ai_job_marks
+        .get(&owner)
+        .is_some_and(|m| m.borrow().get(&h) == Some(&harvest::Resource::Lumber));
+    let grouped = state.table.captain_members.values().any(|m| m.contains(&h));
+    if !marked || grouped {
+        return;
+    }
+    if let Some(tree) = ai_wood_tree(state, h)
+        && harvest::can_harvest(state, h, tree)
+    {
+        // The records of its order are those of a released builder's (c-SEA-4:
+        // 105717 kept, 105729 .. 105725 freed), its job the AI's own.
+        state.table.ai_builder_released = true;
+        harvest::order_harvest(state, h, tree);
+        state.table.ai_builder_released = false;
+        harvest::given_by_ai(state, h);
+    }
+}
+
 /// `AddAssault(qty, id)` of `player`'s AI (SPEC-0027, "Which units
 /// `AddAssault` takes"): its units of type `id` in the attack group count
 /// first, whatever they do; then the others, the newest first, leave the
@@ -5241,6 +5277,13 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
             // PROVISIONAL: only a walking one; one at its tree is not moved.
             if walking {
                 harvest::replace(state, h);
+                // Its first tick of motion is not lost (c-SEA-4: that ghoul a full
+                // step on at 159.472412).
+                if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+                    && let Some(m) = u.movement.as_mut()
+                {
+                    m.first_step_kept();
+                }
             }
             // It delivers and then stands idle (c-SEA-4: ghoul 42830 at
             // 160.580109).
@@ -6353,6 +6396,7 @@ fn register_ai_natives(
     let clear_left = left_new.clone();
     let clear_cycle = harvest_cycle.clone();
     let cleared = state.clone();
+    state.borrow_mut().ai_job_marks.insert(player, values.clone());
     let (clear_values, clear_memory) = (values.clone(), memory.clone());
     add(
         "native ClearHarvestAI takes nothing returns nothing",

@@ -2473,7 +2473,9 @@ fn deliver(state: &mut State, h: u32) {
         // frees its order's kept records, the task before the last of them
         // (c-SEA-4: ghoul 42830 at 160.580109, 75159 taken, then 74837 ..
         // 74831, 74829, 75159, 74846 freed).
-        if let Some(mut kept) = state.assault_return_kept.remove(&h) {
+        let sent_home = state.assault_return_kept.remove(&h);
+        let returned = sent_home.is_some();
+        if let Some(mut kept) = sent_home {
             let tick = state.table.now;
             let task = state.table.take(tick, "AI assault: return delivered");
             let last = kept.pop();
@@ -2490,6 +2492,9 @@ fn deliver(state: &mut State, h: u32) {
         movement::stop(state, h);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.shown_order = None;
+        }
+        if returned {
+            super::ai_worker_idle(state, h);
         }
         return;
     }
@@ -3563,6 +3568,14 @@ pub(super) fn paid_working(state: &State, h: u32) -> bool {
 /// while they walk or return resources (c-SEA-1, turns 33 and 92, hub #15).
 pub(super) fn ai_gold_assigned(state: &State, h: u32, mine: u32, settled: bool) -> bool {
     ai_gold_targeted(state, h, mine) && (settled || paid_working(state, h))
+}
+
+/// Worker `h` gathers on an order of its AI (`Harvest::released`).
+pub(super) fn given_by_ai(state: &mut State, h: u32) {
+    if let Some(mut g) = get(state, h) {
+        g.released = false;
+        set(state, h, Some(g));
+    }
 }
 
 /// Whether worker `h` gathers on the order of its release by a finished

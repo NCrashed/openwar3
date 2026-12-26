@@ -929,7 +929,13 @@ SPEC-0048:
 - a member that cannot move (41519, most likely ensnared) takes it only
   within its attack range
   (190.0 .. 191.6: out of range, it took nothing);
-- a member that is casting takes nothing (the Blood Mage at 181.671249).
+- a member that is casting takes nothing (the Blood Mage at 181.671249,
+  ghoul 42460 at 253.392105).
+
+A member that takes it does so in the same tick, without a reaction delay,
+and whether it was the one that was hit plays no part. `c-SEA-4`
+253.392105, target Orc Burrow 41919: beetle 43808 (679 away) takes it;
+beetle 39552 (2484 away) and the Crypt Lord (2653) are too far.
 
 A switch takes the records of an acquisition. At 183.352753 footman
 42667 left 36788, which was in range and attacking it, for 36720, out of
@@ -1071,10 +1077,16 @@ again; 43219 had it since 241.117630 and still came after the captain. So the
 captain's place in the order seems to stay when the unit moves between the
 two slots (one case).
 
-**Record only or full order.** A member gets the record only when one of
-these holds:
+**Nothing, record only or full order.** A member that is casting (also
+while it eats with Cannibalize) is left out of the group step: no record and
+no order. Read in `c-SEA-4` for ghoul 42460 at 253.392105, 254.429947 and
+254.998764. The range and its life are not looked at for this. The home and
+follow orders have no such test: there the order waits behind the cast (one
+order record for 42460 at 241.117630, 244.000000 twice, 246.000000 and
+247.000000).
 
-- it is casting;
+Any other member gets the record only when one of these holds:
+
 - the step gives the attack order and the member is attacking or on an
   attack walk;
 - it already has the order the step gives, to a place near the new one.

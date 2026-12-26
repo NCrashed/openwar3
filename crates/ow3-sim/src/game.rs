@@ -8748,6 +8748,7 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
             state.late_due.extend(due.into_iter().map(|(_, e)| e));
         }
     }
+    table::captain_idle_called_home(state, second.to_bits());
 }
 
 /// Attack captain `key` orders its group to `point`, with no unit to attack; its

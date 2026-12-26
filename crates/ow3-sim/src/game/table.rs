@@ -11835,9 +11835,13 @@ fn members_within(
 /// "While the group walks home"; c-SEA-4: the Blood Mage on her move to the
 /// captain unit, 207.000000).
 fn captain_home_again(state: &mut super::State, key: i32, h: u32) {
-    let Some(home) = captain_attack_home(state, key - ATTACK_CAPTAIN) else {
-        return;
-    };
+    if let Some(home) = captain_attack_home(state, key - ATTACK_CAPTAIN) {
+        captain_member_moved(state, h, home);
+    }
+}
+
+/// Unit `h` gets the captain's `move` to `home` in full.
+fn captain_member_moved(state: &mut super::State, h: u32, home: [u32; 2]) {
     let tick = state.table.now;
     let parts = state.table.take_n(tick, 14, "captain: home order");
     walk_dropped(state, h);
@@ -11856,6 +11860,55 @@ fn captain_home_again(state: &mut super::State, key: i32, h: u32) {
         e.captain_attack = false;
         e.captain_point = false;
         e.order = [parts[7], parts[6], parts[5], parts[4], parts[3], parts[2], parts[0]].to_vec();
+    }
+}
+
+/// The own 1.0 s timers of the attack captains on their way home, at whole
+/// second `second`: while one is more than 500 from its home, each member
+/// without an order gets `move` on the captain unit (SPEC-0027, "Idle members
+/// on the captain's own 1.0 s timer"; c-SEA-4: beetle 39552 at 241.995804,
+/// 100860 .. 100876).
+pub(super) fn captain_idle_called_home(state: &mut super::State, second: u32) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let going: Vec<i32> = state.captains_retreating.keys().copied().collect();
+    for key in going {
+        let Some(home) = captain_attack_home(state, key - ATTACK_CAPTAIN) else {
+            continue;
+        };
+        let Some(place) = state
+            .captain_agents
+            .get(&key)
+            .map(|a| super::movement::absolute(a.place_at(second), min))
+        else {
+            continue;
+        };
+        let (dx, dy) = (
+            f32::from_bits(place[0]) - f32::from_bits(home[0]),
+            f32::from_bits(place[1]) - f32::from_bits(home[1]),
+        );
+        if dx * dx + dy * dy <= 500.0 * 500.0 {
+            continue;
+        }
+        for h in state.table.captain_members.get(&key).cloned().unwrap_or_default() {
+            let idle = state.unit(Some(h)).is_some_and(|u| {
+                u.alive
+                    && !u.hidden
+                    && u.movement.is_none()
+                    && u.attack.is_none()
+                    && u.casting.is_none()
+            }) && super::harvest::target_of(state, h).is_none();
+            if !idle {
+                continue;
+            }
+            captain_member_moved(state, h, place);
+            if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+                let reach = super::training::captain_reach(state, type_id);
+                state.captain_walkers.insert(h, reach);
+            }
+            if super::movement::coming_update_time(state).is_some() {
+                super::movement::ordered_before_update(state, h);
+            }
+        }
     }
 }
 
@@ -11974,7 +12027,7 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
         let Some(agent) = state.captain_agents.get(&key) else {
             continue;
         };
-        let centre = super::movement::absolute(super::follow::agent_place(state, agent), min);
+        let centre = super::movement::absolute(agent.place_at(second), min);
         let player = key - ATTACK_CAPTAIN;
         let found: std::collections::BTreeSet<u32> = state
             .units
@@ -12115,7 +12168,10 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
         && let Some(agent) = state.captain_agents.get(&key)
     {
         let min = [state.world_bounds[0], state.world_bounds[1]];
-        let point = super::movement::absolute(super::follow::agent_place(state, agent), min);
+        let point = super::movement::absolute(
+            state.captain_second.map_or(agent.origin, |s| agent.place_at(s)),
+            min,
+        );
         let far = |state: &super::State, h: u32| {
             state.unit(Some(h)).map_or(f32::INFINITY, |u| {
                 let (dx, dy) = (
@@ -14217,6 +14273,8 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             state.table.late_frees.push((after, group));
         }
         if let Some(home) = home {
+            // Sent home, its checks hand nothing again.
+            state.table.captain_hands_all.remove(&key);
             // With the inner range of the group it had (c-SEA-4: 975 still at
             // 194.0, with 3 members left).
             // PROVISIONAL: when the range follows the members is not read.

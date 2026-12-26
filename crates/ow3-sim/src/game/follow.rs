@@ -3614,17 +3614,6 @@ pub(super) fn agent_homeward(state: &State, key: i32) -> bool {
     state.captain_agents.get(&key).is_some_and(|a| a.homeward)
 }
 
-/// Where a captain's agent stands for a check of a whole or half second: its
-/// place moved on by its velocity to that time (SPEC-0027; c-SEA-4: trolls
-/// found at 506.72 and 506.67 at 234.000000).
-pub(super) fn agent_place(state: &State, agent: &CaptainAgent) -> [u32; 2] {
-    let Some(second) = state.captain_second else {
-        return agent.origin;
-    };
-    let dt = sub(second, agent.since);
-    [0, 1].map(|i| add(agent.origin[i], mul(agent.velocity[i], dt)))
-}
-
 /// Whether captain `key`'s agent is within its walk's reach of its goal.
 pub(super) fn agent_at_goal(state: &State, key: i32) -> bool {
     state.captain_agents.get(&key).is_some_and(|agent| {

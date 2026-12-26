@@ -3278,7 +3278,7 @@ fn point_order_taken(
         // with enemies"; c-RZH-1: the checks of 303 and of 1003).
         let attack_move = (name == "attack").then(|| AttackMove {
             point: target,
-            next_check: add(state.timers.time(), AFTER_DEATH),
+            next_check: add(order_time(state), AFTER_DEATH),
             resume_at: None,
             resume_q: None,
             periodic: None,
@@ -8954,7 +8954,7 @@ pub(super) fn retaliate(
 ) {
     if hostile(state, victim, attacker) {
         let at = state.event_time.unwrap_or_else(|| state.timers.time());
-        super::burrow::told(state, victim, attacker, at);
+        super::burrow::told(state, victim, attacker, at, at);
     }
     retaliate_hit(state, victim, attacker, impact);
     // The creeps the hit wakes round its victim, each after the one before:
@@ -9416,10 +9416,16 @@ fn retaliate_hit(
     // step with the attacker (SPEC-0027; c-SEA-4: the Crypt Lord, 43414, 33702
     // and 42894 onto troll 39916 at 220.575348).
     // PROVISIONAL: before the other units' answers, no case of both read.
-    for h in call_order(state, called) {
+    let called = call_order(state, called);
+    for &h in &called {
         if !responders.contains(&h) && super::table::captain_member_call_takes(state, h, attacker) {
             super::table::captain_member_call_answered(state, h, attacker);
         }
+    }
+    // A building or worker reached tells the AI (SPEC-0027, "An enemy at the
+    // base: which captain goes"; c-SEA-4: Blacksmith 41864 at 247.060272).
+    if computer && calls {
+        super::base::reported(state, owner, attacker, &called);
     }
     if calls
         && (impact.is_none() || creep_victim)
@@ -10634,6 +10640,18 @@ pub(super) fn on_captain_move(state: &State, h: u32, target: [u32; 2]) -> bool {
     })
 }
 
+/// Whether unit `h` is on its captain's group order to a point near enough to
+/// `point` to keep it (SPEC-0027, "When a member gets the order in full, and when
+/// in short form"; c-SEA-4: footman 38799 at 249.540115, 107 off).
+pub(super) fn on_group_order_near(state: &State, h: u32, point: [u32; 2]) -> bool {
+    const KEPT_WITHIN: f32 = 40000.0;
+    on_group_move(state, h)
+        && state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
+            let (dx, dy) = (sub(m.target[0], point[0]), sub(m.target[1], point[1]));
+            real_of(add(mul(dx, dx), mul(dy, dy))) < KEPT_WITHIN
+        })
+}
+
 /// Whether unit `h` is on the move of its captain's group order, to its own
 /// place in the formation.
 pub(super) fn on_group_move(state: &State, h: u32) -> bool {
@@ -11466,6 +11484,18 @@ pub(super) fn ensnared_wood_walk(state: &mut State, h: u32, tree: u32) {
     }
 }
 
+/// The queue time of an order given now: that of the hit it comes from, if any
+/// (c-SEA-4: footman 42667's checks at q x.130920 after the kill of 241.120926).
+/// A missile's impact is an event of the world, the queue then at the end of the
+/// tick (c-SEA-4: ghoul 42830's checks at q x.371170 after the order of
+/// 232.360840, q 232.361176).
+fn order_time(state: &State) -> u32 {
+    state
+        .event_time
+        .filter(|_| !state.impact_now)
+        .unwrap_or_else(|| state.timers.time())
+}
+
 /// Unit `h` of a captain's group is given its group attack to `point` again
 /// (SPEC-0027, "Heroes take items"; c-SEA-4: the Crypt Lord after its
 /// pick-up at 178.038803): an attack-move to the point, checking 0.01 s on.
@@ -11475,7 +11505,7 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     }
     let attack_move = AttackMove {
         point,
-        next_check: add(state.timers.time(), AFTER_DEATH),
+        next_check: add(order_time(state), AFTER_DEATH),
         resume_at: None,
         resume_q: None,
         periodic: None,

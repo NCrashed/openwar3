@@ -43,6 +43,7 @@ macro_rules! native {
     }};
 }
 
+mod base;
 mod boards;
 mod burrow;
 mod cast;
@@ -1251,12 +1252,12 @@ pub struct State {
     board_stands: BTreeSet<u32>,
     /// Those that reached it in this update.
     boarded: Vec<(u32, u32)>,
-    /// The next alarm check of each computer player's building: queue time and
-    /// building (`burrow::alarms_before`).
+    /// The next alarm check of each computer player's building: world time and
+    /// building (`burrow::alarms_due`).
     alarms: Vec<(u32, u32)>,
-    /// Per computer player, the enemy it knows at its base and the runs of its
-    /// captain's 1.0 s timer since one was last seen there (SPEC-0027).
-    base_enemies: BTreeMap<i32, (u32, u32)>,
+    /// Per computer player, what its AI knows of its base (SPEC-0027, "An enemy at
+    /// the base: which captain goes").
+    bases: base::Bases,
     /// While a timer of the engine runs, the clock of its tick.
     engine_clock: Option<u32>,
     /// The pauses of the computer players' footmen in Defend (SPEC-0027).
@@ -1853,7 +1854,7 @@ impl State {
             board_stands: BTreeSet::new(),
             boarded: Vec::new(),
             alarms: Vec::new(),
-            base_enemies: BTreeMap::new(),
+            bases: BTreeMap::new(),
             engine_clock: None,
             defend_timers: BTreeMap::new(),
             cannibalize_checks: BTreeMap::new(),
@@ -3281,6 +3282,10 @@ impl<'a> Game<'a> {
             graveyard::corpses_before(&mut self.state.borrow_mut(), Some(at));
             defend::ends_before(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
+            // Ahead of the captains' records that go at the updates (c-SEA-4:
+            // footman 42667's 101911 at q 245.898483, 101910, 101590 and 101589
+            // freed at q 245.900528).
+            cast::ensnares_before(&mut self.state.borrow_mut(), f32::from_bits(at));
         }
         if let Some(at) = at {
             captain_targets_checked(&mut self.state.borrow_mut(), Some(at));
@@ -8766,12 +8771,13 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
         return;
     }
     state.captain_targets_at = second.to_bits();
+    base::passed(state, second);
     let held: Vec<(i32, u32)> = state.ai_attack_held.iter().map(|(&k, &t)| (k, t)).collect();
     for (key, target) in held {
         // Nor while its AI knows an enemy at its base (c-SEA-4: the Orc captain
         // keeps nmrm 36371 at 244.999557 .. 248.996246, not at 249.999161).
         if state.captains_retreating.contains(&key)
-            || state.base_enemies.contains_key(&(key - table::ATTACK_CAPTAIN))
+            || base::keeps_enemy(state, key - table::ATTACK_CAPTAIN)
         {
             continue;
         }
@@ -8792,19 +8798,21 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
             state.late_due.extend(due.into_iter().map(|(_, e)| e));
         }
     }
-    burrow::base_enemies_aged(state);
+    base::defense_timers(state);
+    table::captain_idle_called(state, second.to_bits());
     table::captain_idle_called_home(state, second.to_bits());
 }
 
 /// Attack captain `key` orders its group to `point`, with no unit to attack; its
 /// whole group with a target taken at queue time `on_target`.
 fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target: Option<u32>) {
-    let player = key - table::ATTACK_CAPTAIN;
+    // The keys of the defense captains are those of their players.
+    let player = key % table::ATTACK_CAPTAIN;
     // The agent of a group not ready is left where it is while the AI knows an
     // enemy at its base (SPEC-0027, "The group order on the captain unit";
     // c-SEA-4: the Orc orders of 242.873489, 244.266083 and 245.873489, 101149 ..
     // 101152 the first).
-    let placed = !state.base_enemies.contains_key(&player);
+    let placed = !base::keeps_enemy(state, player);
     let from = state.table.late_frees.len();
     let speed = attack_agent_speed(state, key, point);
     if let Some(&home) = state.ai_captains.get(&key) {
@@ -8875,6 +8883,9 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
         state.agent_leads.insert(key);
     } else if placed || gathered {
         state.agent_leads.remove(&key);
+    }
+    if key < table::ATTACK_CAPTAIN {
+        state.captain_goal_override.insert(key, point);
     }
     if let Some(spot) = spot {
         state.captain_goal_override.insert(key, spot);

@@ -35,7 +35,7 @@ const SWING_AFTER: f32 = 0.1;
 const CHECK_IDLE: f32 = 0.5;
 const CHECK_TARGET: f32 = 1.0;
 /// The life of the kept records of the burrow's own order.
-const CALL_KEPT: f32 = 0.505;
+const CALL_KEPT: f32 = 0.51;
 
 /// A burrow: its passengers in the order of their places and the expiry of its
 /// stand-down timer.
@@ -282,7 +282,7 @@ fn target_lost(state: &mut State, h: u32, at: u32) {
 /// Unit `dead` died: the burrows that attack it lose it, and the AI that knows it
 /// at its base forgets it.
 pub(super) fn target_died(state: &mut State, dead: u32) {
-    state.base_enemies.retain(|_, &mut (enemy, _)| enemy != dead);
+    super::base::enemy_died(state, dead);
     let at = state.event_time.unwrap_or_else(|| state.timers.time());
     let burrows: Vec<u32> = state
         .burrows
@@ -305,18 +305,18 @@ fn in_range(state: &State, h: u32, enemy: u32) -> bool {
     distance(state, h, enemy) <= range + collision(state, h) + collision(state, enemy)
 }
 
-/// The first alarm check of building `h` ran at queue time `at`: the next one
-/// comes 3.0 s later.
-pub(super) fn alarm_started(state: &mut State, h: u32, at: u32) {
-    state.alarms.push((add(at, ALARM_PERIOD.to_bits()), h));
+/// The first alarm check of building `h` ran in this tick: the later ones come
+/// every 3.0 s on the clock of the world, from the tick's own time.
+pub(super) fn alarm_started(state: &mut State, h: u32) {
+    state.alarms.push((add(state.move_clock, ALARM_PERIOD.to_bits()), h));
 }
 
-/// The alarm checks due in this tick before queue time `before` (all without
-/// it), in the order of their times (SPEC-0026, "The later alarm checks";
-/// c-SEA-4: Orc burrow 41919 at q 242.873978 on ghoul 42830).
-pub(super) fn alarms_before(state: &mut State, before: Option<u32>) {
+/// The alarm checks due in this tick, in the order of their times, after its
+/// queue timers (SPEC-0026, "The later alarm checks"; c-SEA-4: Orc burrow 41919
+/// at 242.873489, q 242.873978, on ghoul 42830).
+pub(super) fn alarms_due(state: &mut State) {
     let end = add(state.move_clock, crate::timers::TICK);
-    let due = |at: u32| real(at) <= real(end) && before.is_none_or(|b| real(at) < real(b));
+    let due = |at: u32| real(at) <= real(end);
     if !state.alarms.iter().any(|&(at, _)| due(at)) {
         return;
     }
@@ -332,10 +332,10 @@ pub(super) fn alarms_before(state: &mut State, before: Option<u32>) {
         state.alarms.push((add(at, ALARM_PERIOD.to_bits()), h));
         let enemies = enemies_near(state, h);
         for &enemy in &enemies {
-            told(state, h, enemy, at);
+            told(state, h, enemy, end, at);
         }
         if let Some(&enemy) = enemies.first() {
-            seen_at_base(state, h, enemy);
+            super::base::alarmed(state, h, enemy);
         }
     }
 }
@@ -493,8 +493,9 @@ fn enemies_near(state: &State, h: u32) -> Vec<u32> {
 
 /// Unit `attacked` was attacked by `enemy`, or its building's alarm found it:
 /// the burrows of its player that its call for help reaches call their peons
-/// (SPEC-0055, "When it calls peons").
-pub(super) fn told(state: &mut State, attacked: u32, enemy: u32, at: u32) {
+/// (SPEC-0055, "When it calls peons"). The queue time is `at`, that of the world
+/// `world`.
+pub(super) fn told(state: &mut State, attacked: u32, enemy: u32, at: u32, world: u32) {
     let Some(owner) = state.unit(Some(attacked)).map(|u| u.owner) else {
         return;
     };
@@ -520,7 +521,7 @@ pub(super) fn told(state: &mut State, attacked: u32, enemy: u32, at: u32) {
             .and_then(|b| b.stand_down)
             .is_none_or(|t| real(t) - real(at) < CALL_AGAIN);
         if calls {
-            peons_called(state, h, at);
+            peons_called(state, h, at, world);
         }
         state.burrows.entry(h).or_default().stand_down = Some(add(at, STAND_DOWN.to_bits()));
     }
@@ -529,7 +530,7 @@ pub(super) fn told(state: &mut State, attacked: u32, enemy: u32, at: u32) {
 /// Burrow `h` gives itself Battle Stations (852099): its own order's records
 /// (c-SEA-4: 101050 .. 101060 at 242.873489, five of them to 243.383011), then
 /// as many peons as it has places left are ordered in.
-fn peons_called(state: &mut State, h: u32, at: u32) {
+fn peons_called(state: &mut State, h: u32, at: u32, world: u32) {
     let tick = state.table.now;
     let parts = state.table.take_n(tick, 11, "burrow: call");
     for k in [1, 10, 9, 8, 7, 6] {
@@ -541,7 +542,7 @@ fn peons_called(state: &mut State, h: u32, at: u32) {
     }
     let places = PLACES - state.burrows.get(&h).map_or(0, |b| b.inside.len());
     for peon in candidates(state, h).into_iter().take(places) {
-        boards(state, peon, h);
+        boards(state, peon, h, world);
     }
 }
 
@@ -590,7 +591,7 @@ fn candidates(state: &mut State, h: u32) -> Vec<u32> {
 /// the board order (12, seven of them kept to its entry) and its walk
 /// (c-SEA-4: peon 42019's 101061 .. 101082 at 242.873489). Its load and its
 /// work wait for its way out.
-fn boards(state: &mut State, peon: u32, h: u32) {
+fn boards(state: &mut State, peon: u32, h: u32, called: u32) {
     let Some(at) = state.unit(Some(h)).map(|u| [u.x, u.y]) else {
         return;
     };
@@ -598,9 +599,9 @@ fn boards(state: &mut State, peon: u32, h: u32) {
     let stop = state.table.take_n(tick, 7, "burrow: peon's stop");
     let parts = state.table.take_n(tick, 12, "burrow: board order");
     let work = harvest::work_left(state, peon);
-    // The stop leaves it where it is now, off the ground of another unit (c-SEA-4:
-    // 42416 at (8977.54, 8955.33), 42626 put to (9072, 9008)).
-    movement::stop_at(state, peon, state.move_clock);
+    // The stop leaves it where it is at the call's own time, off the ground of
+    // another unit (c-SEA-4: 42416 at (8977.54, 8955.33), 42626 put to (9072, 9008)).
+    movement::stop_at(state, peon, called);
     harvest::replace(state, peon);
     movement::harvest_order(state, peon, Order::Board { building: h }, ORDER_BOARD, at);
     state.boarding.insert(peon, (h, work));
@@ -664,42 +665,4 @@ pub(super) fn entered(state: &mut State, peon: u32, h: u32) {
         u.movement = None;
     }
     harvest::hide(state, peon, true);
-}
-
-/// An alarm of `building` shows its player `enemy` at its base: the AI knows it
-/// from then, and its attack captain, not ready, is turned to its place with a
-/// group order on no unit, unless it was known already (SPEC-0027; c-SEA-4: the
-/// Orc captain at 242.873489 and 245.873489, not at 246.536850).
-///
-/// PROVISIONAL: the first enemy the alarm finds alone, as one order came at
-/// 245.873489 for two ghouls.
-fn seen_at_base(state: &mut State, building: u32, enemy: u32) {
-    let Some(owner) = state.unit(Some(building)).map(|u| u.owner) else {
-        return;
-    };
-    let known = state.base_enemies.insert(owner, (enemy, 0));
-    if known.is_some_and(|(e, _)| e == enemy) {
-        return;
-    }
-    let key = table::ATTACK_CAPTAIN + owner;
-    let ready = state
-        .table
-        .captain_members
-        .get(&key)
-        .is_none_or(|m| m.iter().all(|h| state.table.captain_counted.contains(h)));
-    let Some(point) = state.unit(Some(enemy)).map(|u| [u.x, u.y]) else {
-        return;
-    };
-    if !ready && state.captain_agents.contains_key(&key) {
-        super::attack_group_ordered(state, key, point, None);
-    }
-}
-
-/// The captains' own 1.0 s timers: an enemy at the base not seen for three runs
-/// is forgotten (c-SEA-4: Orc, last seen at 246.536850, at 248.996246).
-pub(super) fn base_enemies_aged(state: &mut State) {
-    state.base_enemies.retain(|_, (_, runs)| {
-        *runs += 1;
-        *runs < 3
-    });
 }

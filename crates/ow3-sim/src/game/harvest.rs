@@ -1306,7 +1306,9 @@ pub(super) fn first_building_step(state: &State) -> Option<u32> {
 /// and the neutral players' buildings take none.
 pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
     super::burrow::stand_downs_before(state, before);
-    super::burrow::alarms_before(state, before);
+    if before.is_none() {
+        super::burrow::alarms_due(state);
+    }
     super::burrow::battles_before(state, before);
     let now = add(state.move_clock, crate::timers::TICK);
     let due = |at: u32| {
@@ -1324,7 +1326,7 @@ pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
     }
     state.building_steps.retain(|&(at, _)| !due(at));
     steps.sort_by(|a, b| f32::from_bits(a.0).total_cmp(&f32::from_bits(b.0)));
-    for (at, h) in steps {
+    for (_, h) in steps {
         let Some(u) = state.unit(Some(h)).filter(|u| u.alive) else {
             continue;
         };
@@ -1336,7 +1338,7 @@ pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
         if computer {
             let tick = state.table.now;
             state.table.take(tick, "building: first alarm check");
-            super::burrow::alarm_started(state, h, at);
+            super::burrow::alarm_started(state, h);
         }
     }
 }

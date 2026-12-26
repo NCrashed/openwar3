@@ -3694,11 +3694,18 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             .get(&key)
             .copied()
             .filter(|_| key < ATTACK_CAPTAIN);
+        // A defense captain sent to an enemy at the base (`base::reported`).
+        let sent = state
+            .captain_goal_override
+            .get(&key)
+            .copied()
+            .filter(|_| key < ATTACK_CAPTAIN);
         let formed = key >= ATTACK_CAPTAIN
             && state.table.captain_formations.contains_key(&key)
             && state.table.captain_formations.get(&key) == state.ai_attack_points.get(&key);
         let (same, fresh): (Vec<_>, Vec<_>) = group.into_iter().partition(|&(_, h)| {
-            point.is_some_and(|p| super::movement::on_captain_move(state, h, p))
+            sent.or(point).is_some_and(|p| super::movement::on_captain_move(state, h, p))
+                || sent.is_some_and(|p| super::movement::on_group_order_near(state, h, p))
                 || formed && super::movement::on_group_move(state, h)
         });
         let group = fresh;
@@ -3713,7 +3720,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 .and_then(|u| u.casting)
                 .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER)
         });
-        if key >= ATTACK_CAPTAIN && group.is_empty() && !same.is_empty() {
+        if (key >= ATTACK_CAPTAIN || sent.is_some()) && group.is_empty() && !same.is_empty() {
             captain_group_walk(state, key);
         }
         let n = group.len();
@@ -3826,7 +3833,9 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             // member goes as that of a group of more (c-SEA-4: the Undead
             // 88135 of 201.430161, the Crypt Lord's, at 217.551636 after the
             // order of 217.500000).
-            if key >= ATTACK_CAPTAIN && let Some(old) = old_late {
+            if (key >= ATTACK_CAPTAIN || sent.is_some())
+                && let Some(old) = old_late
+            {
                 state.table.group_sweeps.push((old, 2));
             }
             // The kept object of a group of more goes with the arrival of a
@@ -3914,7 +3923,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             // kept from 157.765961).
             // PROVISIONAL: when it goes is not read.
             let attacking = state.ai_attack_points.contains_key(&key);
-            if key >= ATTACK_CAPTAIN && attacking {
+            if key >= ATTACK_CAPTAIN && attacking || sent.is_some() {
                 // (Its pair is kept: `game::ai_attack_move_kill`.) Each group
                 // order sets the agent's speed again (c-SEA-4: the Undead
                 // agent back at 270 at 163.000).
@@ -6988,8 +6997,14 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
             e.walk_stops = true;
         }
         // Its update of this tick already come, at once (ours runs the checks
-        // after the updates; the game's check comes before that update).
-        if state.updated.contains(&h) {
+        // after the updates; the game's check comes before that update). Not
+        // after a check later than it (c-SEA-4: ghoul 42830 at q 238.371170,
+        // its walk to 238.398285).
+        let later = state
+            .check_times
+            .iter()
+            .any(|&(c, at)| c == h && f32::from_bits(at) > f32::from_bits(state.update_time));
+        if state.updated.contains(&h) && !later {
             // Given up already, it waits for a visit: freed now, as stored.
             let walk = entries(state, h).map(|e| {
                 e.walk_stops = false;
@@ -11167,39 +11182,6 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
     for (key, h) in std::mem::take(&mut state.table.summon_joins) {
         captain_member_joins(state, key, h, second.to_bits());
     }
-    // Each attack captain's own event at the whole second calls its idle
-    // members to it (c-SEA-4: the Undead attack captain's ghoul 43329,
-    // idle since its move away, at queue 183.000000; the members on their
-    // attacks not called).
-    // A captain without a target that is where it was sent calls no one
-    // (SPEC-0027, "A member without an order", case 4; c-SEA-4: the Crypt
-    // Lord, idle at the home at 201.0).
-    // PROVISIONAL: the event's tests are not read beyond this case.
-    let keys: Vec<i32> = state.captain_agents.keys().copied().collect();
-    for key in keys {
-        let targeted = state
-            .table
-            .attack_targets
-            .get(&key)
-            .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
-        if !targeted {
-            continue;
-        }
-        let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
-        for h in members {
-            let now = state.timers.time();
-            let idle = state.unit(Some(h)).is_some_and(|u| {
-                u.alive
-                    && u.movement.is_none()
-                    && u.attack.is_none()
-                    && u.casting.is_none()
-                    && f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(now)
-            }) && super::harvest::target_of(state, h).is_none();
-            if idle {
-                captain_member_called(state, key, h, second.to_bits());
-            }
-        }
-    }
     let owners: Vec<i32> = state.table.captain_members.keys().copied().collect();
     for owner in owners {
         let Some(point) = state.ai_captains.get(&owner).copied() else {
@@ -11903,6 +11885,49 @@ fn captain_member_moved(state: &mut super::State, h: u32, home: [u32; 2]) {
         e.captain_attack = false;
         e.captain_point = false;
         e.order = [parts[7], parts[6], parts[5], parts[4], parts[3], parts[2], parts[0]].to_vec();
+    }
+}
+
+/// Each attack captain's own event at the whole second calls its idle
+/// members to it (c-SEA-4: the Undead attack captain's ghoul 43329,
+/// idle since its move away, at queue 183.000000; the members on their
+/// attacks not called).
+/// A captain without a target that is where it was sent calls no one
+/// (SPEC-0027, "A member without an order", case 4; c-SEA-4: the Crypt
+/// Lord, idle at the home at 201.0).
+/// PROVISIONAL: the event's tests are not read beyond this case.
+/// It comes before the updates of its tick (c-SEA-4: footman 38520 turns at
+/// 248.003311).
+pub(super) fn captain_idle_called(state: &mut super::State, second: u32) {
+    let keys: Vec<i32> = state.captain_agents.keys().copied().collect();
+    for key in keys {
+        let targeted = state
+            .table
+            .attack_targets
+            .get(&key)
+            .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        if !targeted {
+            continue;
+        }
+        let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
+        for h in members {
+            let idle = state.unit(Some(h)).is_some_and(|u| {
+                u.alive
+                    // Its last walk over, and no order left (c-SEA-4: footman 38520
+                    // at 247.998322, its move away ended at 247.908508).
+                    && u.movement
+                        .is_none_or(|m| !m.ordered() && u.entries.order.is_empty())
+                    && u.attack.is_none()
+                    && u.casting.is_none()
+                    && f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(second)
+            }) && super::harvest::target_of(state, h).is_none();
+            if idle {
+                captain_member_called(state, key, h, second);
+                if super::movement::coming_update_time(state).is_some() {
+                    super::movement::ordered_before_update(state, h);
+                }
+            }
+        }
     }
 }
 
@@ -13683,7 +13708,14 @@ pub(super) fn ensnared(state: &mut super::State, target: u32, missile: &[u32], a
     let away = entries(state, target).is_some_and(|e| e.flee_order && e.order.len() == 8);
     let n = if away { 6 } else { 5 };
     let order = state.table.take_n(tick, n, "ensnare: order");
-    let transient = state.table.take_n(tick, n, "ensnare: order tasks");
+    // A call to its captain given again has one task more (c-SEA-4: footman
+    // 38520's 102825 .. 102830 at 249.540115).
+    let called = state.captain_walkers.contains_key(&target)
+        && entries(state, target)
+            .is_some_and(|e| e.captain_cleanup.is_empty() && e.order.len() == 6);
+    let transient = state
+        .table
+        .take_n(tick, n + usize::from(called), "ensnare: order tasks");
     let helper = state.table.take(tick, "search: helper");
     let walk = state.table.take_n(tick, 2, "walk: cluster and path");
     state.table.free(tick, helper, "search: helper");
@@ -15532,6 +15564,12 @@ pub(super) fn flee_arrived(state: &mut super::State, h: u32, gave_up: bool) {
         captain_stray_ordered(state, h);
         return;
     }
+    // One of 100 life or less gets nothing and stands (SPEC-0027, "A member without
+    // an order"; c-SEA-4: footman 38520 at 247.908508, 102323 .. 102329).
+    let held = held
+        && state
+            .unit(Some(h))
+            .is_some_and(|u| f32::from_bits(u.life.value()) > 100.0);
     if held && gave_up {
         flee_gave_up(state, h);
         return;

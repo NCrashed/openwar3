@@ -1367,6 +1367,23 @@ enum Deferred {
     },
 }
 
+/// The Ensnares whose time is up before queue time `before` end, in the tick of
+/// their queue time (SPEC-0050; c-SEA-4: ghoul 42460 at 183.497452).
+pub(super) fn ensnares_before(s: &mut State, before: f32) {
+    let tick = s.ticks;
+    let ensnares: Vec<(u32, u32)> = s
+        .units
+        .iter()
+        .filter_map(|&h| s.unit(Some(h)).map(|u| (h, u.entries.ensnare_until)))
+        .filter(|&(_, q)| q != 0 && f32::from_bits(q) < before)
+        .collect();
+    for (h, q) in ensnares {
+        s.table_at(q);
+        super::table::ensnare_ended(s, h);
+        s.table.now = tick;
+    }
+}
+
 /// The effects and the ends of the casts of this tick.
 pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     let mut deferred = Vec::new();
@@ -1391,19 +1408,7 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         }
         // Avatars whose time is up end, in the tick of their queue time.
         let next = f32::from_bits(add(s.move_clock, crate::timers::TICK));
-        // Ensnares whose time is up end in the tick of their queue time
-        // (SPEC-0050; c-SEA-4: ghoul 42460 at 183.497452).
-        let ensnares: Vec<(u32, u32)> = s
-            .units
-            .iter()
-            .filter_map(|&h| s.unit(Some(h)).map(|u| (h, u.entries.ensnare_until)))
-            .filter(|&(_, q)| q != 0 && f32::from_bits(q) < next)
-            .collect();
-        for (h, q) in ensnares {
-            s.table_at(q);
-            super::table::ensnare_ended(s, h);
-            s.table.now = tick;
-        }
+        ensnares_before(s, next);
         // An Avatar's first second ends on its own timer (hub #9).
         let first: Vec<(u32, u32)> = s
             .units

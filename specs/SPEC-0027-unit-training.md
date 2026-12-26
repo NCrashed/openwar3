@@ -1334,6 +1334,21 @@ the captain's agent as the target:
     (4748.43, 6495.32), reach 0.49 cells each. The goals stay the same to
     the end of the window (238.6), although the captain's agent walks off
     and is put to (4688, 6416) at 235.998276 and 238.263565.
+  - The renewal after 182 updates holds for the group too: at 240.738419
+    (first update 235.279770) all three members take new goals and search
+    at once. The middle one, 38455, gets the captain agent's place of that
+    update, (4501.18, 6135.36); 43590 (4320.83, 6201.24) and 43647
+    (4681.52, 6069.49) get the same distance from it as before (192), with
+    the line of the formation turned (vectors
+    `c-SEA-4.orc-group-every-update-240.61-241.55.tsv`,
+    `c-SEA-4.orc-group-searches-240.61-241.55.tsv`). Arrived members leave
+    their places for this.
+  - The local path of 38455 then ends at the first cell that touches the
+    agent as it stood at the search, 77 before the goal. When 38455 gets
+    there (241.486862) the agent is elsewhere (put to (4688, 6320) at
+    241.262329): no touch, a path end, and the counter is drawn (8), since
+    the cluster has more than one member. It searches again at the next
+    update.
   - A member that has arrived there stands and passes the arrival test
     again at every update: no block, no counter, no draw, no search. 43590
     from 236.896408 (11.98 from its goal), 43647 from 236.088089, 38455

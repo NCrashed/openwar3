@@ -5202,7 +5202,9 @@ fn ai_worker_idle(state: &mut State, h: u32) {
     if !marked || grouped {
         return;
     }
-    if let Some(tree) = ai_wood_tree(state, h)
+    // Its list is not looked over (c-SEA-4: tree 20920 of place 0, felled at
+    // 252.498962, places 5 .. 7 as before at 256.966705 .. 257.115936).
+    if let Some(tree) = ai_wood_tree_picked(state, h, false)
         && harvest::can_harvest(state, h, tree)
     {
         // The records of its order are those of a released builder's (c-SEA-4:
@@ -6808,10 +6810,12 @@ fn register_ai_natives(
                     .insert(h, harvest::Resource::Lumber);
             }
             let wanted = wanted - counted.len();
+            // The step for its idle ghouls checks nothing (c-SEA-4: 43329 at
+            // 257.096039, 38997 the second of two).
             // Its count not met, it checks its wood list before it sends
             // anyone, also when it then finds no one (SPEC-0029; c-SEA-4:
             // the Orc HarvestWood(0, 10) of 164.097794, tree 3959 dead).
-            if (wanted > 0 || !idle_ghouls.is_empty())
+            if wanted > 0
                 && state.ai_tree_lists.contains_key(&player)
                 && let Some(any) = state
                     .units
@@ -6932,7 +6936,10 @@ fn register_ai_natives(
                 let tree = if gold {
                     tree
                 } else {
-                    tree.and_then(|_| ai_wood_tree(&mut state, worker))
+                    tree.and_then(|_| {
+                        let checked = !idle_ghouls.contains(&worker);
+                        ai_wood_tree_picked(&mut state, worker, checked)
+                    })
                 };
                 match tree {
                     Some(tree) => {

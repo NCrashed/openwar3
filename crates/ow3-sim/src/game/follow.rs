@@ -2723,9 +2723,16 @@ pub(super) fn found_nothing_nearer(state: &State, h: u32) -> bool {
 }
 
 /// Whether unit `h`'s local path ends short of its goal (the closest node
-/// of a failed search).
+/// of a failed search). So does one that ends at the captain's agent on the group
+/// order on the captain unit (SPEC-0025, "Members that wait for their rank to
+/// pass"; c-SEA-4: grunt 38455's of 256.275269, headhunter 43593 no longer held at
+/// 256.305115).
 pub(super) fn partial_path(state: &State, h: u32) -> bool {
-    state.paths.get(&h).is_some_and(|f| f.partial)
+    state.paths.get(&h).is_some_and(|f| {
+        f.partial
+            || on_captain_group(state, h)
+                && f.local.last().is_some_and(|&end| !close(end, f.goal))
+    })
 }
 
 /// Whether `walker`, walking to a gold mine, meets in `failing` a cell of

@@ -1081,6 +1081,55 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
 - Mortar teams, catapults, meat wagons and ballistae are not counted as
   inside (rule read, no case seen).
 
+**In combat** (what `CaptainInCombat` returns; vectors
+`c-SEA-4.captain-targets-0-260.tsv`,
+`c-SEA-4.captain-in-combat-calls-180-260.tsv`):
+
+- There is no kept flag, range or time. At the call the answer is true
+  when the captain has a target or a next target (the two of "What the
+  captain does with each enemy a check hands it" and "The next target"
+  above) and that unit still exists. Members' orders, attacks, casts and
+  damage are not looked at. The unit given by `AttackMoveKill` does not
+  count until it, or another enemy, becomes the target.
+- `CaptainInCombat(true)` asks the attack captain,
+  `CaptainInCombat(false)` the defense captain, with the same rule. All
+  255 calls of `c-SEA-4` 0 .. 260 fit; all of them pass true.
+- It becomes true when an enemy becomes the target:
+  - the small range check hands an enemy (170.0, 217.5 Undead; 180.5,
+    232.5 Human);
+  - a member calls for help, the attacker is the enemy (Undead
+    253.392105, orc burrow 41919);
+  - defense captain only: at a run of its 1.0 s timer without a target it
+    takes the enemy that the AI knows at its base (Orc 242.998718 and
+    254.998764).
+- It becomes false when both are empty. The target or the next target is
+  forgotten when that unit dies or is removed (the next target then
+  becomes the target, so the answer stays true). The target, the next
+  target and the `AttackMoveKill` unit are all forgotten when the captain
+  is sent home, which is tried each time some unit it is told about is
+  gone: it is away from its home, no member has an attack target and none
+  can attack what is left (read; some AI settings change this test). Also
+  read, not seen: `SetCaptainHome` makes the same try, and
+  `ClearCaptainTargets` treats all three units as gone.
+- The target can also be dropped by the captain's 1.0 s timer. A new
+  target sets a count to -3; it is 0 when the next target moves up after
+  a death or the defense captain takes the AI's enemy, and the switch of
+  step 1a leaves it as it is. Each run adds 1; when
+  the count is above 0 and some member's attack cooldown is running, it
+  goes back to 0; at 3 the target is treated as gone. For the attack
+  captain a run counts only while the target can move and is either
+  walking without a target of its own or more than 800 from the captain.
+  For the defense captain every run counts, and each new sight of an
+  enemy at the base sets the count to 0. Seen once: Orc defense captain
+  without members, ghoul 42830, taken at 242.998718 and dropped at
+  248.996246. No attack captain's count moved in 0 .. 260.
+- The same two values decide other things: the calls to a member that
+  leaves or enters the inner range, the group order after a death, and
+  the retreat (a captain sent home has no target, so it is retreating
+  and not in combat at the same time). `CaptainRetreating` has a state
+  of its own (above); `CaptainAtGoal` and `CaptainIsHome` compare places
+  only.
+
 **While the group walks home:** when a member leaves the outer range
 (1175) and more than a tenth of the members (rounded down) are outside
 the inner range, all members get the home order again, except those with

@@ -1068,6 +1068,7 @@ target of the Undead attack captain; next target 35710) and again at
 3. Then the next target becomes the target, the next-target slot is
    empty, and the group step follows on the new target ("The group
    step", walk first or members first by the distance).
+   The agent's goal can be another unit ("Which unit the agent goes to").
 4. In that step a member that is attacking (also on its way under an
    attack order) gets the member record only and keeps the order to the
    dead unit's place. A member without an order gets the full order, 14
@@ -1092,6 +1093,41 @@ its move away (851986) without a target there: no stop, full order in
 the group step. The step is walk first there (368.5 from the target,
 limit 232) and members first at 232.360840 (216.4). Vector:
 `c-SEA-4.troll39916-death-232.360-records.tsv`.
+
+**Which unit the agent goes to.** The dead unit is compared with the
+captain's goal unit: the enemy the AI keeps ("An enemy at the base", only
+with a melee AI), and without one the unit of `AttackMoveKill`.
+
+- The dead unit is not the goal unit: the agent goes to the new target.
+- It is the goal unit: the new target replaces the unit of `AttackMoveKill`,
+  and the agent goes to the goal unit chosen again. That is the new target,
+  except when the AI keeps an enemy. The kept enemy still comes first, and
+  when it is the dead unit itself the AI forgets it only after this step.
+
+The place and state of the agent play no part. They only decide between
+walk first and members first (limit 232 for these trolls).
+
+| World | Dead | Unit of `AttackMoveKill` | Kept | Goal | Distance | Step |
+|---|---|---|---|---|---|---|
+| 177.569778 | 35748 | not read | not read | new, 40672 | 277.0 | walk |
+| 183.108261 | 40672 | 40672 | not read | new, 40642 | 240.4 | walk |
+| 232.360840 | 39916 | 35710 | not read | new, 35710 | 216.4 | members first |
+| 234.616150 | 35710 | 35710 | not read | new, 40034 | 368.5 | walk |
+| 241.117630 | 35938 | 35938 | not read | new, 39976 | 330.1 | walk |
+| 249.939285 | 39946 | 39976 | 39946 | dead, 39946 | 99.6 | members first |
+
+Where "not read" stands the goal shows that the dead unit was not kept. At
+249.939285 the AI kept 39946 since the report of 249.540115.
+
+The goal is the unit, also when it is dead: from 249.949265 to 255.198349
+every reach test of the agent takes the place (10725.27, -9039.10), reach
+232, until the captain is sent home at 255.213318. The agent stands, and it
+does not turn, because its heading 6.000998 is 0.05 from that direction
+(limit 0.2). That heading is from 248.751755, towards 39946 at (10741.42,
+-9038.42). The new target 39976 does not matter to it.
+
+The members do not depend on this: their orders and the offer use the
+captain's target. At 249.939285 38520 gets (10780, -8834), the place of 39976.
 
 **Who is told of the death first.** Read in `c-SEA-4` at the three deaths of
 241.117630, 249.939285 and 255.213318; vector

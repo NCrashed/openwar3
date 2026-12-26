@@ -705,6 +705,8 @@ vectors
   (range 800, period 3.0 s; SPEC-0026, "The later alarm checks"). The
   agent walked toward that place until the next `AttackMoveKill` or timer
   drop; the members, not ready, got nothing.
+  The rule, and why the Orc defense captain got nothing visible, are in
+  "An enemy at the base: which captain goes".
 - **The captain's own 1.0 s timer drops a target it cannot see.** Each
   captain has a timer of its own, period 1.0 s (Orc: 210.995270,
   211.998184, 212.996109, 213.999023, 214.996948; queue time the whole
@@ -1396,6 +1398,97 @@ the captain's agent as the target:
 
 Open: the home with several mines.
 
+#### An enemy at the base: which captain goes
+
+Read in `c-SEA-4`, 241.75 .. 260.30: every call for help of the game, the
+units it reaches, and the AI's tests with their results
+(`c-SEA-4.ai-base-reports-241.75-260.30.tsv`). The three Orc events and
+the two Human ones fit. Parts marked "read" have no case there.
+
+**The report.** A call for help (SPEC-0019) hands the attacker to every unit
+of the same player in its range. A building of a computer player that gets
+it reports the attacker to the player's AI, and so does a worker. Fighting
+units do not. The place of the victim decides, through the range: 900 plus
+the collision size of the reached unit, at most one call per victim in
+0.5 s. The victim may be a member of the attack captain, and the
+attacker may be a creep.
+
+- `c-SEA-4` footman 38520 and Blacksmith 41864, centre (9600, -9600): at
+  245.064423 the distance is 1218 and the call does not reach it; at
+  247.060272, while it moves away, 795: it does; at 249.540115, 930: it
+  does (the building's size counts).
+
+**One report in each period.** The AI has a pass every 2.0 s (queue time the
+even whole seconds in `c-SEA-4`). It allows one more report. The first
+report after it uses this up, also when it leads to nothing; the later ones
+do nothing until the next pass, except that every report sets the drop
+count of the defense captain to 0 ("In combat").
+
+**The enemy the AI keeps.** One unit per AI.
+
+1. If an enemy is kept and the new one is not nearer to the defense captain
+   (straight distance from its agent, equal counts as not nearer), the
+   report ends here. So a second report of the same enemy does nothing: Orc
+   246.536850, ghoul 33702.
+2. Otherwise the new one is kept when none was kept, or when it is the better
+   of the two (read: a hero before others, then the shorter path from the
+   defense captain).
+
+It is forgotten when it dies, or at a 2.0 s pass when the defense captain
+has no target and no next target. The pass comes before the captain's 1.0 s
+timer of the same second. That is why the Orc captain takes the enemy as its
+target and the Human one does not:
+
+| Event | Kept | Next defense captain timer | Forgotten |
+|---|---|---|---|
+| Orc 242.873489 | 42830 | 242.998718: takes it as target | not at 243.996643 (has a target) |
+| Human 247.060272 | 39946 | 247.998322 | 247.998322, just before that timer |
+| Human 249.540115 | 39946 | 249.999161 | 249.939285, it dies |
+
+**Serious or not.**
+
+- Reached unit a building with its life below 0.6 of the maximum: serious
+  (read; seen passed in, on a report that came too late).
+- Reached unit a building with more life: serious when the strength round the
+  enemy is above 8. Strength = the sum over the enemies of the AI's player
+  within 1200 of the reported enemy of: level for a unit, (hero level + 1) / 2
+  rounded down, + 4 for a hero (which units are left out was not
+  isolated). Two Ice Troll Trappers of level 3 give 6:
+  not serious. The Undead group at 242.873489 gives 17: serious. A beetle and
+  a ghoul at 254.873489 give 3: not serious.
+- Reached unit a worker: never serious (read).
+
+Only the first reached unit counts, since it uses up the period.
+
+**Who gets the group order.** Both to the place the kept enemy has at that
+moment, which is neither the victim's place nor the captain unit's.
+
+- The defense captain always, if it has a member. Its agent walks there
+  (reach 200) and its members get 851988 to the point ("The captain's
+  group order"). It gets no target from this.
+- The attack captain only when it is serious, and also (read) it has at least
+  3 members or its agent is within 500 of its home; some member can attack
+  the enemy; and the AI has no unit set by `SetAllianceTarget` (the last is
+  a guess at what that unit is).
+
+So Orc 242.873489 and 245.873489: serious, no member in the defense captain,
+4 in the attack captain: only the attack captain turns. Human 247.060272 and
+249.540115: not serious, one member (38799) in the defense captain: only
+this one goes. A repeated order gives 38799 one new order record and no new
+walk, because it already has 851988.
+
+A structure under attack can also pass the report to allied computer players
+that have the option for it (read, not studied).
+
+**After that** the defense captain is an ordinary one (`c-SEA-4`, Human,
+`c-SEA-4.human-defense-captain-events-241.99-260.00.tsv`, walks in
+`c-SEA-4.human-defense-tracks-244.67-260.29.tsv`): at 255.0 its small check
+meets troll 39976 and makes it the target; the troll dies at 255.213318 and
+the captain goes home, with the retreat state until 256.0. Footman 38346,
+trained at 251.762085, joins it and walks to the captain unit. At 259.762299
+`RemoveInjuries` takes 38520 (life 74) out of the attack captain and puts it
+here.
+
 #### Heroes take items
 
 A captain is handed items as well as units by its range checks (an
@@ -1600,6 +1693,14 @@ All eight ends read in `c-SEA-4` (footmen 41519, 42667, 43219, Blood Mage
 | 188.182709 | 43219 | 58.2 | gave up | 2 |
 | 196.610184 | 42608 | 8.2 | reached | 1 |
 | 198.920380 | 43219 | 164.1 | gave up | 2 |
+
+A ninth case, 38520 at 245.164215 (life 138.09, hit by 39976; at the hits of
+245.064423 with 157.36 no test passed): point (10424.7754, -9582.2422), 600
+from its place. It ends at 247.908508 at (10352.3848, -9571.1101), 73.2 from the
+point: gave up. The hits on the way (life 115.80 and 94.84) change nothing.
+Its life is then below 100, so the captain gives no attack: the captain's own
+1.0 s timer at 247.998322 sends it to the captain unit (851988 on 43926). It
+walks until 249.540115, when the net of troll 39946 holds it for 10.0 s.
 
 The number of moves away before the end, the captain's target and hits
 during the move play no part. The two endings belong to the move order

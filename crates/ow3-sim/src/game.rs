@@ -2954,6 +2954,7 @@ impl<'a> Game<'a> {
             let mut state = self.state.borrow_mut();
             state.ticks += 1;
             state.in_tick = true;
+            table::captain_watches_noted(&mut state);
             state.table.boundary = None;
             let tick = state.ticks;
             state.table.now = tick;
@@ -2990,6 +2991,7 @@ impl<'a> Game<'a> {
         }
         // The hours before and after the clock's step, for its events.
         let clock_step;
+        let ensnare_at;
         {
             let mut state = self.state.borrow_mut();
             let state = &mut *state;
@@ -3102,11 +3104,10 @@ impl<'a> Game<'a> {
             for e in old {
                 state.table.free(tick, e, "AI captain: order");
             }
-            // The creeps' Ensnare range events (SPEC-0050): at each half second,
-            // or every half second from their waking.
-            let whole = (f32::from_bits(next) * 2.0).floor() > f32::from_bits(now) * 2.0;
-            creeps::ensnare_checks(state, whole, next);
-            harvest::standby(state);
+            ensnare_at = (
+                (f32::from_bits(next) * 2.0).floor() > f32::from_bits(now) * 2.0,
+                next,
+            );
         }
         // The time-of-day events the running clock passes in this tick
         // (SPEC-0017).
@@ -3127,6 +3128,16 @@ impl<'a> Game<'a> {
         // 8.094643, after the frees of 8.089743).
         if !std::mem::take(&mut self.state.borrow_mut().held_done) {
             attack::held_impacts(&mut self.vm, &self.state);
+        }
+        // The creeps' Ensnare range events (SPEC-0050): at each half second, or
+        // every half second from their waking; after those impacts, which come at
+        // the tick's own clock (c-SEA-4: footman 43219 hit at 248.292709, then
+        // troll 39946's order at q 248.293701).
+        {
+            let mut state = self.state.borrow_mut();
+            let (whole, next) = ensnare_at;
+            creeps::ensnare_checks(&mut state, whole, next);
+            harvest::standby(&mut state);
         }
         {
             let mut state = self.state.borrow_mut();
@@ -3445,7 +3456,16 @@ impl<'a> Game<'a> {
             attack::after_swing_walks(&mut self.state.borrow_mut(), first_wander);
         }
         widgets::critters_before(&mut self.state.borrow_mut(), None);
-        harvest::pay_mines(&mut self.state.borrow_mut());
+        // A payment comes at the end of the tick's queue, after its hits
+        // (c-SEA-4: footman 43219's launch at q 248.170883 before the payment of
+        // Tree 42760 at q 248.172958).
+        let paid_late = {
+            let s = self.state.borrow();
+            harvest::payment_due(&s) && attack::first_hit_in_tick(&s).is_some()
+        };
+        if !paid_late {
+            harvest::pay_mines(&mut self.state.borrow_mut());
+        }
         self.state.borrow_mut().timers.end_tick(tick);
         // The attack-moves going on at backswing ends of this tick, in the
         // order of those ends (c-SAK-1: footmen 2 and 3 at 3285).
@@ -3605,6 +3625,9 @@ impl<'a> Game<'a> {
         widgets::summons(&mut self.vm, &self.state);
         // Creeps waking, giving up their chases and home again (SPEC-0030).
         creeps::tick(&mut self.state.borrow_mut());
+        if paid_late {
+            harvest::pay_mines(&mut self.state.borrow_mut());
+        }
         // What the units see (SPEC-0032).
         fog::tick(&mut self.state.borrow_mut());
         // Creep spells decided later in the tick (PROVISIONAL: their
@@ -5587,6 +5610,18 @@ fn register_ai_natives(
                     .filter_map(|held| held.get(&key))
                     .any(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
             Ok(Some(Value::Boolean(fights)))
+        }),
+    );
+    // True while the AI keeps an enemy at its base (c-SEA-4: the Orc AI at
+    // 244.266083 .. 248.262772 with ghouls 42830 and 33702, false again at
+    // 250.263611).
+    // PROVISIONAL: read from the answers alone, no other condition known.
+    let threatened = state.clone();
+    add(
+        "native TownThreatened takes nothing returns boolean",
+        Rc::new(move |_, _| {
+            let kept = base::keeps_enemy(&threatened.borrow(), player);
+            Ok(Some(Value::Boolean(kept)))
         }),
     );
     #[derive(Clone, Copy)]

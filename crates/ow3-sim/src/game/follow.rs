@@ -3653,6 +3653,15 @@ pub(super) fn agent_home(state: &mut State, key: i32) {
     }
 }
 
+/// Captain `key`'s agent is put at `home`, its walk there reaching 500.
+pub(super) fn agent_put_home(state: &mut State, key: i32, home: [u32; 2]) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if let Some(agent) = state.captain_agents.get_mut(&key) {
+        agent.origin = super::movement::relative(home, min);
+        agent.reach = AGENT_HOME_REACH;
+    }
+}
+
 /// Captain `key`'s agent, sent to `target` itself, reaches it within 200 plus
 /// its collision (SPEC-0027, "Chasing its target"; c-SEA-4: 231 of murloc
 /// 36720, the Human agent stopping at 196.580246).

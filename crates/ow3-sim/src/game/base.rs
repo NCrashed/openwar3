@@ -2,7 +2,7 @@
 //! it sends there (SPEC-0027, "An enemy at the base: which captain goes").
 
 use super::movement;
-use super::{State, table};
+use super::{State, follow, table};
 use ow3_math::{add, mul, sub};
 use std::collections::BTreeMap;
 
@@ -15,6 +15,8 @@ const LIFE_PART: f32 = 0.6;
 /// The attack captain goes with this many members, or this near its home.
 const ATTACK_MEMBERS: usize = 3;
 const HOME_RANGE: f32 = 500.0;
+/// The speed of an agent without members: 0.49 cells per update.
+const FREE_SPEED: f32 = 522.6667;
 /// The range of a call for help, before the collision size of the reached unit.
 const CALL_RANGE: f32 = 900.0;
 /// The runs of the defense captain's timer after which it drops its target.
@@ -81,10 +83,10 @@ pub(super) fn passed(state: &mut State, second: f32) {
 /// The defense captains' own 1.0 s timers: one without a target takes the kept
 /// enemy, one with it drops it after three runs without a report (c-SEA-4: Orc,
 /// ghoul 42830 from 242.998718 to 248.996246).
-/// PROVISIONAL: a captain without members alone, no group order is made; the
-/// count that waits for a member's cooldown is not built.
+/// PROVISIONAL: the count that waits for a member's cooldown is not built.
 pub(super) fn defense_timers(state: &mut State) {
-    for base in state.bases.values_mut() {
+    let mut dropped = Vec::new();
+    for (&player, base) in &mut state.bases {
         if base.target.is_none() {
             base.target = base.kept;
             base.runs = 0;
@@ -92,20 +94,118 @@ pub(super) fn defense_timers(state: &mut State) {
             base.runs += 1;
             if base.runs >= DROP_RUNS {
                 base.target = None;
+                dropped.push(player);
             }
         }
     }
+    for player in dropped {
+        target_gone(state, player);
+    }
+}
+
+/// The defense captain of `player` lost its target: within 500 of its home it
+/// gets a group order to the enemy the AI keeps, or to the home (SPEC-0027, "The
+/// target is gone while the captain is at its home").
+/// PROVISIONAL: the unit of `AttackMoveKill` is not asked.
+fn target_gone(state: &mut State, player: i32) {
+    if home_tried(state, player) {
+        return;
+    }
+    let kept = state.bases.get(&player).and_then(|b| b.kept);
+    let Some(goal) = kept
+        .and_then(|k| place(state, k))
+        .or_else(|| state.ai_captains.get(&player).copied())
+    else {
+        return;
+    };
+    if alone(state, player) {
+        walk(state, player, goal);
+    } else {
+        super::attack_group_ordered(state, player, goal, None);
+    }
+}
+
+fn alone(state: &State, player: i32) -> bool {
+    state
+        .table
+        .captain_members
+        .get(&player)
+        .is_none_or(Vec::is_empty)
+}
+
+/// The defense captain of `player` tries to go home: farther than 500 and
+/// without members its agent is put there and gets a walk that only turns it
+/// (c-SEA-4: Orc 103718 .. 103724 at 252.558838). Whether it was put there.
+/// PROVISIONAL: a captain with members stays where it is.
+fn home_tried(state: &mut State, player: i32) -> bool {
+    let (Some(&home), Some(at)) = (state.ai_captains.get(&player), agent_place(state, player))
+    else {
+        return false;
+    };
+    if distance(at, home) <= HOME_RANGE || !alone(state, player) {
+        return false;
+    }
+    let tick = state.table.now;
+    let placing = state.table.take_n(tick, 3, "captain: put at its home");
+    walk(state, player, home);
+    follow::agent_put_home(state, player, home);
+    for e in placing.into_iter().rev() {
+        state.table.defer(e, "captain: put at its home");
+    }
+    true
+}
+
+/// The agent of the defense captain of `player`, without members, walks to
+/// `goal`: its walk, the helper freed at once, and the group, freed at the next
+/// update. The walk it had goes at its next update.
+fn walk(state: &mut State, player: i32, goal: [u32; 2]) {
+    let Some(from) = agent_place(state, player) else {
+        return;
+    };
+    follow::agent_order(state, player, player, from, goal, FREE_SPEED.to_bits());
+    let tick = state.table.now;
+    let old = table::captain_agent_walk(state, player);
+    let pair = state.table.attack_pairs.remove(&player).unwrap_or_default();
+    for w in [old, pair] {
+        if !w.is_empty() {
+            state.table.agent_walks_gone.push((player, w));
+        }
+    }
+    let group = state.table.take(tick, "captain: movement group");
+    let next = movement::next_update_tick(state);
+    state.table.late_frees.push((next, group));
+}
+
+/// The agent of the defense captain of `player` arrived: its walk goes at the
+/// next update, and it tries to go home. Whether it was put there.
+pub(super) fn agent_arrived(state: &mut State, player: i32) -> bool {
+    let next = movement::next_update_tick(state);
+    let walk = state.table.agent_walks.remove(&player);
+    let pair = state.table.attack_pairs.remove(&player);
+    let gone: Vec<u32> = walk.into_iter().chain(pair).flatten().collect();
+    let put = home_tried(state, player);
+    // Among the walks freed there, the newest first.
+    state.table.cluster_walks.extend(gone.iter().copied());
+    for e in gone.into_iter().rev() {
+        state.table.late_frees.push((next, e));
+    }
+    put
 }
 
 /// Unit `dead` died: it is kept no longer.
 pub(super) fn enemy_died(state: &mut State, dead: u32) {
-    for base in state.bases.values_mut() {
+    let mut lost = Vec::new();
+    for (&player, base) in &mut state.bases {
         if base.kept == Some(dead) {
             base.kept = None;
         }
         if base.target == Some(dead) {
             base.target = None;
+            lost.push(player);
         }
+    }
+    for player in lost {
+        target_gone(state, player);
     }
 }
 

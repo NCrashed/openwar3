@@ -940,8 +940,12 @@ pub(super) fn creep_cast(state: &mut State, h: u32, ability: i32, level: i32, ta
 pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32) {
     // Its event comes after the tick's 0.0001 s batch (c-SEA-4: troll 40672
     // at 182.000565, after the frees of 182.000092).
+    // Not those of a hit at the tick's own clock (c-SEA-4: 102507 of 248.292709
+    // goes with the order's own frees).
     let tick = state.table.now;
-    state.table.flush_due(tick);
+    let kept = std::mem::take(&mut state.table.impact_frees);
+    state.table.flush_due_but(tick, &kept);
+    state.table.impact_frees = kept;
     // Its update in this tick makes no test of the cast: the walk's first
     // cluster update does (SPEC-0050).
     state.cast_tests_from.insert(h, state.ticks + 1);

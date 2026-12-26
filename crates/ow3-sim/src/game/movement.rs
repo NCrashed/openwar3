@@ -4861,7 +4861,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     });
                 arrivals = later;
                 for (k, _) in now {
-                    super::table::captain_agent_arrived(state, k);
+                    // One put at its home takes its first step there at the next update
+        // (c-SEA-4: the Orc defense captain at 252.558838).
+        if k < super::table::ATTACK_CAPTAIN {
+            if super::base::agent_arrived(state, k) {
+                stepped.push(k);
+            }
+            continue;
+        }
+        super::table::captain_agent_arrived(state, k);
                 }
                 // A unit with no walk of its own marks no place (c-SEA-4: peon
                 // 42626's delivery at 177.589737 before the Undead agent's
@@ -5541,10 +5549,19 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     if let Some(seg) = segment
                         && in_range(here, seg, reach)
                     {
+                        // Turned to it within 0.2, as to a target; else it turns
+                        // in place first (c-SEA-4: troll 39946 at 248.661942,
+                        // 556.5 from (10320, -9392), 3.1845 -> 3.6845, its search
+                        // two updates later).
+                        if real_of(heading_and_turn(&m, seg).1).abs() < ATTACK_ANGLE {
+                            super::follow::segment_reached(state, h);
+                        } else {
+                            motion(&mut m, seg, false, speed, limit, turn_rate, window);
+                            m.aim = [0, 0];
+                        }
                         m.walking = false;
                         m.velocity = [0, 0];
                         cast_turn = true;
-                        super::follow::segment_reached(state, h);
                     }
                     let tested = tested && !on_segment;
                     // At the order's own update the walk turns it to the target's
@@ -6718,6 +6735,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 // Blademaster at his point in 1573).
                 // A move of its own, as a creep's return home, too (2616).
                 let attack_move = u.attack_move.take().is_some();
+                let strays = attack_move && super::table::captain_member_strays(state, h);
                 if m.order_id == ORDER_MOVE {
                     let q = state.update_time;
                     move_hold(state, h, q);
@@ -6736,6 +6754,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     // the updates (c-SAK-1: 9786).
                     state.table.homes.push(h);
                     super::table::walk_dropped(state, h);
+                } else if strays {
+                    // A member far from its attack captain is sent to it here too
+                    // (c-SEA-4: beetle 43808 at 250.428268, 103094 .. 103110).
+                    super::table::captain_stray_ordered(state, h);
                 } else if attack_move {
                     super::table::attack_move_arrived(state, h, None);
                     super::table::walk_dropped(state, h);
@@ -8007,13 +8029,18 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             {
                 a.next_check = add(a.next_check, HALF);
             }
+            u.entries.order_check_now = std::mem::take(&mut u.entries.order_check);
             due.push((expiry, seq, h, Check::AttackMove { expiry }));
             continue;
         }
         if let Some(a) = u.attack_move.as_mut() {
             if real_of(a.next_check) <= real_of(next_clock) {
                 let expiry = a.next_check;
-                u.entries.order_check_now = std::mem::take(&mut u.entries.order_check);
+                // An order waiting for the end of a backswing has not started yet
+                // (c-SEA-4: footman 42456's of 249.939285, its first check at
+                // 250.388351 with no delay).
+                let started = u.attack.is_none() && a.resume_at.is_none();
+                u.entries.order_check_now = started && std::mem::take(&mut u.entries.order_check);
                 // The period follows the state at the expiry: 0.5 s without
                 // a target, 1.0 s with one (c-RZH-1: footman 4, 803 then 903
                 // then 1.0 s).
@@ -11513,10 +11540,32 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     set_attack_move(state, h, Some(attack_move));
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
+        u.entries.captain_order_point = Some(point);
         u.entries.captain_point = true;
         u.entries.order_check = true;
     }
     true
+}
+
+/// Unit `h`, in the backswing of an attack that is over, has its captain's order to
+/// `point` left: it goes on with it at the end (`target_died`).
+pub(super) fn captain_order_waits(state: &mut State, h: u32, point: [u32; 2]) {
+    let attack_move = AttackMove {
+        point,
+        next_check: add(order_time(state), AFTER_DEATH),
+        resume_at: None,
+        resume_q: None,
+        periodic: None,
+    };
+    set_attack_move(state, h, Some(attack_move));
+    // Its next target it takes under that order (c-SEA-4: footman 42456 at
+    // 250.388351, 103087 .. 103093).
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.entries.captain_attack = true;
+        u.entries.captain_point = true;
+        // With no reaction delay.
+        u.entries.order_check = true;
+    }
 }
 
 /// The point unit `h` goes to on a move away from its attacker.

@@ -305,6 +305,8 @@ pub struct ObjectTable {
     /// The walk pair of an attack captain's agent on its way to its target,
     /// by captain (`ai_captain_reorders`, `game::ai_attack_move_kill`).
     pub attack_pairs: std::collections::BTreeMap<i32, Vec<u32>>,
+    /// The 0.0001 s frees of the tick's held impacts (`attack::held_impacts`).
+    pub impact_frees: Vec<u32>,
     /// The points of the attack captains' last group orders in formation.
     pub captain_formations: std::collections::BTreeMap<i32, [u32; 2]>,
     /// The members of an attack captain's last small range re-order, in
@@ -369,6 +371,11 @@ pub struct ObjectTable {
     /// The attack captains whose target or next target is gone: their next small
     /// check hands everything (`captain_small_checks`).
     pub captain_hands_all: std::collections::BTreeSet<i32>,
+    /// The captains and the units they hold as target or next target, each with
+    /// the count of orders before it took it, and that count at the last tick
+    /// (`captain_watches_noted`).
+    pub captain_watches: std::collections::BTreeMap<(i32, u32), u64>,
+    pub orders_noted: u64,
     pub trigger_regs: std::collections::BTreeMap<u32, Vec<u32>>,
     /// The objects of `TriggerExecute` in the loading, freed after the
     /// loading's 0.0001 s frees, ahead of the removals' tails (c-SCC-1: 10045,
@@ -500,6 +507,7 @@ impl ObjectTable {
             cluster_due: Vec::new(),
             group_sweeps: Vec::new(),
             attack_pairs: Default::default(),
+            impact_frees: Vec::new(),
             captain_formations: Default::default(),
             attack_members: Default::default(),
             attack_targets: Default::default(),
@@ -526,6 +534,8 @@ impl ObjectTable {
             agent_walks_gone: Vec::new(),
             death_walks: Default::default(),
             captain_hands_all: Default::default(),
+            captain_watches: Default::default(),
+            orders_noted: 0,
             trigger_regs: std::collections::BTreeMap::new(),
             executed: Vec::new(),
             timer_starts: std::collections::BTreeMap::new(),
@@ -921,6 +931,11 @@ impl ObjectTable {
         self.deferred.split_off(from.min(self.deferred.len()))
     }
 
+    /// The entries of the 0.0001 s frees given up since `from`.
+    pub fn deferred_entries(&self, from: usize) -> Vec<u32> {
+        self.deferred.iter().skip(from).map(|d| d.1).collect()
+    }
+
     /// Frees taken out with `deferred_since` wait again.
     pub fn deferred_again(&mut self, frees: Vec<(u64, u32, &'static str)>) {
         self.deferred.extend(frees);
@@ -997,9 +1012,14 @@ impl ObjectTable {
     /// The deferred frees due by `tick`, freed now (before a payment of a
     /// mine later in the tick, `harvest::pay_mines`).
     pub fn flush_due(&mut self, tick: u64) {
+        self.flush_due_but(tick, &[]);
+    }
+
+    /// `flush_due` without those of the entries `kept`.
+    pub fn flush_due_but(&mut self, tick: u64, kept: &[u32]) {
         let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred)
             .into_iter()
-            .partition(|&(t, _, _)| t <= tick);
+            .partition(|&(t, e, _)| t <= tick && !kept.contains(&e));
         self.deferred = later;
         for (_, entry, tag) in due {
             self.free(tick, entry, tag);
@@ -1201,6 +1221,8 @@ pub struct UnitEntries {
     /// The point of the captain's group attack order it was last given
     /// (`ai_attack_move_kill`; `table::captain_target_died`).
     pub group_point: Option<[u32; 2]>,
+    /// The point of its last attack order in full from its captain.
+    pub captain_order_point: Option<[u32; 2]>,
     /// Its attack-move's next check is the one its order started (0.01 s
     /// on), and whether the check running now is that one: an acquisition
     /// there draws no reaction delay (c-SEA-4: the Crypt Lord at
@@ -4124,6 +4146,46 @@ pub(super) fn captain_group_walk(state: &mut super::State, key: i32) {
     }
 }
 
+/// Attack captain `key` gives its order again to members that have it already: the
+/// cluster group, freed first at the next update, and its agent's walk, the old
+/// one going there (c-SEA-4: the Orc 102978 .. 102981 at 250.000000).
+fn captain_order_repeated(state: &mut super::State, key: i32) {
+    let tick = state.table.now;
+    let next = super::movement::next_update_tick(state);
+    let group = state.table.take(tick, "AI captain: cluster group");
+    // Those of the coming update may be told already (`Game::tick`).
+    let told = !state.late_due.is_empty();
+    if told {
+        state.late_due.insert(0, group);
+    } else {
+        let frees = &mut state.table.late_frees;
+        let at = frees.iter().position(|&(t, _)| t == next).unwrap_or(frees.len());
+        frees.insert(at, (next, group));
+    }
+    let helper = state.table.take(tick, "AI captain: agent walk");
+    let pair = state.table.take_n(tick, 2, "AI captain: agent walk");
+    state.table.free(tick, helper, "AI captain: agent walk");
+    let old = state.table.attack_pairs.insert(key, pair).unwrap_or_default();
+    state.table.cluster_walks.extend(old.iter().copied());
+    if told {
+        // Among the walks the newest first (c-SEA-4: 102978, 102974, then 102977,
+        // 102976, 102973, 102972 at 250.009140).
+        let made = old.first().map(|&e| state.table.creation_of(e));
+        let at = state
+            .late_due
+            .iter()
+            .position(|e| {
+                state.table.cluster_walks.contains(e) && Some(state.table.creation_of(*e)) < made
+            })
+            .unwrap_or(state.late_due.len());
+        state.late_due.splice(at..at, old.into_iter().rev());
+        return;
+    }
+    for e in old.into_iter().rev() {
+        state.table.late_frees.push((next, e));
+    }
+}
+
 /// Unit `h`'s order of the game (a creep's walk home) ends at its point:
 /// with a stun's buff end still held, one more object; then 0.0001 s
 /// later the order's objects, those of the order of the game, that object
@@ -4554,7 +4616,11 @@ pub(super) fn powerup_used(state: &mut super::State, h: u32) {
     let ability = state.table.take(tick, "item ability");
     let watch = state.table.take(tick, "item: limit watch");
     let level = state.table.take_n(tick, 2, "hero level");
-    let (first, mut old) = entries(state, h)
+    // The mana's part is made first and goes first (SPEC-0034); a level's pair has
+    // the life's first (c-SEA-4: the Blood Mage's 88980, 88981 of the tome go
+    // 88981 first at 249.939377).
+    let level: Vec<u32> = level.into_iter().rev().collect();
+    let (first, old) = entries(state, h)
         .map(|e| {
             (
                 (!e.order.is_empty()).then(|| e.order.remove(0)),
@@ -4562,8 +4628,7 @@ pub(super) fn powerup_used(state: &mut super::State, h: u32) {
             )
         })
         .unwrap_or_default();
-    old.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
-    for e in first.into_iter().chain(old).chain([watch, ability]) {
+    for e in first.into_iter().chain(old.into_iter().rev()).chain([watch, ability]) {
         state.table.defer(e, "item used at the pick-up");
     }
 }
@@ -4575,11 +4640,12 @@ pub(super) fn powerup_used(state: &mut super::State, h: u32) {
 pub(super) fn item_attributes_changed(state: &mut super::State, h: u32) {
     let tick = state.table.now;
     let level = state.table.take_n(tick, 2, "hero level");
-    let mut old = entries(state, h)
+    // Kept as a level's pair, life first (`level_changed`).
+    let level = level.into_iter().rev().collect();
+    let old = entries(state, h)
         .map(|e| std::mem::replace(&mut e.level, level))
         .unwrap_or_default();
-    old.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
-    for e in old {
+    for e in old.into_iter().rev() {
         state.table.defer(e, "hero level");
     }
 }
@@ -7435,14 +7501,28 @@ pub(super) fn watch_scheduled(state: &mut super::State, h: u32, entry: u32) {
 }
 
 /// Unit `h`'s mana is re-based at world clock `base`: every watch below
-/// its cost is checked next 4.0 s from it (c-SAK-1: the Mountain King's
+/// its cost is checked next 4.0 s from it, or where the mana reaches it (c-SAK-1: the Mountain King's
 /// watches at the fourth bolt's cost, 39.896290 -> 43.896290).
 pub(super) fn watches_rebased(state: &mut super::State, h: u32, base: u32) {
-    let next = ow3_math::add(base, WATCH_STEP.to_bits());
+    let Some((mana, rate)) = state.unit(Some(h)).map(|u| {
+        (f32::from_bits(u.mana.value()), f32::from_bits(u.mana.rate()))
+    }) else {
+        return;
+    };
     if let Some(e) = entries(state, h) {
         e.watch_base = base;
         for c in &mut e.watch_checks {
-            c.1 = next;
+            // A nearer crossing comes first, at the value and the rate after the
+            // change (SPEC-0013, "Cost watches"; c-SEA-4: the Blood Mage's 84844
+            // re-based at 249.939377, fired at 251.095688).
+            let near = e
+                .mana_watches
+                .iter()
+                .find(|w| w.1 == c.0)
+                .map(|w| (w.0 as f32 + 0.1 - mana) / rate)
+                .filter(|&n| rate > 0.0 && n > 0.0 && n < WATCH_STEP)
+                .unwrap_or(WATCH_STEP);
+            c.1 = ow3_math::add(base, near.to_bits());
         }
     }
 }
@@ -11280,6 +11360,50 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
     }
 }
 
+/// The outer check of attack captain `owner` at the whole second `second`: a
+/// member that left the outer range of one on its way without a target is called
+/// back: the order it has already moves the agent's walk alone (c-SEA-4:
+/// headhunter 43593 at 250.000000, 102978 .. 102981).
+/// PROVISIONAL: one on another order gets nothing here.
+fn captain_outer_left(state: &mut super::State, owner: i32, second: u32) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(agent) = state.captain_agents.get(&owner) else {
+        return;
+    };
+    let point = super::movement::absolute(agent.place_at(second), min);
+    let members: Vec<u32> = state
+        .table
+        .captain_members
+        .get(&owner)
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|&h| state.unit(Some(h)).is_some())
+        .collect();
+    if members.is_empty() || state.captains_retreating.contains(&owner) {
+        return;
+    }
+    let targeted = state
+        .table
+        .attack_targets
+        .get(&owner)
+        .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+    let range = 800.0 + 25.0 * members.len() as f32 + 200.0;
+    let before = state.captain_second.replace(second);
+    let near = members_within(state, owner, point, range);
+    state.captain_second = before;
+    let seen = state.captain_outer_seen.insert(owner, near.clone()).unwrap_or_default();
+    for &h in &members {
+        let left = seen.contains(&h) && !near.contains(&h);
+        let on_it = state
+            .unit(Some(h))
+            .is_some_and(|u| u.alive && u.attack.is_none() && u.movement.is_some());
+        if left && on_it && !targeted {
+            captain_order_repeated(state, owner);
+        }
+    }
+}
+
 /// The computer tail of a start wisp the melee AI sends to a tree at once
 /// (`computer_tail`; c-SEA-4, wisp 43103 at load, 43122 .. 43189): two kept,
 /// the AI's 3-record order, a run of 16 (the AI's wood decision, the 12 of
@@ -12088,7 +12212,25 @@ pub(super) fn captain_home_checks(state: &mut super::State, second: u32) {
 pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
     let keys: Vec<i32> = state.ai_attack_points.keys().copied().collect();
     let min = [state.world_bounds[0], state.world_bounds[1]];
-    for key in keys {
+    // The outer checks of a whole second go captain by captain with these (c-SEA-4:
+    // the Orc captain's 102978 .. 102981 before the Blood Mage's item order at
+    // 250.000000).
+    // PROVISIONAL: only for a member that left; the other checks come after all.
+    let whole = f32::from_bits(second).fract() == 0.0;
+    let mut outer: std::collections::VecDeque<i32> = state
+        .table
+        .captain_members
+        .keys()
+        .copied()
+        .filter(|&k| whole && k >= ATTACK_CAPTAIN)
+        .collect();
+    for key in keys.into_iter().map(Some).chain([None]) {
+        while let Some(o) = outer.pop_front_if(|o| key.is_none_or(|k| *o < k)) {
+            captain_outer_left(state, o, second);
+        }
+        let Some(key) = key else {
+            break;
+        };
         // Half the inner check's range of 800 + 25 per member (SPEC-0027,
         // "Timers"; c-SEA-4: the Undead attack captain's 487.5 with 7, the
         // Human one's 450 with 4).
@@ -12171,7 +12313,13 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
             })
             .collect();
         let old_items = state.captain_small_items.insert(key, items.clone()).unwrap_or_default();
-        let fresh_items: Vec<u32> = items.difference(&old_items).copied().collect();
+        // All of them with the units (c-SEA-4: item 41419 to the Human captain at
+        // 241.5 and again at 250.0).
+        let fresh_items: Vec<u32> = items
+            .iter()
+            .copied()
+            .filter(|i| all || !old_items.contains(i))
+            .collect();
         for &item in &fresh_items {
             captain_item_handed(state, key, item, false);
         }
@@ -12424,21 +12572,39 @@ pub(super) fn captain_before_update(state: &super::State) -> bool {
 /// first and the agent's walk last (`captain_retargeted`), else the agent's
 /// walk first (`captain_group_step`).
 fn captain_step(state: &mut super::State, key: i32, near: bool, end_frees: Vec<u32>) {
-    captain_step_after(state, key, near, end_frees, &[], &[]);
+    captain_step_after(state, key, near, end_frees, &AfterDeath::default());
 }
 
-/// The group step of attack captain `key` (`captain_step`); after its target's
-/// death `again` were given the attack anew and take the new target with a
-/// record only, `stopped` have no order and get it in full (SPEC-0027, "The
+/// The members of an attack captain at its target's death (SPEC-0027, "The
 /// target dies").
+#[derive(Default)]
+struct AfterDeath {
+    /// Given the attack anew: they take the new target with a record only.
+    again: Vec<u32>,
+    /// Without an order: they get it in full.
+    stopped: Vec<u32>,
+    /// On their own order again, their attack over before the captain was told:
+    /// they take the new target, their record replaced as the others'.
+    walking: Vec<u32>,
+    /// The same in their backswing: they take nothing.
+    swinging: Vec<u32>,
+}
+
+/// The group step of attack captain `key` (`captain_step`) after its target's
+/// death.
 fn captain_step_after(
     state: &mut super::State,
     key: i32,
     near: bool,
     end_frees: Vec<u32>,
-    again: &[u32],
-    stopped: &[u32],
+    dead: &AfterDeath,
 ) {
+    let AfterDeath {
+        again,
+        stopped,
+        walking,
+        swinging,
+    } = dead;
     // The backswing of one stopped goes on under its new order (c-SEA-4: beetle
     // 39552 at 232.360840, its backswing's end and new walk at 232.500549).
     let swings: Vec<(u32, super::attack::Attacking)> = stopped
@@ -12465,7 +12631,10 @@ fn captain_step_after(
     let full: Vec<u32> = members
         .iter()
         .copied()
-        .filter(|h| stopped.contains(h) || (off.contains(h) && !again.contains(h)))
+        .filter(|h| {
+            stopped.contains(h)
+                || (off.contains(h) && ![again, walking, swinging].iter().any(|l| l.contains(h)))
+        })
         .collect();
     // One an Ensnare holds is not in the group: it gets its order with a walk of
     // its own (c-SEA-4: ghoul 42830 at 230.000000, 95950 .. 95965).
@@ -12595,7 +12764,9 @@ fn captain_step_after(
                 }
                 _ => {
                     frees.push(first);
-                    frees.extend(order.iter().rev());
+                    if !solo {
+                        frees.extend(order.iter().rev());
+                    }
                 }
             }
             // The order of its Ensnare, from the last, then what it had before; that
@@ -12610,6 +12781,11 @@ fn captain_step_after(
                     })
                     .unwrap_or_default();
                 frees.extend(kept.iter().rev());
+                // Its order before that (c-SEA-4: footman 38520's 102824 .. 102820,
+                // then 102364 at 249.939377).
+                if !was_flee {
+                    frees.extend(order.iter().rev());
+                }
                 let rest = entries(state, h)
                     .map(|e| std::mem::take(&mut e.captain_cleanup))
                     .unwrap_or_default();
@@ -12682,7 +12858,9 @@ fn captain_step_after(
         if alone.contains(&h) {
             // Held, it takes only what it reaches.
             // PROVISIONAL: its taking then is not built.
-        } else if full.contains(&h) || again.contains(&h) {
+        } else if swinging.contains(&h) {
+            // It refuses the offer (c-SEA-4: footman 42456 at 249.939285).
+        } else if full.contains(&h) || again.contains(&h) || walking.contains(&h) {
             if let Some(&(_, a)) = swings.iter().find(|&&(s, _)| s == h)
                 && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h)
             {
@@ -12761,7 +12939,7 @@ fn captain_step_agent(state: &mut super::State, key: i32, goal: [u32; 2]) {
 }
 
 /// The walk of captain `key`'s agent is made; the one before it.
-fn captain_agent_walk(state: &mut super::State, key: i32) -> Vec<u32> {
+pub(super) fn captain_agent_walk(state: &mut super::State, key: i32) -> Vec<u32> {
     let tick = state.table.now;
     let helper = state.table.take(tick, "walk: search helper");
     let walk = state.table.take_n(tick, 2, "captain: agent walk");
@@ -14134,6 +14312,83 @@ pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
     }
 }
 
+/// Notes the units the captains hold as target or next target, at the start of
+/// each tick: a new one counts as taken before the last tick's orders.
+pub(super) fn captain_watches_noted(state: &mut super::State) {
+    let before = std::mem::replace(&mut state.table.orders_noted, state.orders_given);
+    let t = &mut state.table;
+    let held: std::collections::BTreeSet<(i32, u32)> = t
+        .attack_targets
+        .iter()
+        .chain(&t.attack_next)
+        .map(|(&key, &unit)| (key, unit))
+        .collect();
+    t.captain_watches.retain(|k, _| held.contains(k));
+    for k in held {
+        t.captain_watches.entry(k).or_insert(before);
+    }
+}
+
+/// The members among `hit` that took `dead` as their target before their captain
+/// `key` did, in the order they took it: one goes on with its order at once, with
+/// a walk, its swing and cooldown lost; one in its backswing at the end of that
+/// (`movement::target_died`). Those that walk and those that swing back.
+fn told_first(
+    state: &mut super::State,
+    key: i32,
+    dead: u32,
+    hit: &[u32],
+    end_frees: &mut Vec<u32>,
+    walks: &mut Vec<(u32, Vec<u32>)>,
+) -> (Vec<u32>, Vec<u32>) {
+    let (mut walking, mut swinging) = (Vec::new(), Vec::new());
+    let Some(&captain) = state.table.captain_watches.get(&(key, dead)) else {
+        return (walking, swinging);
+    };
+    let mut first: Vec<(u64, u32, [u32; 2])> = hit
+        .iter()
+        .filter_map(|&h| {
+            let u = state.unit(Some(h))?;
+            let (target, taken) = u.target_taken?;
+            let point = u.entries.captain_order_point.or(u.entries.group_point)?;
+            (target == dead && taken <= captain).then_some((taken, h, point))
+        })
+        .collect();
+    first.sort_unstable();
+    let tick = state.table.now;
+    let now = state.event_time.unwrap_or_else(|| state.timers.time());
+    for (_, h, point) in first {
+        let back = state
+            .unit(Some(h))
+            .is_some_and(|u| f32::from_bits(u.backswing_end) > f32::from_bits(now));
+        let tasks: Vec<u32> = entries(state, h)
+            .map(|e| {
+                end_frees.extend(e.current.take());
+                std::mem::take(&mut e.captain_tasks).into_iter().rev().collect()
+            })
+            .unwrap_or_default();
+        if back {
+            if let Some(e) = entries(state, h) {
+                e.acquisition.extend(tasks);
+            }
+            super::movement::captain_order_waits(state, h, point);
+            swinging.push(h);
+            continue;
+        }
+        end_frees.extend(tasks);
+        let helper = state.table.take(tick, "walk: search helper");
+        let walk = state.table.take_n(tick, 2, "walk: cluster and path");
+        state.table.free(tick, helper, "walk: search helper");
+        walks.push((h, walk));
+        if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.attack = None;
+        }
+        super::movement::captain_attack_point(state, h, point);
+        walking.push(h);
+    }
+    (walking, swinging)
+}
+
 /// The target `dead` of a captain's attack members dies (SPEC-0027; c-SEA-4:
 /// creep 35748 at 177.569778, 79202 .. 79337): before the death's own
 /// records, each member on its captain's attack on it, in member order, is
@@ -14143,6 +14398,9 @@ pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
 /// once (4 records, a walk). At the end of the tick each member's notice,
 /// order and task, its old order's records and the new order's last six
 /// parts go, and every member's record of its captain's arrival.
+/// A member that took it before its captain did is told of the death first: its
+/// attack is over by then, and it goes on with its order (SPEC-0027, "Who is told
+/// of the death first"; c-SEA-4: footmen 42456 and 41519 at 249.939285).
 /// PROVISIONAL: the later frees of the kept records are not built.
 pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
     let tick = state.table.now;
@@ -14184,6 +14442,12 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         let mut end_frees: Vec<u32> = Vec::new();
         let mut walks: Vec<(u32, Vec<u32>)> = Vec::new();
         let mut stopped: Vec<u32> = Vec::new();
+        let (walking, swinging) =
+            told_first(state, key, dead, &hit, &mut end_frees, &mut walks);
+        let hit: Vec<u32> = hit
+            .into_iter()
+            .filter(|h| !walking.contains(h) && !swinging.contains(h))
+            .collect();
         for &h in &hit {
             let notice = state.table.take(tick, "captain: death notice");
             let order = state.table.take(tick, "captain: attack order");
@@ -14287,12 +14551,18 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         if let Some(next) = next {
             let was = state.table.attack_targets.insert(key, next);
             let near = captain_near(state, key);
-            if near || !stopped.is_empty() {
+            if near || !stopped.is_empty() || !walking.is_empty() || !swinging.is_empty() {
                 state.table.attack_next.remove(&key);
                 let again: Vec<u32> =
                     hit.iter().copied().filter(|h| !stopped.contains(h)).collect();
                 let from = state.table.late_frees.len();
-                captain_step_after(state, key, near, end_frees, &again, &stopped);
+                let after = AfterDeath {
+                    again,
+                    stopped,
+                    walking,
+                    swinging,
+                };
+                captain_step_after(state, key, near, end_frees, &after);
                 // The walks given up go with the group's at the next update, the
                 // newest first (c-SEA-4: 96870, 96869, 96819, 96818 .. 96759, 96758
                 // at 232.370819).
@@ -15776,9 +16046,18 @@ pub(super) fn captain_stray_ordered(state: &mut super::State, h: u32) {
                 old.extend(e.ensnare.drain(6..11).rev());
             }
             old.extend(std::mem::take(&mut e.order));
-            old.extend(e.ensnare_kept.take());
-            old.push(parts[0]);
-            old.extend(std::mem::take(&mut e.captain_cleanup));
+            // Without a record of the captain's the net's goes after the new order's
+            // first (c-SEA-4: beetle 43808's 99588, 103094, 102791).
+            let net = e.ensnare_kept.take();
+            let captain = std::mem::take(&mut e.captain_cleanup);
+            if captain.is_empty() {
+                old.push(parts[0]);
+                old.extend(net);
+            } else {
+                old.extend(net);
+                old.push(parts[0]);
+                old.extend(captain);
+            }
             e.captain_attack = false;
             e.captain_point = false;
             e.order = parts[1..8].iter().rev().copied().collect();

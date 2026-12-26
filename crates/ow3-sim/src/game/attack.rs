@@ -1440,6 +1440,7 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 /// the impact calls for help round where the missile hits.
 pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     let held = std::mem::take(&mut state.borrow_mut().held_impacts);
+    let from = state.borrow().table.deferred_count();
     // As an impact at the end of a tick (`impact_now`): a unit its call
     // stops makes this tick's step and stands from the next.
     state.borrow_mut().impact_now = !held.is_empty();
@@ -1505,7 +1506,9 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         );
         state.borrow_mut().event_time = None;
     }
-    state.borrow_mut().impact_now = false;
+    let mut s = state.borrow_mut();
+    s.impact_now = false;
+    s.table.impact_frees = s.table.deferred_entries(from);
 }
 
 /// A missile in flight as a viewer sees it: the type of the unit that

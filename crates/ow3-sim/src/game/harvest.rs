@@ -466,6 +466,16 @@ pub(super) fn order_deliver(state: &mut State, h: u32, building: u32) -> bool {
 /// `returnresources`: worker `h` takes its load to the nearest building
 /// that takes it.
 pub(super) fn order_back(state: &mut State, h: u32) -> bool {
+    // The swing under way at its tree brings nothing (SPEC-0029; c-SEA-4: ghoul
+    // 43414 taken by AddAssault at 159.432495, 0.889 after its hit).
+    if let Some(mut g) = get(state, h) {
+        g.next_hit = None;
+        g.back_at = None;
+        g.swing_end = None;
+        g.pause_end = None;
+        g.switch_at = None;
+        set(state, h, Some(g));
+    }
     walk_back(state, h)
 }
 
@@ -3658,6 +3668,14 @@ pub(super) fn pay_mines(state: &mut State) {
         .filter(|&e| f32::from_bits(e) <= f32::from_bits(end))
         .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)));
     pay_mines_to(state, end, engine);
+}
+
+/// Whether a paying mine pays in this tick.
+pub(super) fn payment_due(state: &State) -> bool {
+    let end = add(state.move_clock, crate::timers::TICK);
+    state.paying.values().any(|p| {
+        p.crossing && p.expiry.is_some_and(|e| f32::from_bits(e) <= f32::from_bits(end))
+    })
 }
 
 /// The payments left by `pay_mines` for a timer of the engine, after it:

@@ -248,6 +248,29 @@ open.
   once and walks. The cooldown runs 6.0 s
   from the effect. Records of the effect tick: vector
   `c-SEA-4.cryptlord-beetle-effect-181.53-records.tsv`.
+- **The beetle's place and facing.** Read in `c-SEA-4` at 238.557953,
+  beetle 43808 from the corpse of troll 35710 (vector
+  `c-SEA-4.beetle43808-place-search-238.558.tsv`).
+  - The start is the corpse's place, (10274, 7644), in cell (705, 622).
+    If the beetle's footprint (2 x 2 cells) is free there it is not
+    moved to another cell (most likely; not seen). Otherwise the rings
+    search of SPEC-0027, "Where the new unit appears", runs around that
+    single cell, without a rally point: bottom side first, from `(L + 1,
+    B)`, then right, top, left. The beetle is put on the centre of the
+    first free cell.
+  - A cell held by any standing unit is refused, and the captain's own
+    agent counts as well (one cell, SPEC-0027): the attack captain's
+    agent stood at (10279.03, 7591.59), cell (705, 621), so the corpse's
+    cell and the first three tries of ring 1 fail on it. The next four
+    fail on ghoul 33702 and the Crypt Lord. The eighth, the last one of
+    the ring, is free: cell (704, 621), place (10256, 7600).
+  - The beetle has the facing of the corpse (5.0992 rad).
+  - The two moves at its making go to the defense captain's unit, then to
+    the attack captain's unit (each after a 851972 and a 851974). The reach of
+    the second is 140 = 124 + 16, the range of a unit without timed life
+    ("The walk to the captain unit" of SPEC-0027): it is ordered before
+    it gets its timed life. The beetle stands 24.5 from the agent, so it
+    only turns to it.
 - Records of the order: see the vector (order target, task action,
   tasks, task order parameter, task target, ability target, six
   transients, a walk).

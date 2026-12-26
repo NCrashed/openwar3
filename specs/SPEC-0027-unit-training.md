@@ -1215,6 +1215,26 @@ the captain's agent as the target:
     has gone on to the next cell, there is no touch, and the block sets
     the counter by a draw (8). It stands until the group order of
     224.000000 on a creep (search at 224.028168, walks from 224.058105).
+  - Several members walk to it in formation (vectors
+    `c-SEA-4.orc-group-walks-235.26-238.60.tsv` and
+    `c-SEA-4.orc-group-searches-235.26-238.60.tsv`). Order of 235.264801,
+    captain's place (4592, 6384): grunts 43590 and 38455 and Blademaster
+    43647 make one cluster whose waypoint is the captain's place, with the
+    offsets of SPEC-0025: goals (4435.57, 6272.68), (4592, 6384) and
+    (4748.43, 6495.32), reach 0.49 cells each. The goals stay the same to
+    the end of the window (238.6), although the captain's agent walks off
+    and is put to (4688, 6416) at 235.998276 and 238.263565.
+  - A member that has arrived there stands and passes the arrival test
+    again at every update: no block, no counter, no draw, no search. 43590
+    from 236.896408 (11.98 from its goal), 43647 from 236.088089, 38455
+    from 237.799530.
+  - The touch of a member with collision 32 that stands at its path end:
+    marked when its cell and the agent's cell, both after this update's
+    step, differ by at most 2 in x and in y. Marked at differences (1, 2),
+    (2, 1), (2, 2); a counter draw at (2, 3), (3, 2), (3, 3). So 38455,
+    far from its goal, was marked at 237.135910, passed at 237.200775,
+    drew at 237.230713 (the agent had gone one cell on), and the same
+    again at 237.350464, 237.380402 and 237.410339.
   - Which orders use this mode was not read beyond these cases. The calls of
     a single member that left the inner range (also 851988) do not.
 - **The captain's agent in the search.** The local search ends as a

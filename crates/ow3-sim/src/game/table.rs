@@ -366,6 +366,9 @@ pub struct ObjectTable {
     /// The walks given up at a captain's target's death in this tick, with the
     /// tick (`captain_target_died`).
     pub death_walks: (u64, Vec<u32>),
+    /// The attack captains whose target or next target is gone: their next small
+    /// check hands everything (`captain_small_checks`).
+    pub captain_hands_all: std::collections::BTreeSet<i32>,
     pub trigger_regs: std::collections::BTreeMap<u32, Vec<u32>>,
     /// The objects of `TriggerExecute` in the loading, freed after the
     /// loading's 0.0001 s frees, ahead of the removals' tails (c-SCC-1: 10045,
@@ -522,6 +525,7 @@ impl ObjectTable {
             agent_walks: std::collections::BTreeMap::new(),
             agent_walks_gone: Vec::new(),
             death_walks: Default::default(),
+            captain_hands_all: Default::default(),
             trigger_regs: std::collections::BTreeMap::new(),
             executed: Vec::new(),
             timer_starts: std::collections::BTreeMap::new(),
@@ -11970,7 +11974,7 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
         let Some(agent) = state.captain_agents.get(&key) else {
             continue;
         };
-        let centre = super::movement::absolute(agent.origin, min);
+        let centre = super::movement::absolute(super::follow::agent_place(state, agent), min);
         let player = key - ATTACK_CAPTAIN;
         let found: std::collections::BTreeSet<u32> = state
             .units
@@ -11998,7 +12002,10 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
         // Every 10 s it hands everything in range, known or not (SPEC-0027,
         // "Every 10 s the small check hands everything"; c-SEA-4: murloc
         // 36758 to the Human captain at 190.0).
-        let all = f32::from_bits(second) % 10.0 == 0.0;
+        // So does the first one after its target or its next one is gone (c-SEA-4:
+        // troll 39946 to the Human captain at 241.500000).
+        let gone = state.table.captain_hands_all.remove(&key);
+        let all = gone || f32::from_bits(second) % 10.0 == 0.0;
         // Its list keeps the units in the order first found, the last taking the
         // place of one gone; what is new comes at its end, the northernmost last
         // (SPEC-0027, "Which units are handed"; c-SEA-4: 36818 before 36788 at
@@ -12082,6 +12089,19 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
     let alive = |state: &super::State, t: Option<u32>| {
         t.is_some_and(|t| state.unit(Some(t)).is_some_and(|u| u.alive))
     };
+    // 0: a captain on its way home does nothing; 0a: nor does one with a creep
+    // asleep that its script did not name (c-SEA-4: trolls 39976 and 39946 at
+    // 234.000000).
+    if state.captains_retreating.contains_key(&key) {
+        return false;
+    }
+    let creep = state.unit(Some(enemy)).is_some_and(|u| u.owner >= 12);
+    if creep
+        && super::creeps::sleeping(state, enemy)
+        && state.ai_attack_targets.get(&key) != Some(&Some(enemy))
+    {
+        return false;
+    }
     let target = state.table.attack_targets.get(&key).copied();
     let next = state.table.attack_next.get(&key).copied();
     if target == Some(enemy) && alive(state, target) {
@@ -12095,7 +12115,7 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
         && let Some(agent) = state.captain_agents.get(&key)
     {
         let min = [state.world_bounds[0], state.world_bounds[1]];
-        let point = super::movement::absolute(agent.origin, min);
+        let point = super::movement::absolute(super::follow::agent_place(state, agent), min);
         let far = |state: &super::State, h: u32| {
             state.unit(Some(h)).map_or(f32::INFINITY, |u| {
                 let (dx, dy) = (
@@ -12211,6 +12231,9 @@ fn off_attack(state: &super::State, key: i32, target: u32, goal: [u32; 2]) -> Ve
                         !matches!(m.order, super::movement::Order::Attack { .. })
                     })
                     && (u.entries.flee_order
+                        // Sent to an item too (c-SEA-4: the Blood Mage at
+                        // 241.500000, 100754 .. 100769).
+                        || u.entries.captain_item.is_some()
                         || u.attack_move.map_or(u.entries.group_point != point, |a| far(a.point)))
             })
         })
@@ -12405,8 +12428,18 @@ fn captain_step_after(
             }
             let old = entries(state, h)
                 .map(|e| {
-                    let was_flee = std::mem::take(&mut e.flee_order);
-                    let order = std::mem::take(&mut e.order);
+                    let mut was_flee = std::mem::take(&mut e.flee_order);
+                    let mut order = std::mem::take(&mut e.order);
+                    // An order on an item goes like a move away: what waits behind
+                    // it, its kept parts from the last, its target (c-SEA-4: the
+                    // Blood Mage's 100743, 100734 .. 100730, 100728 at 241.500092).
+                    if let Some((target, waiting)) = e.captain_item.take() {
+                        order = std::iter::once(target)
+                            .chain(order.into_iter().rev())
+                            .chain(waiting)
+                            .collect();
+                        was_flee = true;
+                    }
                     e.order = std::iter::once(order_target).chain(kept).collect();
                     e.group_point = Some(point);
                     (was_flee, order)
@@ -13986,6 +14019,12 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         .map(|(&k, m)| (k, m.clone()))
         .collect();
     for (key, members) in groups {
+        if [&state.table.attack_targets, &state.table.attack_next]
+            .iter()
+            .any(|held| held.get(&key) == Some(&dead))
+        {
+            state.table.captain_hands_all.insert(key);
+        }
         let hit: Vec<u32> = members
             .iter()
             .copied()

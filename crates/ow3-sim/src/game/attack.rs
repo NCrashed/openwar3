@@ -1318,6 +1318,13 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             }
         }
         s.missiles = flying;
+        // Timers of the queue: the earliest expiry first, one that arrived at a
+        // step at the tick's end (c-SEA-4: the missile 98885 launched at tick
+        // 47389 before 98738 of 47268, freed so at 241.786331).
+        arrived.sort_by(|a, b| {
+            let end = |m: &Missile| f32::from_bits(m.stepped_at.unwrap_or(m.expiry));
+            end(a).total_cmp(&end(b))
+        });
         // The impacts come at the end of the tick.
         s.event_time = Some(next_clock);
         arrived

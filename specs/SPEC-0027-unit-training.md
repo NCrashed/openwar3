@@ -600,6 +600,77 @@ vectors
     - More conditions of the placing (read, no case seen): the AI runs
       in melee mode, the captain has no attack target, and two more
       target slots of the AI are empty (meaning not identified).
+- **When a member gets the order in full, and when in short form.** The
+  choice is made per member. `InitAssault` and the unit target of
+  `AttackMoveKill` do not matter by themselves. "Ready" is the test above
+  (members inside the inner range against all members).
+  - **Ready group (formation order).** A member keeps its running order
+    when that order has the same kind as the group order and its point is
+    less than 200 from the group's new point (the limit is read as 40000,
+    taken as a squared distance; only equal points were seen). An order on
+    a unit has no point, so it never matches. A keeping member takes one
+    new order record (the queued order behind the running one; the
+    previous such record goes) and no search is made. Any other member
+    gets the order in full.
+  - **Group not ready.** A member whose order is already on the captain
+    unit gets nothing, not even a record. Any other member gets 851988 on
+    the captain unit in full. There is no short form here.
+  - So the full form comes at each change between the two: from formation
+    to the captain when a new member joins, and back when the last member
+    is counted.
+  - Orc attack captain, `c-SEA-4` 230.0 .. 260.0 (vector
+    `c-SEA-4.orc-captain-events-230.00-260.00.tsv`):
+    - 232.266037 and 232.999512, 3 of 3 ready, members already on 851988
+      to (3630.5, 5081.5): short form.
+    - 235.264801: headhunter 43593 joins, 3 of 4 ready. 43590, 38455 and
+      43647 hold the formation order, so each gets the full order onto the
+      captain. 43593 has just got `move` on the captain: nothing more.
+    - 235.998276 .. 253.995850, 3 of 4: only the agent walks, twice each
+      time; members get nothing.
+    - 254.0: 43593 is counted, 4 of 4: formation order, in full.
+    - 256.265320: headhunter 38423 joins, 4 of 5: again in full onto the
+      captain.
+  - Also read, no case seen: a member that is boarding a transport
+    (852043) or on order 851985 keeps its order, and so does an attacking
+    member when the group order is an attack-move.
+- **Records of the full order to the captain** (vector
+  `c-SEA-4.orc-captain-records-235.264801.tsv`, 98281 .. 98352):
+  - A joining member: member entry, stop order (order, task action, task),
+    then `move` on the captain unit: order target, task action, task order
+    parameter, three tasks, task target, five tasks, task action, walk
+    helper (freed at once), cluster, path.
+  - The agent's walk (helper, cluster, path), the cluster group and one
+    walk helper for the group.
+  - Per member 14 records, as in the formation order but with a task
+    target in place of the task point: order target, task action, task
+    action, task order parameter, two tasks, task target, five tasks, task
+    action, order. The last member has the group's one cluster and path
+    before its order, and the group's helper goes there.
+  - The agent's second walk (helper, cluster, path).
+  - The clean-up 0.0001 s later goes unit by unit in the order the units
+    were ordered. Per member: the old order record, the new second record
+    (task action), the six records left of the old order (its order target,
+    second task action, task order parameter, two tasks, task point)
+    backwards, then the new last task action and the five tasks before it
+    backwards. What stays: order target, second task action, task order
+    parameter, two tasks, task target, order.
+  - The joining member: old member entry, old order record, the stop
+    order's task action, the old order backwards, the stop order's task
+    and order, then the new last task action and five tasks backwards.
+- **Members leave and join.** A new unit goes to the defense captain
+  first: 43593 at 229.263031 (trained) got `move` on it, was counted at
+  233.0 and 234.0 and got that captain's group order at 234.0.
+  `AddAssault(1, ohun)` of 235.264801 took it out and gave it to the
+  attack captain. 38423 went the same way at 256.265320, with
+  `AddAssault(2, ohun)`. A member that leaves the outer range is no longer
+  counted there (43593 at 250.0, back at 251.0); it stays a member.
+- **The attack captain is turned to an enemy at the base.** At 242.873489
+  and 245.873489, 3.0 s apart, the Orc captain on its way got a group
+  order to the place of an Undead ghoul: 42830 at (9847.34, 7677.43), then
+  33702 at (9346.39, 7536.74). It came from a range check of 800 with
+  period 3.0 s, most likely of one Orc building (whose, was not read). The
+  agent walked toward that place until the next `AttackMoveKill` or timer
+  drop; the members, not ready, got nothing.
 - **The captain's own 1.0 s timer drops a target it cannot see.** Each
   captain has a timer of its own, period 1.0 s (Orc: 210.995270,
   211.998184, 212.996109, 213.999023, 214.996948; queue time the whole

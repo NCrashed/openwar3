@@ -60,6 +60,32 @@ rounded to the nearest integer, halves up, and **at most 14**:
 | 1900 | 14 | `etrp`, `ushd`, `ncap` |
 | 2200 | 14 | `now3` |
 
+**Computer players and neutrals see less.** For a unit of a computer
+player or of a neutral player whose type has an acquisition range
+(`acquire` of `Units\UnitWeapons.slk` above 0), the sight used here is
+the smaller of its sight and `acquire` + 50. The usual `acquire` of 500
+gives 550, radius 4, by day and at night. Units and buildings without an
+`acquire` keep their full sight, and so do all units of a human player.
+Read in `c-SEA-4` at 5.0 s (every unit on the map) and in the fog of the
+Undead computer player from 260.0 to 268.8 s:
+
+| Type | Owner | Sight | `acquire` | Radius |
+|---|---|---|---|---|
+| `hpea` | human player | 800 | 500 | 6 |
+| `hpea`, `opeo`, `uaco` | computer | 800 | 500 | 4 |
+| `ugho` | computer | 1400 | 500 | 4 |
+| `ngh1`, `nmrl`, `nwen` | neutral hostile | 1400 | 500 | 4 |
+| `nitr` | neutral hostile | 1400 | 600 | 5 |
+| `nnwl`, `nnwq` | neutral hostile | 1400 | 700 | 6 |
+| `etol`, `ugol` | computer | 900 | 500 | 4 |
+| `htow`, `halt`, `ogre`, `eate` | computer | 900 | none | 7 |
+| `ewsp` | computer | 1000 | none | 8 |
+
+The sight value itself is not changed (800 at night for the Undead
+heroes, ghouls and beetles); only the cells revealed are fewer. The
+visible cells are the mask of radius 4 of each unit, apart from cells
+hidden by heights. Not tested: a change of owner during the game.
+
 (1200 / 128 = 9.375 gives 9.) The radius does not depend on where the
 unit stands inside its cell (six positions tried). Buildings reveal
 around the cell of their centre after placement (an `eden` created at

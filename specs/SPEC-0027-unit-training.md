@@ -1815,7 +1815,7 @@ same moment
 - its agent is put there at once, wherever it was;
 - the usual group order to the enemy's place follows.
 
-`c-SEA-4`: ghoul 43414 at (9162.9531, 8041.7637) hits burrow 43266.
+`c-SEA-4`: ghoul 43414 at (9162.9531, 8041.7637) hits War Mill 43266.
 Blademaster 43647 gets order 852008 on town hall 42305. The home changes from
 (8568.6924, 8415.7793) to the ghoul's place, the agent from
 (3806.3, 5313.7) to (9200, 8016). The members are far away now, so the checks

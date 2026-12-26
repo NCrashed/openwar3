@@ -150,6 +150,13 @@ the range test; a current target out of range does not get it.
 - `c-RXD-1`, `c-RZH-1`: the raters are creeps of level 1 to 3 or player
   units, so parts 16, 21, 25, 26 and 31 (list C) do not occur.
 
+- Structures with no attack (test maps WMA1 and WMA2, human player's
+  footman as rater, vector `c-WMA.structure-targets.tsv`): a farm and a
+  War Mill have parts 5, 7 and 9 only. A guard tower adds 8 and 29, a
+  footman or a peasant 8, 29 and 30. Paused enemies lack part 8 and still
+  win by 29 and 30. So the structure without an attack lost against all
+  three, also as the current target.
+
 ### Poison attackers
 
 Part 17 belongs to the rater: a unit whose attack poisons prefers a

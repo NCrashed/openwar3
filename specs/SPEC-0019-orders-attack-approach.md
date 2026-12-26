@@ -1050,7 +1050,22 @@ An idle unit with a weapon attacks an enemy unit on its own:
 - **Choice of target.** Of the enemies in range it takes the nearest
   unit, and a unit before a structure even when the structure is
   nearer (a farm 150 away lost against a footman 300 away, in both
-  orders of creation; a structure alone in range was not tested). The field `prio` of
+  orders of creation). A structure with no attack is an ordinary
+  candidate: alone in range it is taken, by an idle unit and on
+  attack-move alike (farm and War Mill, test maps WMA1 and WMA2, vector
+  `c-WMA.structure-targets.tsv`). It lost against a tower, a peasant and
+  a footman, also when it was the nearer one. While the unit attacks such a
+  structure its checks go on every 1.0 s with radius 250 plus both sizes,
+  and it leaves the structure for the first enemy with an attack found
+  there. A unit ordered to attack a given farm made no checks.
+  The candidate must also be seen: the fog cell (SPEC-0032) of its centre
+  must be visible to the player now. A structure drawn from memory or
+  never seen is dropped, although its edge may be in sight. `c-SEA-4`
+  261.402100, Crypt Lord 43213, radius 500 + 32 (own size) + the
+  candidate's: War Mill 43266 at 627.9 is inside 676 but its cell has
+  never been seen by the player, so nothing is taken; burrow 41919 at
+  651.1 is outside 604. At 261.902100 the mill is still unseen, and the
+  burrow, at 522.2 and visible, is taken. The field `prio` of
   `Units\UnitData.slk` does not matter (a footman copy with `prio` 10 at
   305 lost against a footman, `prio` 6, at 300; one with `prio` 0 at
   295 won). Between enemies at exactly the same distance it takes the

@@ -491,7 +491,14 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                             if let Some(at) = a.hit_at {
                                 super::table::fog_pass(s, h, at, false);
                             }
-                            Some((a.target, amount, weapon.attack_type, weapon.area, bash))
+                            Some((
+                                a.target,
+                                amount,
+                                weapon.attack_type,
+                                weapon.area,
+                                bash,
+                                weapon.melee,
+                            ))
                         }
                     }
                 }
@@ -505,7 +512,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                 _ => None,
             }
         };
-        if let Some((target, amount, attack_type, area, bash)) = hit {
+        if let Some((target, amount, attack_type, area, bash, melee)) = hit {
             // Bash: its damage comes before the hit, armor not counted
             // (SPEC-0036, SPEC-0037), and the target is stunned.
             if let Some((extra, unit_stun, hero_stun)) = bash {
@@ -545,6 +552,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                 area,
                 None,
                 bash.is_some(),
+                melee,
             );
             state.borrow_mut().event_time = None;
         }
@@ -737,6 +745,48 @@ fn answer_hit(s: &mut State, h: u32, target: u32, impact: Option<[u32; 2]>) {
     }
 }
 
+/// Spiked Carapace of `target` returns a part of a hit of `amount` by its
+/// enemy `h`, not ranged and of normal damage type, before the target's own
+/// call and loss (SPEC-0041, "Spiked carapace"): the amount before the armor,
+/// as spell damage of the defensive type, with the call of `h` against it.
+///
+/// PROVISIONAL: a magic immune attacker is treated like the others.
+pub(super) fn carapace_returns(
+    vm: &mut Vm,
+    state: &Rc<RefCell<State>>,
+    h: u32,
+    target: u32,
+    amount: u32,
+) {
+    let returned = {
+        let s = state.borrow();
+        let part = s
+            .unit(Some(target))
+            .filter(|u| u.alive && u.illusion.is_none())
+            .and_then(|u| super::heroes::carapace(&s, u));
+        match part {
+            Some((part, _)) if super::movement::hostile(&s, target, h) => mul(part, amount),
+            _ => return,
+        }
+    };
+    {
+        let mut s = state.borrow_mut();
+        if !matches!(s.objects.get(&h), Some(Object::Unit(u)) if u.alive) {
+            return;
+        }
+        super::movement::retaliate(&mut s, h, target, None);
+    }
+    super::widgets::damage_widget(
+        vm,
+        state,
+        Some(target),
+        Some(h),
+        returned,
+        0,
+        crate::combat::DAMAGE_TYPE_DEFENSIVE,
+    );
+}
+
 /// The damage of a hit of `h` on `target`, by its swing or its missile:
 /// the units round the target first, then the target, and the answers
 /// to it (SPEC-0016, SPEC-0019), unless they came already (`answered`).
@@ -751,12 +801,16 @@ fn strike(
     area: Option<Area>,
     impact: Option<[u32; 2]>,
     answered: bool,
+    melee: bool,
 ) {
     // The units round the target, before the target takes its hit.
     let splashed = area
         .as_ref()
         .map(|area| splash(&state.borrow(), h, target, area, amount))
         .unwrap_or_default();
+    if melee {
+        carapace_returns(vm, state, h, target, amount);
+    }
     // The victim and its friends answer the hit before its damage, also a
     // fatal one, whose call sees the attacker still attacking the victim
     // (SPEC-0019; c-SAK-1: kobold 10 took the Mountain King at gnoll 16's
@@ -1309,6 +1363,7 @@ fn fly(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                         None,
                         Some(m.point),
                         false,
+                        false,
                     );
                 }
             }
@@ -1392,6 +1447,7 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
             m.attack_type,
             m.area,
             impact,
+            false,
             false,
         );
         state.borrow_mut().event_time = None;

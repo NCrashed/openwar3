@@ -1212,6 +1212,10 @@ pub(super) fn hero_levels(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 s.level_parts.remove(k);
                 super::table::level_changed(&mut s, h);
             }
+            // A computer player's hero then learns the skills its AI chooses
+            // (SPEC-0035; c-SEA-4: the Crypt Lord at 234.616150, 98042 and 98043
+            // after the parts of the level 98040, 98041).
+            super::heroes::ai_learns(&mut s, h);
             let owner = s.unit(Some(h)).map(|u| u.owner);
             let owner = owner.map(|id| (id, s.player_handle(id)));
             (h, s.events.clone(), owner)
@@ -1854,6 +1858,11 @@ fn damage_unit(
         };
         // Devotion aura (SPEC-0038).
         let armor = ow3_math::add(armor, super::auras::armor(&state, unit));
+        // Spiked Carapace (SPEC-0041).
+        let armor = match super::heroes::carapace(&state, unit) {
+            Some((_, more)) => ow3_math::add(armor, more),
+            None => armor,
+        };
         let damage = state
             .combat
             .damage(amount, armor, data.armor_type, attack_type, damage_type);
@@ -3234,6 +3243,12 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         |vm, state, args| {
             let attack = handle(&args[5]).map_or(-1, |h| h as i32);
             let damage = handle(&args[6]).map_or(-1, |h| h as i32);
+            if !matches!(args[4], Value::Boolean(true))
+                && damage == crate::combat::DAMAGE_TYPE_NORMAL
+                && let (Some(source), Some(target)) = (handle(&args[0]), handle(&args[1]))
+            {
+                super::attack::carapace_returns(vm, state, source, target, real(&args[2]));
+            }
             let done = damage_widget(
                 vm,
                 state,

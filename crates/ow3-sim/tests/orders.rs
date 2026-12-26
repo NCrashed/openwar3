@@ -1223,6 +1223,27 @@ fn hero_experience_from_deaths() {
     }
 }
 
+/// SPEC-0041, verification 3: a Crypt Lord with Spiked Carapace 1 returns
+/// 0.15 of a footman's hit (12 or 13, before the armor).
+#[test]
+fn spiked_carapace() {
+    let Some(mut game) = game(
+        "set a = CreateUnit(Player(0), 'hfoo', 0, 0, 0)\n    set t = CreateUnit(Player(1), 'Ucrl', 100, 0, 180)\n    call SelectHeroSkill(t, 'AUts')\n    call PauseUnit(t, true)",
+        "call IssueTargetOrder(a, \"attack\", t)",
+        |_| {},
+    ) else {
+        return;
+    };
+    let path = run(&mut game, ORDER_TICK + 300);
+    let first = path.first().unwrap().1[0].life;
+    let hit = path.iter().map(|(_, v)| v[0].life).find(|&l| l < first);
+    let lost = first - hit.expect("no damage returned");
+    assert!(
+        (lost - 1.8).abs() < 1e-3 || (lost - 1.95).abs() < 1e-3,
+        "returned {lost}"
+    );
+}
+
 /// SPEC-0035, verification 2: a paladin 300 from a footman with 100 life
 /// casts Holy Light: +200 life and -65 mana in tick `o + 100`, the order
 /// 852092 until `o + 434`.

@@ -301,6 +301,9 @@ pub struct Weapon {
     /// `weapTp1`: how the damage reaches the target (SPEC-0016,
     /// "Missiles").
     pub kind: WeaponKind,
+    /// `weapTp1` is `normal`: its hits are not ranged (SPEC-0041, "Spiked
+    /// carapace"; a rifleman's `instant` is).
+    pub melee: bool,
 }
 
 /// The weapon types of `weapTp1` that matter for the time of the damage.
@@ -829,6 +832,9 @@ impl ObjectData {
                     targets: classes(v[8].as_deref()),
                     area,
                     kind: WeaponKind::parse(v[15].as_deref()),
+                    melee: v[15]
+                        .as_deref()
+                        .is_some_and(|t| t.trim().eq_ignore_ascii_case("normal")),
                 })
             };
             unit.launch = [real(values[34].as_ref()), real(values[35].as_ref())];

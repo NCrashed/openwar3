@@ -231,6 +231,40 @@ pub(super) fn ability_level(state: &State, u: &super::Unit, ability: i32) -> i32
     i32::from(own)
 }
 
+/// The data of the Spiked Carapace unit `u` learned, at its level
+/// (SPEC-0041, "Spiked carapace"): the part of a hit it returns and its
+/// armor.
+pub(super) fn carapace(state: &State, u: &super::Unit) -> Option<(u32, u32)> {
+    u.skills.iter().find_map(|&(a, level)| {
+        let data = state.data.abilities.get(&a)?;
+        if data.code != i32::from_be_bytes(*b"AUts") {
+            return None;
+        }
+        let at = data.per_level.get((level - 1).max(0) as usize)?;
+        Some((at.data[0], at.data[2]))
+    })
+}
+
+/// A computer player's hero `h` gained levels: its script is asked for a
+/// skill for each unspent point, each learned at once; the first that cannot
+/// be learned ends the questions (SPEC-0035).
+pub(super) fn ai_learns(state: &mut State, h: u32) {
+    loop {
+        let Some(u) = state.unit(Some(h)) else {
+            return;
+        };
+        let points = skill_points(state, u);
+        let asked = (u.owner, u.type_id, u.level - i64::from(points) + 1);
+        let Some(&skill) = state.ai_skills.get(&asked).filter(|_| points > 0) else {
+            return;
+        };
+        select_skill(state, h, skill);
+        if state.unit(Some(h)).is_none_or(|u| skill_points(state, u) >= points) {
+            return;
+        }
+    }
+}
+
 /// `SelectHeroSkill`: hero `h` spends a skill point on the next level of
 /// `ability` if it has a point, the ability is one of its type's and its
 /// level allows it: level `k` needs hero level `reqLevel + s * (k - 1)`,
@@ -300,7 +334,10 @@ pub(super) fn select_skill(state: &mut State, h: u32, ability: i32) {
     // PROVISIONAL: what they are is not read.
     } else if data.code == i32::from_be_bytes(*b"AHav") {
         4
-    } else if cooled {
+    // Spiked Carapace two, kept, as a creep's (c-SEA-4: the Crypt Lord at
+    // level 2, 98042 and 98043 at 234.616150).
+    // The ability and its buff on the hero itself (SPEC-0041).
+    } else if cooled || data.code == i32::from_be_bytes(*b"AUts") {
         2
     } else {
         1
@@ -312,7 +349,7 @@ pub(super) fn select_skill(state: &mut State, h: u32, ability: i32) {
         u.entries.death_first.push(objects[1]);
         u.entries.death_late.push(objects[2]);
     }
-    // The second is a watch on the mana at the ability's cost (c-SAK-1).
+    // The second of one with a cost is a watch on the mana at the ability's cost (c-SAK-1).
     if cooled {
         let cost = data.per_level.first().map_or(0, |l| l.cost);
         let mana = state

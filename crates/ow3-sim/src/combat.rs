@@ -19,6 +19,8 @@ use ow3_math::{add, div, i2r, mul, r2i, s2r, sub};
 const ONE: u32 = 0x3F80_0000;
 /// `DAMAGE_TYPE_NORMAL`.
 pub const DAMAGE_TYPE_NORMAL: i32 = 4;
+/// `DAMAGE_TYPE_DEFENSIVE` of common.j.
+pub const DAMAGE_TYPE_DEFENSIVE: i32 = 21;
 
 /// Armor types in the order of the data lists.
 pub const ARMOR_TYPES: [&str; 8] = [

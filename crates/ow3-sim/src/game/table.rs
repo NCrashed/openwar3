@@ -908,6 +908,16 @@ impl ObjectTable {
         }
     }
 
+    /// The 0.0001 s frees given up since `from` (`deferred_count`), taken out.
+    pub fn deferred_since(&mut self, from: usize) -> Vec<(u64, u32, &'static str)> {
+        self.deferred.split_off(from.min(self.deferred.len()))
+    }
+
+    /// Frees taken out with `deferred_since` wait again.
+    pub fn deferred_again(&mut self, frees: Vec<(u64, u32, &'static str)>) {
+        self.deferred.extend(frees);
+    }
+
     /// How many frees wait for a queue time.
     pub fn timed_count(&self) -> usize {
         self.timed_q.len()
@@ -2070,7 +2080,7 @@ fn computer_tail(state: &mut super::State, h: u32, owner: i32, type_id: i32, bui
     // between the first two and the rest (SPEC-0035; c-SEA-1: the
     // Blademaster's Mirror Image 27180, 27181 at 124.265144).
     let skill = if state.table.training_made && !building && crate::data::is_hero(type_id) {
-        state.ai_first_skills.remove(&(owner, type_id))
+        state.ai_skills.get(&(owner, type_id, 1)).copied()
     } else {
         None
     };
@@ -11840,6 +11850,15 @@ fn captain_strays(state: &mut super::State) {
     }
 }
 
+/// At a whole second, after the other checks: the retreats that end and the
+/// outer checks of the captains on their way home.
+pub(super) fn captain_home_checks(state: &mut super::State, second: u32) {
+    if f32::from_bits(second).fract() == 0.0 {
+        captain_retreats_end(state, None);
+        captain_strays(state);
+    }
+}
+
 /// The attack captains' small range checks at a whole second: the units
 /// within 487.5 of each one's agent; one with an enemy new to it re-orders
 /// its group to attack-move to its point (SPEC-0027, "The small range
@@ -11847,10 +11866,6 @@ fn captain_strays(state: &mut super::State) {
 /// 40672 new in range).
 /// PROVISIONAL: read for one captain out with its group.
 pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
-    if f32::from_bits(second).fract() == 0.0 {
-        captain_retreats_end(state, None);
-        captain_strays(state);
-    }
     let keys: Vec<i32> = state.ai_attack_points.keys().copied().collect();
     let min = [state.world_bounds[0], state.world_bounds[1]];
     for key in keys {
@@ -13052,8 +13067,12 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         for e in formation_walks.into_iter().rev().flatten() {
             state.table.late_frees.push((next_cycle, e));
         }
+        // They take their place among the walks freed there, the newest first
+        // (c-SEA-4: 96968, 96967 after ghoul 43414's 98001, 98000 at
+        // 234.740891).
         if let Some(before) = state.table.agent_walks.insert(key, walk) {
             for &e in before.iter().rev() {
+                state.table.cluster_walks.push(e);
                 state.table.late_frees.push((state.ticks + 6, e));
             }
         }
@@ -13072,6 +13091,7 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         }
         let walk = state.table.attack_pairs.remove(&key).unwrap_or_default();
         for e in walk.into_iter().rev() {
+            state.table.cluster_walks.push(e);
             state.table.late_frees.push((later, e));
         }
     }

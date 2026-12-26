@@ -1552,10 +1552,10 @@ pub struct State {
     pub(super) standby_takes: Vec<(u32, Vec<u32>)>,
     /// The melee AI's hero skill function of each player (`SetHeroLevels`),
     /// the hero it is asked about (`GetHeroId`, `GetHeroLevelAI`), and
-    /// the first skill it chose for a hero type (SPEC-0035).
+    /// the skill it chose for a player's hero type at each level (SPEC-0035).
     pub(super) ai_hero_levels: BTreeMap<i32, usize>,
     pub(super) ai_hero_asked: (i32, i32),
-    pub(super) ai_first_skills: BTreeMap<(i32, i32), i32>,
+    pub(super) ai_skills: BTreeMap<(i32, i32, i64), i32>,
     /// The computer players' new heroes, standing turned to their captain
     /// until the AI's re-order (c-SEA-1: the Blademaster from 124.265144
     /// to 125.004509 at (9168, 8496); the Priestess from 124.599960).
@@ -1936,7 +1936,7 @@ impl State {
             standby_takes: Vec::new(),
             ai_hero_levels: BTreeMap::new(),
             ai_hero_asked: (0, 0),
-            ai_first_skills: BTreeMap::new(),
+            ai_skills: BTreeMap::new(),
             ai_heroes_held: BTreeSet::new(),
             no_deliver_kept: BTreeMap::new(),
             ai_human_returns: Vec::new(),
@@ -2390,10 +2390,10 @@ impl AiSleepQueue {
 }
 
 impl AiEngine {
-    /// The first skill each computer hero in training will learn: its
-    /// player's script function asked for level 1 of its type (SPEC-0035),
-    /// ahead of the training's end (the function only reads).
-    fn first_skills(&mut self, state: &Rc<RefCell<State>>) {
+    /// The skills each computer hero in training will learn: its player's
+    /// script function asked for every level of its type (SPEC-0035), ahead
+    /// of the training's end and the level-ups (the function only reads).
+    fn hero_skills(&mut self, state: &Rc<RefCell<State>>) {
         let due: Vec<(i32, i32)> = state
             .borrow()
             .engine_timers
@@ -2406,7 +2406,7 @@ impl AiEngine {
                 }
                 _ => None,
             })
-            .filter(|k| !state.borrow().ai_first_skills.contains_key(k))
+            .filter(|&(owner, id)| !state.borrow().ai_skills.contains_key(&(owner, id, 1)))
             .collect();
         for (owner, type_id) in due {
             let Some(function) = state.borrow().ai_hero_levels.get(&owner).copied() else {
@@ -2415,14 +2415,15 @@ impl AiEngine {
             let Some(context) = self.contexts.iter_mut().find(|c| c.player == owner) else {
                 continue;
             };
-            state.borrow_mut().ai_hero_asked = (type_id, 1);
-            if let Ok((Outcome::Finished(Some(Value::Integer(skill))), _)) =
-                context.vm.start_thread(function, Vec::new())
-            {
-                state
-                    .borrow_mut()
-                    .ai_first_skills
-                    .insert((owner, type_id), skill);
+            let levels = state.borrow().combat.heroes.max_level;
+            for level in 1..=levels {
+                state.borrow_mut().ai_hero_asked = (type_id, level as i32);
+                if let Ok((Outcome::Finished(Some(Value::Integer(skill))), _)) =
+                    context.vm.start_thread(function, Vec::new())
+                {
+                    let key = (owner, type_id, level);
+                    state.borrow_mut().ai_skills.insert(key, skill);
+                }
             }
         }
     }
@@ -2853,7 +2854,7 @@ impl<'a> Game<'a> {
             let ticks = s.ticks;
             std::mem::replace(&mut s.stepped, ticks)
         };
-        self.ai.borrow_mut().first_skills(&self.state);
+        self.ai.borrow_mut().hero_skills(&self.state);
         let from = self.state.borrow().table.deferred_count();
         training::fire_engine_timers(&mut self.vm, &self.state);
         // Their 0.0001 s frees run at the same queue time, still before the
@@ -3008,29 +3009,42 @@ impl<'a> Game<'a> {
                 }
             }
             table::recycled_guards_prepare(state);
-            // The old orders' parts go after the checks of the same second
-            // (c-SEA-4: the Orc group's 89503 .. 89537 after the Blood Mage's
-            // home order, 207.000092).
-            let mut old = table::ai_captain_reorders(state, next);
             // At each whole and half second, the small range checks
             // (SPEC-0027, "Timers"; c-SEA-4: the Human attack captain at
-            // 180.500000).
+            // 180.500000), before the outer ones of the same second (the
+            // Crypt Lord's item order 98145 before archer 42897's 98161 at
+            // 235.000000), and those before the checks of the captains on
+            // their way home (the Orc group's 89497 .. 89545 before the Blood
+            // Mage's home order at 207.000000). The frees go in the same order.
             let half = (f32::from_bits(next) * 2.0).floor();
-            if half > f32::from_bits(now) * 2.0 {
-                let second = (half * 0.5).to_bits();
-                let from = state.table.deferred_count();
+            let second = (half > f32::from_bits(now) * 2.0).then(|| (half * 0.5).to_bits());
+            let mut small = Vec::new();
+            if let Some(second) = second {
                 state.captain_second = Some(second);
+                let from = state.table.deferred_count();
                 table::captain_small_checks(state, second);
+                small = state.table.deferred_since(from);
+                state.captain_second = None;
+            }
+            let mut old = table::ai_captain_reorders(state, next);
+            if let Some(second) = second {
+                state.captain_second = Some(second);
+                // What the reorders themselves give up waits for the tick's end
+                // (c-SEA-4: 86315 .. 86312 of the join at 200.000000).
+                let from = state.table.deferred_count();
+                state.table.deferred_again(small);
                 // Its frees come 0.0001 s after it, before what the tick still has
                 // (c-SEA-4: 232.500092 before beetle 39552's walk of 232.500549).
                 let freed = ow3_math::add(second, 1e-4_f32.to_bits());
-                if table::captain_before_update(state)
-                    || f32::from_bits(freed) <= f32::from_bits(next)
-                {
-                    // Those of the orders of the same second were given up first.
+                let flushed = table::captain_before_update(state)
+                    || f32::from_bits(freed) <= f32::from_bits(next);
+                if flushed {
                     for e in std::mem::take(&mut old) {
-                        state.table.free(tick, e, "AI captain: order");
+                        state.table.defer(e, "AI captain: order");
                     }
+                }
+                table::captain_home_checks(state, second);
+                if flushed {
                     state.table.flush_from(tick, from);
                 }
                 state.captain_second = None;
@@ -3111,7 +3125,7 @@ impl<'a> Game<'a> {
         }
         // Timers of the engine come before the script's (SPEC-0027): the
         // ends of trainings and constructions.
-        self.ai.borrow_mut().first_skills(&self.state);
+        self.ai.borrow_mut().hero_skills(&self.state);
         training::fire_engine_timers(&mut self.vm, &self.state);
         if elapsed > 0 && engine_first.is_some() {
             self.ai.borrow_mut().resume_due(&self.state, before_update);

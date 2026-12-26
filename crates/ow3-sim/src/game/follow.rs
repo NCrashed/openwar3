@@ -2853,6 +2853,14 @@ pub(super) fn agent_order(
     let heading = state.captain_headings.get(&key).copied().unwrap_or(0);
     let clock = state.move_clock;
     let given = state.orders_given;
+    // At a missile's impact it is the clock of the impact's tick (c-SEA-4: the
+    // Human defense agent at the net of 249.540115, 0.009979 s after its
+    // update).
+    let at = state.captain_second.unwrap_or(if state.impact_now {
+        state.timers.time()
+    } else {
+        state.move_clock
+    });
     let agent = state
         .captain_agents
         .entry(key)
@@ -2868,7 +2876,6 @@ pub(super) fn agent_order(
     // 163.000076, 0.01996 s after its update, then searching at 163.010056).
     // At a whole second that is the second itself (c-SEA-4: the Human agent
     // at 181.0, 0.017319 s after its update of 180.982681).
-    let at = state.captain_second.unwrap_or(state.move_clock);
     if agent.velocity != [0, 0] {
         let dt = sub(at, agent.since);
         agent.origin = [

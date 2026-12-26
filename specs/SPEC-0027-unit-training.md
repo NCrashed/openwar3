@@ -1278,6 +1278,37 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
   and the state was cleared then.
 - Mortar teams, catapults, meat wagons and ballistae are not counted as
   inside (rule read, no case seen).
+- **An own town hall moves the home.** When the small range check hands a
+  unit that is no enemy, and
+  - it is a usable building of the town-hall kind,
+  - its owner is the captain's own player,
+  - the captain is not at home (more than 500 from its home), and
+  - the AI setting of `SetCaptainChanges` is on (it is by default; no
+    script of `c-SEA-4` calls it),
+
+  the captain's home becomes the present place of its agent, both
+  coordinates. If it also has no attack target and no `AttackMoveKill`
+  unit, its kind of order becomes `move` and it walks to that same place
+  with reach 200, with the group step for the members. The retreat state,
+  the ready count, the earlier kind of order and the distance to the hall
+  (beyond being handed) are not tested. Attack and defense captains
+  share the rule; the large, inner and outer checks do not have it.
+  - Seen: Human attack captain, 259.500000, hall 43438 handed at 632 (limit
+    475 plus the hall's collision size 176), captain 753 from its home. The
+    home changes from (8330.2344, -9491.9648) to (9036.3320, -9230.8857)
+    and is still there at 262.3. Farm 43607, handed just before, does
+    nothing.
+  - The six members are offered `move` to the new home point (retreat
+    state set). It is skipped for each: they run a `move` without a target
+    unit already, and points are not compared. They walk on toward the old
+    home until the group order of 261.000000.
+  - At 259.757324 the agent reaches its goal. The home test now passes at
+    distance 0 and 5 of 6 members are inside (3 needed), so the retreat
+    state is cleared there.
+  - Records: vector `c-SEA-4.human-captain-259.5-records.tsv`.
+  - On the first ways home it had no chance: the hall came within the small
+    range only with the captain already at home (places computed from the
+    tracks).
 
 **In combat** (what `CaptainInCombat` returns; vectors
 `c-SEA-4.captain-targets-0-260.tsv`,

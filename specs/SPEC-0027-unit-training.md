@@ -356,10 +356,18 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   with an unchanged range. At the other half seconds it mostly hands new
   units only. The Undead attack captain got long lists also at 162.5 (its
   range had changed, 437.5 -> 487.5) and at 178.0 and 183.5 (range
-  unchanged, cause not read). The other three checks show no 10 s
+  unchanged; the first runs after the deaths of its target at 177.569778
+  and 183.108261, next bullet). The other three checks show no 10 s
   hand-out. The
   list of 170.0 below is this case. So known enemies go through the
   enemy step again every 10 s.
+- **After the target is gone the checks hand everything once.** When the
+  captain's target dies, its small, large (1375 above) and inner checks
+  each hand every unit they find at their next run, with an unchanged
+  range. Read in `c-SEA-4`, Human attack captain: troll 35938, the target,
+  dies at 241.117630; the small and the large check hand everything at
+  241.500000, the inner one at 242.000000. When only the next target is
+  gone, only the small check does so (read in the rule, no case seen).
 - The ready counting above was idle here: all 7 members were counted
   ready before 168.0, and the inner check handed only the camp's creeps
   (non-members, skipped).
@@ -409,6 +417,18 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
 - **What the captain does with each enemy a check hands it** (read in
   the game; the tests in this order, each one stopping the step when it
   holds; some early tests on the enemy were not identified):
+  0. the captain is retreating: nothing (read in the rule only);
+  0a. the enemy is a sleeping creep (its owner is player 12 or higher)
+     and is not the unit the script gave with `AttackMoveKill`: nothing.
+     The check has it in its list all the same, so it is not new when it
+     wakes up later: it comes to this step again only by a hand-out of
+     everything (10 s, target gone) or by a member's call for help. Read
+     at 234.000000 (Human attack captain, vector
+     `c-SEA-4.human-captain-enemy-step-232-243.tsv`): trolls 39976 and
+     39946, asleep until 234.790787, are found for the first time and
+     refused; 39976 becomes the next target only at 240.000000. Troll
+     35938, asleep too but the script's unit, became the target at
+     232.500000;
   1. the enemy is the captain's target: nothing;
   1a. switch to a nearer attacker: when the captain has a target and
      either that target is not attacking (most likely: it has no attack
@@ -478,7 +498,11 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
     at 171.028381): nothing happened, and nothing at later fires.
   - The area of a check: most likely centre distance at most the range
     plus the unit's collision size (40672 found at 501 for 487.5, 36788
-    at 458 for 450, 40642 not found at 524.2 for 487.5 at 170.5).
+    at 458 for 450, 40642 not found at 524.2 for 487.5 at 170.5). The
+    point is the captain agent's place moved on by its velocity to the
+    time of the check: at 234.000000 trolls 39976 and 39946 are found at
+    506.72 and 506.67 for 475 (vector
+    `c-SEA-4.human-captain-small-checks-232-243.tsv`).
 - **The next target.** At 170.0 the captain also kept the second
   creep handed, 40672, as its next target (the first, 35748, became its
   target). 40642, found by the check only from 171.0, was not kept.
@@ -607,11 +631,19 @@ vectors
   - **Ready group (formation order).** A member keeps its running order
     when that order has the same kind as the group order and its point is
     less than 200 from the group's new point (the limit is read as 40000,
-    taken as a squared distance; only equal points were seen). An order on
+    taken as a squared distance; seen with equal points and at 166.6, the
+    five footmen at 241.500000 below). An order on
     a unit has no point, so it never matches. A keeping member takes one
     new order record (the queued order behind the running one; the
     previous such record goes) and no search is made. Any other member
     gets the order in full.
+  - Human attack captain, `c-SEA-4` 241.500000 (vector
+    `c-SEA-4.human-captain-events-235.00-260.00.tsv`): the switch from
+    39976 (10780, -8834) to 39946 (10823, -8995). The five footmen hold
+    851983 to the old point, 166.6 away, and take one record each. The
+    Blood Mage was given `smart` on an item just before in the same check
+    ("Heroes take items"), so its running order has another kind and it
+    gets 851983 on 39946 in full. The pick-up is not carried out.
   - **Group not ready.** A member whose order is already on the captain
     unit gets nothing, not even a record. Any other member gets 851988 on
     the captain unit in full. There is no short form here.

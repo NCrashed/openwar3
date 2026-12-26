@@ -27,6 +27,9 @@ native GetUnitCurrentOrder takes unit whichUnit returns integer
 native SetRandomSeed takes integer seed returns nothing
 native PauseUnit takes unit whichUnit, boolean flag returns nothing
 type event extends agent
+type item extends widget
+native UnitAddItemById takes unit whichUnit, integer itemId returns item
+native RemoveItem takes item whichItem returns nothing
 type trigger extends agent
 type triggeraction extends handle
 type unitevent extends handle
@@ -785,7 +788,8 @@ endfunction"#;
 }
 
 /// Verification 5 of SPEC-0013, "Hero attributes": fresh paladins at the
-/// life given, then `SetHeroStr`; and the mana example of intelligence.
+/// life given, then `SetHeroStr`; the mana example of intelligence; and both
+/// not `permanent`, which keep the parts of the maxima.
 #[test]
 fn hero_attributes() {
     let orders = r#"call Str(300, 10)
@@ -801,7 +805,14 @@ fn hero_attributes() {
     call SetUnitState(a, ConvertUnitState(2), 100)
     call SetHeroInt(a, 2, true)
     call Print(R2S(GetUnitState(a, ConvertUnitState(2))) + " of " + R2S(GetUnitState(a, ConvertUnitState(3))))
-    call SetHeroInt(a, 40, false)
+    call SetHeroInt(a, 40, true)
+    call Print(R2S(GetUnitState(a, ConvertUnitState(2))) + " of " + R2S(GetUnitState(a, ConvertUnitState(3))))
+    set a = CreateUnit(Player(0), 'Hpal', 0, 0, 0)
+    call SetUnitState(a, ConvertUnitState(0), 300)
+    call SetUnitState(a, ConvertUnitState(2), 100.17)
+    call SetHeroStr(a, 30, false)
+    call SetHeroInt(a, 30, false)
+    call Print(R2S(GetUnitState(a, ConvertUnitState(0))) + " of " + R2S(GetUnitState(a, ConvertUnitState(1))))
     call Print(R2S(GetUnitState(a, ConvertUnitState(2))) + " of " + R2S(GetUnitState(a, ConvertUnitState(3))))
 ---
 function Print takes string s returns nothing
@@ -831,6 +842,8 @@ endfunction"#;
             "525.000 of 850.000 str 30",
             "0.000 of 30.000",
             "570.000 of 600.000",
+            "392.000 of 850.000",
+            "177.000 of 450.000",
         ]
     );
 }
@@ -1618,4 +1631,65 @@ fn an_aura_lasts_two_removal_checks() {
     };
     assert!(fast(removal), "{seen} {removal}");
     assert!(slow(removal + 12), "{seen} {removal}");
+}
+
+/// SPEC-0054, verification 1: a Graveyard created complete makes a ghoul
+/// corpse of player 15 at once and one every 15 s at the places of its
+/// circle, five in all, with no food used.
+#[test]
+fn graveyard_corpses() {
+    let Some(mut game) = game(
+        "set a = CreateUnit(Player(0), 'hfoo', 1000, 1000, 0)\n    set t = CreateUnit(Player(0), 'ugrv', 0, 0, 270)",
+        "",
+        |_| {},
+    ) else {
+        return;
+    };
+    let path = run(&mut game, 76 * 200);
+    let ghoul = i32::from_be_bytes(*b"ugho");
+    let centre = path.last().unwrap().1[1].clone();
+    let mut made: Vec<(u64, f32, f32)> = Vec::new();
+    for (tick, units) in &path {
+        let corpses: Vec<_> = units.iter().filter(|u| u.type_id == ghoul).collect();
+        assert!(corpses.iter().all(|u| !u.alive && u.owner == 15));
+        if corpses.len() > made.len() {
+            let u = corpses[made.len()];
+            made.push((*tick, u.x - centre.x, u.y - centre.y));
+        }
+    }
+    let places = [
+        (0.0, 250.0),
+        (237.76, 77.25),
+        (146.95, -202.25),
+        (-146.95, -202.25),
+        (-237.76, 77.25),
+    ];
+    assert_eq!(made.len(), places.len(), "{made:?}");
+    for (i, (&(tick, x, y), (px, py))) in made.iter().zip(places).enumerate() {
+        let time = tick as f32 * 0.005;
+        assert!((time - 15.0 * i as f32).abs() < 0.1, "{made:?}");
+        assert!((x - px).abs() < 0.02 && (y - py).abs() < 0.02, "{made:?}");
+    }
+}
+
+/// SPEC-0034, "Items with attribute bonuses": a paladin at 300 life of 650
+/// with a Belt of Giant Strength (+6) has 369 of 800; the belt lost at a life
+/// of 0.5 leaves 1.
+#[test]
+fn item_attributes() {
+    let Some(mut game) = game(
+        "local item i\n    set a = CreateUnit(Player(0), 'Hpal', 0, 0, 0)\n    set t = CreateUnit(Player(0), 'Hpal', 600, 0, 0)\n    call SetUnitState(a, ConvertUnitState(0), 300.0)\n    call UnitAddItemById(a, 'bgst')\n    set i = UnitAddItemById(t, 'bgst')\n    call SetUnitState(t, ConvertUnitState(0), 0.5)\n    call RemoveItem(i)",
+        "",
+        |_| {},
+    ) else {
+        return;
+    };
+    let path = run(&mut game, 2);
+    let units = &path[0].1;
+    assert_eq!(units[0].max_life, 800.0);
+    assert!((units[0].life - 369.0).abs() < 0.1, "{}", units[0].life);
+    assert_eq!(units[0].attributes[0], 28);
+    assert_eq!(units[1].max_life, 650.0);
+    assert!((units[1].life - 1.0).abs() < 0.1, "{}", units[1].life);
+    assert_eq!(units[1].attributes[0], 22);
 }

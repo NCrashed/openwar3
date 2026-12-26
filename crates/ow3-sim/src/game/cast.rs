@@ -2676,6 +2676,7 @@ fn mirror_appear(s: &mut State, m: &mut Mirror) {
             u.strength = hero.strength;
             u.agility = hero.agility;
             u.intelligence = hero.intelligence;
+            u.item_bonus = hero.item_bonus;
         }
         s.timed_life.push((tick + lasts + SUMMON_OVER, e));
         let at = s.table.now;
@@ -3607,6 +3608,7 @@ fn resurrection(s: &mut State, h: u32, n: &crate::data::AbilityLevel, q: u32, an
     let count = f32::from_bits(n.data[0]) as usize;
     let raised: Vec<u32> = dead.iter().take(count).map(|d| d.1).collect();
     for (_, t) in dead.into_iter().take(count) {
+        super::graveyard::corpse_lost(s, t, q);
         if animate {
             super::table::animated(s, t);
             s.timed_life_q.push((add(q, n.duration), t));
@@ -4592,6 +4594,7 @@ fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLe
         s.table.summon_made = false;
         super::table::summon_taken_up(s, h, beetle);
     }
+    super::graveyard::corpse_lost(s, corpse, c.effect_q);
     super::table::beetles_corpse_removed(s, h, corpse);
     // It is a unit no more (c-SEA-4: 35748 of 181.531631 has no sight change at
     // the dusk of 200.199966).
@@ -4769,6 +4772,9 @@ fn cannibalize_heals(s: &mut State, h: u32, c: &Casting) {
         let rate = add(u.life.rate(), heal);
         u.life.retarget(rate);
         u.life.stamp = Some(clock);
+    }
+    if let Some(corpse) = c.target {
+        super::graveyard::corpse_lost(s, corpse, c.effect_q);
     }
     s.eating.insert(h, Eating {
         corpse: c.target,

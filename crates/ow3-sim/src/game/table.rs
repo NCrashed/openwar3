@@ -4511,6 +4511,22 @@ pub(super) fn powerup_used(state: &mut super::State, h: u32) {
     }
 }
 
+/// The attributes of hero `h` changed with an item it carries: their two parts
+/// (mana and life regeneration) are made anew, the old ones, the newest first,
+/// go at the end of the tick (c-SEA-4: the Crypt Lord's 98224, 98225 for 98041,
+/// 98040 at 235.070206).
+pub(super) fn item_attributes_changed(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let level = state.table.take_n(tick, 2, "hero level");
+    let mut old = entries(state, h)
+        .map(|e| std::mem::replace(&mut e.level, level))
+        .unwrap_or_default();
+    old.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+    for e in old {
+        state.table.defer(e, "hero level");
+    }
+}
+
 /// An item comes into a hero's inventory: its ability object, and for an
 /// item with charges a limit watch on them, kept (c-SBQ-1: the potion's
 /// 1242; c-SEA-1: the Blademaster's Town Portal scroll, AItp 27215 and
@@ -11574,6 +11590,37 @@ fn captain_walks_freed(
                 state.table.defer_at(tick + 6, e, "AI captain: walk");
             }
         }
+    }
+}
+
+/// A Graveyard makes a corpse (SPEC-0054, "Internal objects"; c-SEA-4: the
+/// ghoul of 235.035278, 98185 .. 98211): 27 objects, ten of them freed
+/// 0.0001 s later. Gives those kept with the corpse, in the order they go at
+/// its end, and the one of the Graveyard's hold.
+/// PROVISIONAL: the order at its end is not read, taken by a unit's.
+pub(super) fn graveyard_corpse_made(state: &mut super::State) -> (Vec<u32>, u32) {
+    let tick = state.table.now;
+    let entries = state.table.take_n(tick, 27, "graveyard: corpse");
+    for k in [20, 19, 22, 26, 25, 24, 11, 16, 12, 23] {
+        state.table.defer(entries[k], "graveyard: corpse");
+    }
+    let kept = [18, 17, 15, 14, 13, 10, 8, 7, 6, 5, 4, 9, 2, 3, 1, 0]
+        .map(|k| entries[k])
+        .to_vec();
+    (kept, entries[21])
+}
+
+/// A corpse let go by its Graveyard at queue time `q` goes `CORPSE_DECAY`
+/// later (SPEC-0054, "Losing a corpse").
+pub(super) fn graveyard_corpse_decays(state: &mut super::State, corpse: u32, q: u32) {
+    let gone = ow3_math::add(q, CORPSE_DECAY.to_bits());
+    let Some((at, list)) = entries(state, corpse).and_then(|e| e.dead_corpse.as_mut()) else {
+        return;
+    };
+    *at = gone;
+    let list = list.clone();
+    for e in list {
+        state.table.timed_w.push((gone, e, "unit death"));
     }
 }
 

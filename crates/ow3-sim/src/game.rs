@@ -57,6 +57,7 @@ mod facing;
 pub mod fog;
 pub mod follow;
 mod formation;
+mod graveyard;
 mod harvest;
 mod heroes;
 mod movement;
@@ -255,6 +256,9 @@ pub struct Unit {
     strength: i32,
     agility: i32,
     intelligence: i32,
+    /// The agility, intelligence and strength of these that the items it
+    /// carries give (SPEC-0034).
+    item_bonus: [i32; 3],
     /// A hero's experience and level (SPEC-0033); level 0 for others.
     xp: i64,
     level: i64,
@@ -670,6 +674,7 @@ pub(super) fn finish_construction(vm: &mut Vm, state: &Rc<RefCell<State>>, h: u3
         }
         let q = s.event_time.unwrap_or_else(|| s.timers.time());
         let released = table::construction_finished(s, h, c.builder, q);
+        graveyard::started(s, h, q, true);
         // A Human AI builder standing at it goes back to its town's mine by a
         // timer of 0.01 started here, in the tick whose step reaches it
         // (c-SEA-4: peasant 41459, due 51.869713, two ticks after its farm;
@@ -1234,6 +1239,8 @@ pub struct State {
     /// The automatic Carrion Beetles checks of heroes, by hero: the queue
     /// time of the next (`cast::beetle_checks_due`).
     beetle_checks: BTreeMap<u32, u32>,
+    /// The finished Graveyards and their corpses (SPEC-0054).
+    graveyards: graveyard::Graveyards,
     /// The timer checks of Cannibalize of the computer players' ghouls, by
     /// ghoul: the queue time of the next (`cast::cannibalize_checks_due`).
     cannibalize_checks: BTreeMap<u32, u32>,
@@ -1818,6 +1825,7 @@ impl State {
             picked_up: Vec::new(),
             picked_events: Vec::new(),
             beetle_checks: BTreeMap::new(),
+            graveyards: BTreeMap::new(),
             cannibalize_checks: BTreeMap::new(),
             eating: BTreeMap::new(),
             poisoned: BTreeMap::new(),
@@ -3229,6 +3237,7 @@ impl<'a> Game<'a> {
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(at));
             cast::beetle_checks_due(&mut self.state.borrow_mut(), Some(at));
             cast::cannibalize_checks_due(&mut self.state.borrow_mut(), Some(at));
+            graveyard::corpses_before(&mut self.state.borrow_mut(), Some(at));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
         }
         if let Some(at) = at {
@@ -3320,6 +3329,7 @@ impl<'a> Game<'a> {
             harvest::mines_left_before(&mut self.vm, &self.state, Some(fired.expiry));
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(fired.expiry));
             widgets::blight_checks_before(&mut self.state.borrow_mut(), Some(fired.expiry));
+            graveyard::corpses_before(&mut self.state.borrow_mut(), Some(fired.expiry));
             widgets::critters_before(&mut self.state.borrow_mut(), Some(fired.expiry));
             self.fire(fired);
             self.park();
@@ -3360,6 +3370,7 @@ impl<'a> Game<'a> {
         harvest::building_steps_before(&mut self.state.borrow_mut(), None);
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
+        graveyard::corpses_before(&mut self.state.borrow_mut(), None);
         // The critters' wanders due before a blight check come first (c-SEA-4:
         // nsea 40862's at 213.425217 before the ghouls' checks, their rates
         // freed after its order's records).

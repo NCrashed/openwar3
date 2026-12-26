@@ -11203,6 +11203,10 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
         let kept = state
             .unit(Some(h))
             .and_then(|u| u.attack)
+            // Not a swing at another target before its hit: that hit never
+            // comes (c-SEA-4: ghoul 42894, swinging at troll 35710 from
+            // 234.246918, its target dead at 234.616150: no hit at 234.641).
+            .filter(|a| a.target == t || !a.swinging(state))
             .filter(|_| !reaches(state, h, t));
         order(state, h, Order::Attack { target: t }, ORDER_ATTACK, point);
         set_attack_move(state, h, None);

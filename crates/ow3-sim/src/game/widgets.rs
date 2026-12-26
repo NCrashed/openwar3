@@ -34,7 +34,7 @@ use super::{
 const EVENT_PLAYER_UNIT_DEATH: i32 = 20;
 /// `PLAYER_STATE_RESOURCE_FOOD_CAP` and `PLAYER_STATE_RESOURCE_FOOD_USED`.
 const FOOD_CAP: i32 = 4;
-const FOOD_USED: i32 = 5;
+pub(super) const FOOD_USED: i32 = 5;
 /// The game generator the alarm of a new building draws (SPEC-0026).
 const ALARM: usize = 21;
 /// The game generator a new creep that can sleep draws (hub #15).
@@ -148,6 +148,27 @@ pub(super) enum Attribute {
     Intelligence,
 }
 
+impl Unit {
+    /// An attribute with the bonuses of the items it carries.
+    fn attribute(&self, attribute: Attribute) -> i32 {
+        match attribute {
+            Attribute::Strength => self.strength,
+            Attribute::Agility => self.agility,
+            Attribute::Intelligence => self.intelligence,
+        }
+    }
+
+    /// The part of it that items give.
+    fn attribute_bonus(&self, attribute: Attribute) -> i32 {
+        let [agility, intelligence, strength] = self.item_bonus;
+        match attribute {
+            Attribute::Strength => strength,
+            Attribute::Agility => agility,
+            Attribute::Intelligence => intelligence,
+        }
+    }
+}
+
 /// Sets an attribute of hero `h` (SPEC-0013, "Hero attributes"). Gives the
 /// life to set through [`set_unit_life`] when the hero dies of it.
 pub(super) fn set_attribute(
@@ -204,6 +225,40 @@ pub(super) fn set_attribute(
     {
         let now = state.event_time.unwrap_or_else(|| state.timers.time());
         super::attack::agility_changed(state, h, old, now);
+    }
+    None
+}
+
+/// Sets an attribute of hero `h` as an item's bonus or a value not `permanent`
+/// does: life with strength and mana with intelligence keep their part of the
+/// maximum, a whole number, the life at least 1 (SPEC-0034, "Items with
+/// attribute bonuses"; c-SEA-4: the Crypt Lord's 730.358 of 750 to 779 of 800
+/// at 235.070206).
+fn set_attribute_by_part(
+    state: &mut State,
+    h: Option<u32>,
+    attribute: Attribute,
+    value: i32,
+) -> Option<u32> {
+    let (life, mana) = state.unit(h).map(|u| (u.life, u.mana))?;
+    let old = [(life.value(), life.max), (mana.value(), mana.max)];
+    let dies = set_attribute(state, h, attribute, value);
+    if dies.is_some() {
+        return dies;
+    }
+    let part = |(value, max): (u32, u32), new: u32| {
+        ow3_math::floor(add(mul(ow3_math::div(value, max), new), 0.5f32.to_bits()))
+    };
+    let u = unit_mut(state, h).filter(|u| u.alive)?;
+    match attribute {
+        Attribute::Strength if u.life.max != old[0].1 => {
+            let life = part(old[0], u.life.max);
+            u.life.set(if f32::from_bits(life) < 1.0 { 1.0f32.to_bits() } else { life });
+        }
+        Attribute::Intelligence if u.mana.max != old[1].1 && f32::from_bits(old[1].1) > 0.0 => {
+            u.mana.set(part(old[1], u.mana.max));
+        }
+        _ => {}
     }
     None
 }
@@ -421,6 +476,8 @@ pub(super) fn create_unit_by_script(
     }
     // It enters the regions at the place it stands (SPEC-0049).
     super::regions::test_unit(state, h);
+    let now = state.timers.time();
+    super::graveyard::started(state, h, now, false);
     Some(h)
 }
 
@@ -660,6 +717,7 @@ pub(super) fn create_unit(
         strength: data.strength,
         agility: f32::from_bits(data.agility) as i32,
         intelligence: data.intelligence,
+        item_bonus: [0; 3],
         xp: 0,
         level: i64::from(is_hero(type_id)),
         skills: Vec::new(),
@@ -1360,6 +1418,7 @@ pub(super) fn kill_unit(
         super::movement::target_died(&mut state.borrow_mut(), h);
         super::table::target_died(&mut state.borrow_mut(), h);
         super::table::unit_died(&mut state.borrow_mut(), h);
+        super::graveyard::ended(&mut state.borrow_mut(), h);
     }
     if let (true, Some(h)) = (killed, h) {
         died(vm, state, h, killer);
@@ -1609,6 +1668,7 @@ pub(super) fn items_dropped(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 _ => Vec::new(),
             };
             super::table::item_drop_first(&mut s, h);
+            carried_attributes(&mut s, h, item, -1);
             held
         };
         unit_event(vm, state, h, EVENT_UNIT_DROP_ITEM);
@@ -1632,12 +1692,7 @@ pub(super) fn captain_items_picked(s: &mut State) {
         .partition(|&(h, _)| s.unit(Some(h)).is_some_and(|u| u.entries.captain_item.is_some()));
     s.picked_up = later;
     for (h, item) in now {
-        if !used_at_pick_up(s, h, item) {
-            if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
-                i.carried_by = Some(h);
-            }
-            super::table::item_picked(s, h, item);
-        }
+        taken_up(s, h, item);
         // With the captain on its way home it follows it.
         if super::table::captain_item_picked_home(s, h) {
             s.picked_events.push(h);
@@ -1672,10 +1727,22 @@ fn used_at_pick_up(s: &mut State, h: u32, item: u32) -> bool {
     if !s.data.powerups.contains(&type_id) || !s.unit(Some(h)).is_some_and(|u| u.alive) {
         return false;
     }
+    let gains = item_attributes(s, type_id, &[*b"AIim", *b"AIsm", *b"AIam", *b"AIxm"]);
+    attributes_gained(s, h, gains, false);
+    if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
+        i.life = 0;
+    }
+    super::table::powerup_used(s, h);
+    true
+}
+
+/// The agility, intelligence and strength (`DataA` to `DataC`) that the
+/// abilities of items of `type_id` with one of `codes` give.
+fn item_attributes(s: &State, type_id: i32, codes: &[[u8; 4]]) -> [i32; 3] {
     let mut gains = [0i32; 3];
     for a in s.data.item_abilities.get(&type_id).into_iter().flatten() {
         if let Some(d) = s.data.abilities.get(a)
-            && matches!(&d.code.to_be_bytes(), b"AIim" | b"AIsm" | b"AIam" | b"AIxm")
+            && codes.contains(&d.code.to_be_bytes())
             && let Some(l) = d.per_level.first()
         {
             for (g, v) in gains.iter_mut().zip(l.data) {
@@ -1683,30 +1750,58 @@ fn used_at_pick_up(s: &mut State, h: u32, item: u32) -> bool {
             }
         }
     }
-    let kinds = [Attribute::Agility, Attribute::Intelligence, Attribute::Strength];
-    for (attribute, gain) in kinds.into_iter().zip(gains).filter(|g| g.1 != 0) {
-        let Some(u) = s.unit(Some(h)) else { break };
-        let old = match attribute {
-            Attribute::Strength => u.strength,
-            Attribute::Agility => u.agility,
-            Attribute::Intelligence => u.intelligence,
-        };
-        let (mana, max) = (u.mana.value(), u.mana.max);
-        set_attribute(s, Some(h), attribute, old + gain);
-        // The mana keeps its part of the maximum, a whole number.
-        if matches!(attribute, Attribute::Intelligence)
-            && let Some(u) = unit_mut(s, Some(h))
-            && f32::from_bits(max) > 0.0
-        {
-            let kept = ow3_math::mul(ow3_math::div(mana, max), u.mana.max);
-            u.mana.set(ow3_math::floor(add(kept, 0.5f32.to_bits())));
-        }
+    gains
+}
+
+/// Hero `h` has reached `item`: it is used at once or goes into the
+/// inventory.
+fn taken_up(s: &mut State, h: u32, item: u32) {
+    if used_at_pick_up(s, h, item) {
+        return;
     }
     if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
-        i.life = 0;
+        i.carried_by = Some(h);
     }
-    super::table::powerup_used(s, h);
-    true
+    super::table::item_picked(s, h, item);
+    carried_attributes(s, h, item, 1);
+}
+
+/// Hero `h` took up `item` (`sign` 1) or lost it (-1): the attributes of its
+/// `AIab` abilities count while it is carried, apart from the hero's own
+/// (SPEC-0034, "Items with attribute bonuses").
+/// PROVISIONAL: a dead hero's loss of an item changes nothing.
+fn carried_attributes(s: &mut State, h: u32, item: u32, sign: i32) {
+    let Some(Object::Item(i)) = s.objects.get(&item) else {
+        return;
+    };
+    let gains = item_attributes(s, i.type_id, &[*b"AIab"]).map(|g| g * sign);
+    if gains == [0; 3] || !s.unit(Some(h)).is_some_and(|u| u.alive && is_hero(u.type_id)) {
+        return;
+    }
+    if let Some(u) = unit_mut(s, Some(h)) {
+        for (bonus, gain) in u.item_bonus.iter_mut().zip(gains) {
+            *bonus += gain;
+        }
+    }
+    attributes_gained(s, h, gains, true);
+    super::table::item_attributes_changed(s, h);
+}
+
+/// Hero `h` gets `gains` of agility, intelligence and strength, those of an
+/// item it `carried` or of a tome.
+/// PROVISIONAL: a tome's strength adds its difference to the life.
+fn attributes_gained(s: &mut State, h: u32, gains: [i32; 3], carried: bool) {
+    let kinds = [Attribute::Agility, Attribute::Intelligence, Attribute::Strength];
+    for (attribute, gain) in kinds.into_iter().zip(gains).filter(|g| g.1 != 0) {
+        let Some(old) = s.unit(Some(h)).map(|u| u.attribute(attribute)) else {
+            break;
+        };
+        if carried || matches!(attribute, Attribute::Intelligence) {
+            set_attribute_by_part(s, Some(h), attribute, old + gain);
+        } else {
+            set_attribute(s, Some(h), attribute, old + gain);
+        }
+    }
 }
 
 const EVENT_UNIT_PICKUP_ITEM: i32 = 86;
@@ -1728,12 +1823,7 @@ pub(super) fn items_picked(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     for (h, item) in all {
         if let Some(item) = item {
             let mut s = state.borrow_mut();
-            if !used_at_pick_up(&mut s, h, item) {
-                if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
-                    i.carried_by = Some(h);
-                }
-                super::table::item_picked(&mut s, h, item);
-            }
+            taken_up(&mut s, h, item);
         }
         super::begin_event(state);
         for registration in &registrations {
@@ -2144,6 +2234,9 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
             if let Some(h) = unit
                 && matches!(state.objects.get(&h), Some(Object::Unit(_)))
             {
+                let now = state.event_time.unwrap_or_else(|| state.timers.time());
+                super::graveyard::corpse_lost(&mut state, h, now);
+                super::graveyard::ended(&mut state, h);
                 super::table::unit_removed(&mut state, h);
                 super::obstacles::died(&mut state, h);
                 state.objects.remove(&h);
@@ -2227,7 +2320,7 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
     // by 15 a point and the mana by as much, to no less than 0, and
     // restarts mana regeneration the same way (PROVISIONAL: inferred).
     // Agility is kept for `GetHeroAgi` (PROVISIONAL: armor and damage
-    // still come from the type). There are no items, so no bonuses.
+    // still come from the type).
     for (declaration, attribute) in [
         (
             "native SetHeroStr takes unit whichHero, integer newStr, boolean permanent returns nothing",
@@ -2244,7 +2337,17 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
     ] {
         native!(add, state, declaration, |vm, state, args| {
             let h = handle(&args[0]);
-            let dies = set_attribute(&mut state.borrow_mut(), h, attribute, integer(&args[1]));
+            // The own value: the items' bonus stays on top (SPEC-0034).
+            let dies = {
+                let mut s = state.borrow_mut();
+                let bonus = s.unit(h).map_or(0, |u| u.attribute_bonus(attribute));
+                let value = integer(&args[1]) + bonus;
+                if matches!(args[2], Value::Boolean(false)) {
+                    set_attribute_by_part(&mut s, h, attribute, value)
+                } else {
+                    set_attribute(&mut s, h, attribute, value)
+                }
+            };
             if let Some(life) = dies {
                 set_unit_life(vm, state, h, life, None);
             }
@@ -2269,10 +2372,9 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
             let value = state
                 .borrow()
                 .unit(handle(&args[0]))
-                .map_or(0, |u| match attribute {
-                    Attribute::Strength => u.strength,
-                    Attribute::Agility => u.agility,
-                    Attribute::Intelligence => u.intelligence,
+                .map_or(0, |u| {
+                    let own = !matches!(args[1], Value::Boolean(true));
+                    u.attribute(attribute) - if own { u.attribute_bonus(attribute) } else { 0 }
                 });
             Ok(Some(Value::Integer(value)))
         });
@@ -2977,6 +3079,7 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
                     i.carried_by = Some(unit);
                 }
                 super::table::item_held(&mut s, item);
+                carried_attributes(&mut s, unit, item, 1);
             }
             Ok(Some(Value::Handle(made)))
         }
@@ -3032,8 +3135,11 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         |vm, state, args| {
             let mut state = state.borrow_mut();
             if let Some(h) = handle(&args[0])
-                && matches!(state.objects.get(&h), Some(Object::Item(_)))
+                && let Some(Object::Item(i)) = state.objects.get(&h)
             {
+                if let Some(hero) = i.carried_by {
+                    carried_attributes(&mut state, hero, h, -1);
+                }
                 state.objects.remove(&h);
                 state.items.retain(|&i| i != h);
             }

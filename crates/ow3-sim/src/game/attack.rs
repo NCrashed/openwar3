@@ -54,6 +54,14 @@ pub struct Attacking {
 }
 
 impl Attacking {
+    /// Whether its swing has started and its hit is still to come.
+    pub(super) fn swinging(&self, state: &State) -> bool {
+        self.resume.is_none_or(|r| r <= state.ticks)
+            && self.next >= state.ticks
+            && self.hit_at.is_some()
+            && f32::from_bits(self.swing_q) <= f32::from_bits(state.timers.time())
+    }
+
     /// The attack as a viewer sees it, for a unit of type `type_id`.
     pub(super) fn view(&self, state: &State, type_id: i32) -> super::AttackView {
         let weapon = weapon_for(state, type_id, Some(self.target)).unwrap_or_default();

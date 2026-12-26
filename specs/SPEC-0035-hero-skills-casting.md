@@ -34,6 +34,24 @@ s, the same in `Custom_V1`).
   objects: the ability, then one more. `c-SEA-1`, the Orc AI's
   Blademaster at 124.265144: Mirror Image (`AOmi`). The choice is the
   script's (its skill list was not read here).
+- A computer player's hero learns at a level-up in the same way, inside
+  the gain of experience itself. The order, all in one tick:
+  1. all levels of the gain are added, one skill point each, with their
+     attribute changes and the level effect;
+  2. the script is asked for a skill, once for each unspent point. Each
+     answer is learned at once, before the next question;
+  3. one hero level event for the whole gain.
+- `GetHeroLevelAI` in that question is the hero's level - unspent points
+  + 1. This is the new level when one point is unspent. After a gain of
+  two levels the script is asked for the lower number first.
+- If the chosen skill cannot be learned (no such ability of this hero,
+  no answer, the level rule or a requirement, highest level reached),
+  nothing is learned, the questions stop and the point stays. There is
+  no other try until the next level-up, which begins again with the
+  number of the skill missed.
+- Seen in `c-SEA-4` at 234.616150 (one level: asked once, number 2,
+  `AUts` learned at once, before the events of the kill). The cases of
+  several levels and of a refusal are read, not tested.
 
 Measured (test RYA): a paladin raised level by level with `SetHeroLevel`
 and, at each level, four attempts each of `AHhb` and `AHre`: the ability

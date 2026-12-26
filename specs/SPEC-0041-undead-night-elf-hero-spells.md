@@ -252,6 +252,52 @@ open.
   tasks, task order parameter, task target, ability target, six
   transients, a walk).
 
+### Spiked carapace (`AUts`, passive; crypt lord)
+
+Read in `c-SEA-4` (the learning, 234.616150) and in test map UTS1
+(vector `c-UTS1.carapace-hits.tsv`). Data per level (levels 1, 2, 3):
+`DataA` 0.15 / 0.25 / 0.35 (returned part), `DataB` 1 / 1 / 1 (factor on
+the damage received), `DataC` 3 / 5 / 7 (armor).
+
+- **Objects.** Learning takes two: the ability, and its buff (`BUts`) on
+  the hero itself. The buff lasts as long as the ability.
+- **Armor.** `DataC` is added to the hero's armor at the learning, in
+  the same tick, and is shown as a bonus (green "+7" beside the base 3
+  at level 3). It is a plain addition beside the armor from agility. A
+  new level takes the old value off, then adds the new one. `c-SEA-4`:
+  43213 goes from 4.2 to 7.5 armor, 3 from the ability and 0.3 from the
+  agility of level 2. UTS1, 100 chaos damage on a level 5 hero: 83.056
+  without the ability, 72.254 / 66.489 / 61.576 at levels 1 / 2 / 3.
+- **Which hits return damage.** The hit has a source that is an enemy
+  of the hero, is not marked ranged, and has damage type normal. The
+  attack type does not matter, and neither does whether it is an
+  attack: `UnitDamageTarget` with (attack no, ranged no, normal)
+  returns, with (attack yes, ranged yes, normal) does not. Fire and
+  enhanced damage return nothing. A rifleman's shots return nothing. A
+  paused hero still returns. An illusion returns nothing (read, not
+  tested).
+- **Amount.** `DataA` x the damage of the hit before armor and before
+  the attack type multiplier: 12 -> 1.8, 31 at level 3 -> 10.85, 100 ->
+  15. This holds for all 96 returns of the vector.
+- **Kind of the returned damage.** The source is the hero, the attack
+  type is `ATTACK_TYPE_NORMAL` (spells), the damage type is
+  `DAMAGE_TYPE_DEFENSIVE`; it is neither an attack nor ranged. The
+  attacker's armor does not reduce it (footman 2, knight 5: exact), the
+  type multiplier does: a paladin takes 0.75 of it (25 -> 3.75 ->
+  2.8125). An infernal (magic immune) loses no life and has no damage
+  event.
+- **Order within the hit.** All in one tick: the returned damage is
+  dealt first, with its damage event, then the hero loses the life of
+  the hit, reduced as usual (after `DataB`), with its own damage event.
+  If the returned damage kills the attacker, the hero is its killer and
+  the attacker's hit still lands.
+- **Call for help.** The returned damage is ordinary damage to the
+  attacker: it makes the attacker call for help against the hero (the
+  usual 3.0 s pause between offers), before the hero's own call for the
+  hit. In UTS1 a second footman 640 away was offered the hero at the
+  first return and came to attack; the one beside a hero without the
+  ability never came. No return on a magic immune attacker, no call.
+
 ## Edge cases
 
 - Several spells (death coil, frost nova, mana burn, entangling roots,
@@ -280,6 +326,9 @@ open.
   units of `Player(15)`) and RYM (carrion swarm, mana burn, fan of
   knives against paused units of `Player(1)`; entangling roots against
   `Player(15)`) on 1.27b under Wine, 2026-10-21.
+- Test map UTS1 (Crypt Lords of level 5 against footmen, a knight, a
+  rifleman, a paladin and an infernal; script damage of several types)
+  on 1.27b under Wine, 2026-12-26.
 
 ## Verification
 
@@ -287,3 +336,5 @@ open.
    the other 50; all 80 ticks after the order.
 2. Entangling roots: 15 damage nine times one second apart, the first
    172 ticks after the order.
+3. Spiked carapace level 1, a footman's hit of 12 before armor: the
+   footman loses 1.8, then the hero loses 12 reduced by its armor.

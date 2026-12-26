@@ -988,10 +988,46 @@ measured at their borders, and lumber was not tested.
 **Placed again at a delivery and at a mine exit.** At each delivery of
 gold and each time a worker comes out of a gold mine, the worker is
 placed again at its own position by the occupied-ground rule of
-SPEC-0013 ("Position"). It stays where it is unless its footprint
-overlaps the footprint of a standing unit. If it does, it moves to the
-first free cell of the ring search around its own cell, at the centre
-of that cell, with velocity 0 and its path dropped, in the same update.
+SPEC-0013 ("Position"). It stays where it is unless a cell of its
+footprint is closed. If one is, it moves to the first free cell of the
+ring search around its own cell, at the centre of that cell, with
+velocity 0 and its path dropped, in the same update.
+
+At a delivery the cells are tested with the ground kind, as for an
+ordinary walking unit, although the worker is in the gathering cycle
+(before and after the delivery its checks use the gathering kind only).
+So these close a cell:
+
+- terrain and the closed cells of a building;
+- the footprint of any other unit with ordinary cells, whether it stands
+  or walks.
+
+These do not: the open margin of a building, and a worker in the
+gathering cycle (its cells carry only the kind for placing buildings,
+"Which cells a gathering worker's checks meet").
+
+Read cell by cell in `c-SEA-4`, 234.770828. Peon 43261 (class 1)
+delivers its lumber at the War Mill from (8548.60, 8792.81), cell
+(651, 658), footprint (650..651, 657..658). Headhunter 43593 (class 2)
+walks past for its captain at 270 per second. After its step of this
+update it is at (8501.20, 8781.74), footprint (648..650, 657..659).
+
+- Cell (650, 657) is closed by the headhunter, so the place is not free.
+  The same four cells tested with the gathering kind, in the same
+  update, were all open: the headhunter's cells do not carry that kind.
+- Ring 1: (651, 657) is closed by the headhunter; (652, 657),
+  (652, 658), (652, 659) by the closed cells of the War Mill, column
+  652; (651, 659), (650, 659), (650, 658), (650, 657) by the headhunter.
+- Ring 2: its first cell (650, 656) is free, although cells of its
+  footprint lie on the War Mill's margin. The peon is put at
+  (8528, 8720), 75.7 away, and searches its walk to the tree from there
+  at its next update (vectors
+  `c-SEA-4.peon43261-placing-234.770828.tsv`,
+  `c-SEA-4.peon43261-walk-234.77-238.97.tsv`).
+
+Peon 43345 at the same War Mill (202.098770) was tested the same way;
+only the margin and its own cells were there, and it stayed.
+
 Measured in replay `c-SEA-1`:
 
 - peon 11229 (class 1) ends its walk back at (9018.85, 8883.93), path
@@ -1004,14 +1040,15 @@ Measured in replay `c-SEA-1`:
 - this is the only moved one of 122 deliveries and 119 mine exits of
   the replay up to 129 s
   (`game-data/1.27b/replays/c-SEA-1.worker-replacements.tsv`).
-- a unit that has started a walk does not count, even while it still
-  turns in place with velocity 0. Peon 11089 (class 1) delivers at
+- a worker in the gathering cycle does not count. Peon 11089 (class 1) delivers at
   161.273666 at (8981.48, 8892.96), cell (664, 661). Peon 11229 (class
   1) stands on (8976.00, 8912.00), cell (664, 662), and its footprints
   overlap 11089's in row 661. But 11229 searched its walk to the mine at
-  161.213791 and is still turning. 11089 is not moved
-  (`game-data/1.27b/replays/c-SEA-1.peon11089-deliver-161.tsv`). Whether
-  a gathering worker would count without a walk was not read.
+  161.213791 and is still turning, so it is in the cycle. 11089 is not
+  moved (`game-data/1.27b/replays/c-SEA-1.peon11089-deliver-161.tsv`).
+  An earlier version of this text explained it by the started walk; the
+  case of 43261 above shows that a walking unit does count. The cell
+  kinds of 11229 were not read here, they follow from the rule.
 
 Cells are numbered from the map's lower left corner (world =
 `32 * cell - 12288` on this map).

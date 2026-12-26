@@ -98,8 +98,9 @@ carries.
 - The melee AI's next hand-out of work (SPEC-0029) gives them new orders on
   the way as to any worker.
 - A computer player's peon with no order checks 0.02 s after its last order
-  ended whether there is something to repair. Here the burrow was damaged
-  (591.96 of 600), so all four went back to it with order 852024.
+  ended whether there is something to repair (SPEC-0056). Here the burrow
+  was damaged (591.96 of 600), so all four went back to it with order
+  852024.
 
 ## Edge cases
 

@@ -5174,14 +5174,19 @@ fn ai_tree_list_check(state: &mut State, worker: u32) {
     }
 }
 
-/// `AddAssault(qty, id)` of `player`'s AI: its units of type `id` not yet in
-/// the attack group join it, the newest first, until the group has `qty` of
-/// them; each leaves the defense group and is ordered to the attack
-/// captain at once (c-SEA-4: the Human Blood Mage, then footmen 42667 and
-/// 41519 at 133.765869). True when the group has `qty` of them or none is
-/// left outside (c-SEA-4: four ghouls for six at 162.43).
-/// PROVISIONAL: a worker at work is left outside; the game takes some and
-/// sends others back with their load first, not modelled.
+/// `AddAssault(qty, id)` of `player`'s AI (SPEC-0027, "Which units
+/// `AddAssault` takes"): its units of type `id` in the attack group count
+/// first, whatever they do; then the others, the newest first, leave the
+/// defense group, join it and are ordered to the attack captain at once
+/// (c-SEA-4: the Human Blood Mage, then footmen 42667 and 41519 at
+/// 133.765869), one below half of its life passed over and one with a load
+/// sent home, not counted; last each one below half of its life outside
+/// counts without an order (c-SEA-4: ghoul 33702 with 125 of 330 at
+/// 254.429947). True when `qty` are counted.
+/// PROVISIONAL: the melee AI's `SetIgnoreInjured(true)` is taken as given; a
+/// member below half of its life leaving the group, a member with a load, the
+/// orders and the class passed over and the types with two forms are not
+/// built.
 fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
     let key = player + table::ATTACK_CAPTAIN;
     let members = state
@@ -5192,6 +5197,7 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
         .unwrap_or_default();
     let of_type = |state: &State, h: u32| state.unit(Some(h)).is_some_and(|u| u.type_id == id);
     let have = members.iter().filter(|&&h| of_type(state, h)).count();
+    let mut need = qty.saturating_sub(have);
     let outside: Vec<u32> = state
         .units
         .iter()
@@ -5203,22 +5209,22 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
                 .unit(Some(h))
                 .is_some_and(|u| u.owner == player && u.alive && !u.hidden)
         })
-        // Nor one on Cannibalize (c-SEA-4: ghoul 43329 at 198.431396, not in
-        // the group at 201.095856 either).
-        .filter(|&h| {
-            !state.unit(Some(h)).is_some_and(|u| {
-                u.casting
-                    .is_some_and(|c| c.order_id == cast::CANNIBALIZE_ORDER)
-            })
-        })
         .collect();
-    // The newest first; one carrying a load is sent home with it and joins
-    // later (c-SEA-4: the Undead AddAssault(6, ugho) of 159.432495, two
-    // joining, four sent home with their lumber).
-    let wanted = qty.saturating_sub(have);
-    let taken: Vec<u32> = outside.iter().copied().take(wanted).collect();
-    let mut joined = 0;
-    for &h in &taken {
+    let injured = |state: &State, h: u32| {
+        state.unit(Some(h)).is_some_and(|u| {
+            f32::from_bits(u.life.value()) < f32::from_bits(mul(u.life.max, 0.5f32.to_bits()))
+        })
+    };
+    // One carrying a load is sent home with it and joins later (c-SEA-4: the
+    // Undead AddAssault(6, ugho) of 159.432495, two joining, four sent home
+    // with their lumber).
+    for &h in &outside {
+        if need == 0 {
+            return true;
+        }
+        if injured(state, h) {
+            continue;
+        }
         if harvest::carried(state, h).is_some_and(|(_, n)| n > 0) {
             let walking = state
                 .unit(Some(h))
@@ -5240,10 +5246,10 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
             state.ai_path_priority.insert(h);
         } else {
             assault_joined(state, h, player, key);
-            joined += 1;
+            need -= 1;
         }
     }
-    have + joined >= qty || (joined == taken.len() && outside.len() == taken.len())
+    need <= outside.iter().filter(|&&h| injured(state, h)).count()
 }
 
 /// Unit `h` joins its player's attack group `key`.

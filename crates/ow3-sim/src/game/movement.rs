@@ -8410,8 +8410,28 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
     let mut acquired = Vec::new();
     // Where each check's acquisitions start in `acquired`.
     let mut marks: Vec<(usize, u32)> = Vec::new();
+    // A captain told by a check of this batch gave its members a target.
+    let mut told = false;
     for (expiry, _, h, check) in due {
         marks.push((acquired.len(), expiry));
+        // One offered a target since looks for a better one, its period that with a
+        // target (SPEC-0027, "A member's own acquisition starts the step too";
+        // c-SEA-4: ghoul 42460 at 271.884827).
+        let offered = (told && matches!(check, Check::Idle { .. } | Check::AttackMove { .. }))
+            .then(|| super::table::attack_target_of(state, h))
+            .flatten();
+        let check = offered.map_or(check, |current| Check::Attacking { current });
+        if offered.is_some()
+            && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        {
+            let (half, one) = (add(expiry, HALF), add(expiry, ONE));
+            if let Some(a) = u.attack_move.as_mut().filter(|a| a.next_check == half) {
+                a.next_check = one;
+            }
+            if u.next_acquire == half {
+                u.next_acquire = one;
+            }
+        }
         // An idle unit's check reads its next delay when it fires: one that a
         // call of an earlier check gave a target runs on 1.0 s (c-SBJ-1: ogre
         // 4, taken by kobold 8's call at 9.919998, its next check at
@@ -8589,6 +8609,24 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             let from = expiry.unwrap_or(add(state.move_clock, crate::timers::TICK));
             if !engaged {
                 react_until(state, h, add(from, delay));
+            }
+            // A member of an attack captain's group tells its captain, after its own
+            // records and before the next check.
+            // PROVISIONAL: the captain near its home while it retreats, and one with
+            // SetGroupsFlee whose group is too weak, are not built.
+            let key = super::table::captain_key(state, h).filter(|k| {
+                *k >= super::table::ATTACK_CAPTAIN
+                    && state.table.attack_members.get(k).is_some_and(|m| m.contains(&h))
+                    && state.table.attack_targets.get(k) != Some(&target)
+            });
+            if let Some(key) = key {
+                state.check_times = vec![(h, expiry.unwrap_or(from))];
+                state.table_at(from);
+                super::table::acquired(state, h);
+                state.record_only.push(h);
+                captain_call_step(state, key, target, from);
+                state.table.now = tick;
+                told = true;
             }
             acquired.push(h);
             // A creep calls its camp (SPEC-0030), in the order of

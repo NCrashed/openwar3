@@ -198,7 +198,7 @@ const PI: u32 = 0x4049_0FDB;
 const TWO_PI: u32 = 0x40C9_0FDB;
 const ONE: u32 = 0x3F80_0000;
 /// pi / 180.
-pub(super) const DEGREES: u32 = 0x3C8E_FA35;
+const DEGREES: u32 = 0x3C8E_FA35;
 const SIGN: u32 = 0x8000_0000;
 
 fn real_of(bits: u32) -> f32 {
@@ -10702,10 +10702,14 @@ pub(super) fn group_of(state: &State, h: u32) -> Option<usize> {
 /// had all its updates yet, at its update before (SPEC-0021, "Occupied
 /// cells").
 pub(super) fn held_at(state: &State, h: u32, m: &Moving) -> [u32; 2] {
-    match state.start_origins.get(&h) {
-        Some(&before) if cluster_pending(state, h) => before,
-        _ => m.origin,
-    }
+    held_before(state, h).unwrap_or(m.origin)
+}
+
+/// The place whose cells member `h` of a group covers while its cluster has updates to
+/// come in this tick: the one it had before its own.
+pub(super) fn held_before(state: &State, h: u32) -> Option<[u32; 2]> {
+    let before = state.start_origins.get(&h).copied()?;
+    cluster_pending(state, h).then_some(before)
 }
 
 /// The velocity of moving unit `h` as the others see it during the

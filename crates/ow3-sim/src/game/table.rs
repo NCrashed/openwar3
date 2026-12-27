@@ -13276,9 +13276,8 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
                 captain_meets_hall(state, key, centre);
                 continue;
             }
-            // Not built: the test 00 of SPEC-0027, an enemy its player does not see. The
-            // game takes 40672 as the Undead captain's next target at 170.000000, which
-            // no unit of that player sees here before 170.23.
+            // Not built: the test 00 of SPEC-0027, an enemy invisible to the player, as nmrm
+            // 36371 with Shadowmeld at 266.000000 of c-SEA-4 (asleep, it is refused anyway).
             if all {
                 state.table.attack_offered.remove(&(key, enemy));
             }

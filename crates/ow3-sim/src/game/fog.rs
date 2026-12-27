@@ -31,10 +31,10 @@ pub const MASKED: u8 = 0;
 pub const FOGGED: u8 = 1;
 pub const VISIBLE: u8 = 2;
 
-/// Ticks between two updates of the fog (0.4 s), and the residue of the
-/// ticks they come at.
-const UPDATE_TICKS: u64 = 80;
-const PHASE: u64 = 1;
+/// The time between two updates of the fog, 0.4 s: a repeating timer of the event
+/// queue, each due time the one before plus this (SPEC-0032, "Updates"; c-SEA-4:
+/// 169.998169 and 170.398163).
+const UPDATE_STEP: u32 = 0x3ECC_CCCD;
 /// The largest radius in cells.
 const MOST: i32 = 14;
 /// 1 / 128 and 0.5 as bit patterns of reals.
@@ -58,6 +58,8 @@ pub struct Fog {
     /// `FogEnable` and `FogMaskEnable`.
     pub enabled: bool,
     pub mask_enabled: bool,
+    /// The due time of the last update.
+    time: u32,
 }
 
 impl Default for Fog {
@@ -71,6 +73,7 @@ impl Default for Fog {
             modifiers: Vec::new(),
             enabled: true,
             mask_enabled: true,
+            time: 0,
         }
     }
 }
@@ -257,13 +260,15 @@ fn heights(state: &State) -> Vec<i32> {
     height
 }
 
-/// The fog update of this tick, if there is one: in the ticks `k` with
-/// `k - 1` a multiple of 80. Visible cells turn fogged, then the running
+/// The fog update of this tick, if one is due in it. Visible cells turn fogged, then the running
 /// modifiers set their cells, before and after the units' reveals.
 pub(super) fn tick(state: &mut State) {
-    if state.ticks % UPDATE_TICKS != PHASE {
+    let next = add(state.fog.time, UPDATE_STEP);
+    let end = add(state.move_clock, crate::timers::TICK);
+    if f32::from_bits(next) > f32::from_bits(end) {
         return;
     }
+    state.fog.time = next;
     let (w, h) = state.fog.size;
     if w == 0 || h == 0 {
         return;
@@ -834,7 +839,7 @@ mod tests {
     }
 
     fn update(state: &mut State) {
-        state.ticks = (state.ticks / UPDATE_TICKS + 1) * UPDATE_TICKS + PHASE;
+        state.move_clock = add(state.fog.time, UPDATE_STEP);
         tick(state);
     }
 

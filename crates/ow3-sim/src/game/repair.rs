@@ -178,6 +178,9 @@ pub(super) fn passes_due(state: &mut State, before: Option<u32>) {
 }
 
 /// The repair pass of computer player `player` at queue time `q`.
+/// The kept repairer stays while it has no order or gathers. One in a burrow is
+/// forgotten and the pass ends (c-SEA-4: 42556 at 271.999237). A new one is looked
+/// for newest first (43345 at 273.998932, back with its lumber).
 /// PROVISIONAL: what it does when the player cannot pay, and with a repairer in
 /// its mine, is not read; neither gets an order here.
 fn pass(state: &mut State, player: i32, q: u32) {
@@ -185,23 +188,35 @@ fn pass(state: &mut State, player: i32, q: u32) {
     if kept.is_some_and(|h| movement::repaired_by(state, h).is_some()) {
         return;
     }
-    let ready = |state: &State, h: u32| {
+    let own = |h: u32| {
         ability_of(state, h).is_some()
             && state.unit(Some(h)).is_some_and(|u| u.owner == player)
-            && (has_no_order(state, h) || super::harvest::gathers(state, h))
     };
+    let gathers =
+        |h: u32| super::harvest::gathers(state, h) || super::harvest::returning(state, h);
+    let hidden = |h: u32| state.unit(Some(h)).is_some_and(|u| u.hidden);
+    if kept.is_some_and(|h| own(h) && super::burrow::holds(state, h)) {
+        state.repairs.repairers.remove(&player);
+        return;
+    }
     let repairer = kept
-        .filter(|&h| ready(state, h))
-        .or_else(|| state.units.iter().copied().find(|&h| ready(state, h)));
+        .filter(|&h| own(h) && (has_no_order(state, h) || gathers(h)))
+        .or_else(|| {
+            state.units.iter().rev().copied().find(|&h| {
+                own(h)
+                    && !hidden(h)
+                    && (has_no_order(state, h) || gathers(h) || movement::walks_to_point(state, h))
+            })
+        });
     let Some(h) = repairer else {
         state.repairs.repairers.remove(&player);
         return;
     };
     state.repairs.repairers.insert(player, h);
     let mut best: Option<(f32, u32)> = None;
-    for &b in &state.units {
+    for &b in state.units.iter().rev() {
         let Some(t) = state.unit(Some(b)).filter(|t| {
-            t.alive && t.owner == player && t.construction.is_none()
+            t.alive && !t.hidden && t.owner == player && t.construction.is_none()
         }) else {
             continue;
         };

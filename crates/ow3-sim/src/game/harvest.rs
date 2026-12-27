@@ -504,6 +504,22 @@ pub(super) fn work_left(state: &mut State, h: u32) -> Option<Harvest> {
     left
 }
 
+/// Worker `h` leaves its work for a repair and keeps what it carries (SPEC-0056;
+/// c-SEA-4: peon 43345 with 10 lumber at 273.998932).
+pub(super) fn work_left_with_load(state: &mut State, h: u32) {
+    let carry = work_left(state, h).and_then(|g| g.carry);
+    if carry.is_some() {
+        set(
+            state,
+            h,
+            Some(Harvest {
+                carry,
+                ..Harvest::default()
+            }),
+        );
+    }
+}
+
 /// Worker `h` has the work `left` again that `work_left` took from it, without
 /// the pace of its gold trips (c-SEA-4: peons 42416 and 42626 at 190 from
 /// 256.613525, at 181 and 175 before the burrow).
@@ -815,7 +831,8 @@ fn walk_to_work(state: &mut State, h: u32) -> bool {
     movement::harvest_order(state, h, Order::Gather { target }, ORDER_HARVEST, at)
 }
 
-fn returning(state: &State, h: u32) -> bool {
+/// Whether worker `h` carries its load back.
+pub(super) fn returning(state: &State, h: u32) -> bool {
     state
         .unit(Some(h))
         .and_then(|u| u.movement)

@@ -102,6 +102,11 @@ impl Battle {
 
 pub(super) type Burrows = BTreeMap<u32, Burrow>;
 
+/// Whether peon `peon` sits in a burrow.
+pub(super) fn holds(state: &State, peon: u32) -> bool {
+    state.burrows.values().any(|b| b.inside.contains(&peon))
+}
+
 fn real(bits: u32) -> f32 {
     f32::from_bits(bits)
 }

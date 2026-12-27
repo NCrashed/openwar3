@@ -2804,6 +2804,15 @@ pub(super) fn repair_order(state: &mut State, h: u32, building: u32) {
     }
 }
 
+/// Whether `h` walks to a point, on a move or an attack-move without a target.
+pub(super) fn walks_to_point(state: &State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        u.attack.is_none()
+            && u.movement
+                .is_some_and(|m| m.ordered() && matches!(m.order, Order::Point))
+    })
+}
+
 /// Worker `h` is sent to repair `building` by its computer player: it leaves its
 /// gathering, placed again off ground another unit holds (SPEC-0056; c-SEA-4: peon
 /// 42556 at 263.995483).
@@ -2811,8 +2820,8 @@ pub(super) fn repair_order_by_ai(state: &mut State, h: u32, building: u32) {
     let Some(at) = position_of(state, building) else {
         return;
     };
-    if super::harvest::gathers(state, h) {
-        super::harvest::work_left(state, h);
+    if super::harvest::gathers(state, h) || super::harvest::returning(state, h) {
+        super::harvest::work_left_with_load(state, h);
         let clock = order_clock(state);
         halt_at(state, h, clock);
         super::harvest::replace(state, h);

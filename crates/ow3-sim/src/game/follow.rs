@@ -133,6 +133,9 @@ pub struct Follow {
     /// The unit stopped near W and turned to it: it stands one more update
     /// before W moves on (c-SEA-1: wisp 10114 at 63.683 and 63.713).
     at_w: bool,
+    /// The last look-ahead that met nothing while the unit only turned, outside
+    /// its propWin: the tick, the position and the point walked to, in cells.
+    turned_free: Option<(u64, [u32; 2], [u32; 2])>,
     /// A chase whose path ended: it arrives at its next update.
     end_blocked: bool,
     /// A worker at the end of its path to a mine, turning to it: its stop
@@ -900,6 +903,8 @@ struct Shared<'a> {
     captain_group: bool,
     /// That group walks in formation, more than one of it near enough to each other.
     formation: bool,
+    /// Its propWin (SPEC-0018), in radians.
+    window: u32,
     /// The cell of the item it walks to, where its local search ends.
     item: Vec<(i32, i32)>,
 }
@@ -1297,6 +1302,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
             advance: false,
             at_w: false,
             new_group: held.is_some(),
+            turned_free: None,
             end_blocked: false,
             turning_in: false,
             from_entry,
@@ -1386,6 +1392,10 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         .unwrap_or_default();
     let group = super::movement::group_of(state, walker.handle);
     let kind = move_kind(state, walker.handle);
+    let window = state
+        .unit(Some(walker.handle))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .map_or(0, |t| mul(t.prop_window, super::movement::DEGREES));
     let mut shared = Shared {
         attacked,
         budget: &mut state.budget,
@@ -1415,6 +1425,7 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         captain_group,
         formation,
         item: item_cells,
+        window,
         group,
         kind,
         // After a push the end of its walk is its arrival too (c-SEA-2: peon
@@ -2269,6 +2280,23 @@ fn decide(
         follow.target = farthest_seen(&searched, at, &follow.local, follow.target, class);
     }
     let target = follow.local[follow.target];
+    // A unit that only turns, outside its propWin, after a free look-ahead at its
+    // last update does not wait for a member of its own group: it checks again
+    // when it can move (c-SEA-4: the Blood Mage at 268.606720, footman 41519 in
+    // its way there since 268.576874, blocked at 268.636566). Other units and
+    // cells close its way as always (the Crypt Lord at 207.103363).
+    // PROVISIONAL: read on this one.
+    let (dx, dy) = (
+        sub(to_world(target)[0], walker.here[0]),
+        sub(to_world(target)[1], walker.here[1]),
+    );
+    let off = super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
+    let turning = real(off).abs() >= real(shared.window);
+    let kept = turning
+        && follow
+            .turned_free
+            .is_some_and(|(then, a, t)| then + 8 > tick && a == at && t == target);
+    follow.turned_free = None;
     // The look-ahead check sees every unit.
     shared.events.push(PathEvent {
         tick,
@@ -2287,6 +2315,7 @@ fn decide(
         .collect();
     if failing.is_empty() {
         follow.patience = 0;
+        follow.turned_free = turning.then_some((tick, at, target));
         return Steer::Walk(to_world(target));
     }
     // A walk to a building blocked where it touches the building arrives
@@ -2352,6 +2381,10 @@ fn decide(
                     shared
                         .events
                         .push(event(PathEventKind::MadeWait, b, walker.handle));
+                }
+                _ if same_group && kept => {
+                    follow.turned_free = Some((tick, at, target));
+                    return Steer::Walk(to_world(target));
                 }
                 _ => {
                     follow.wait = WAIT - 1;

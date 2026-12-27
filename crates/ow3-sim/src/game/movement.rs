@@ -198,7 +198,7 @@ const PI: u32 = 0x4049_0FDB;
 const TWO_PI: u32 = 0x40C9_0FDB;
 const ONE: u32 = 0x3F80_0000;
 /// pi / 180.
-const DEGREES: u32 = 0x3C8E_FA35;
+pub(super) const DEGREES: u32 = 0x3C8E_FA35;
 const SIGN: u32 = 0x8000_0000;
 
 fn real_of(bits: u32) -> f32 {

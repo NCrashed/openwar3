@@ -3576,12 +3576,17 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
         })
         .unwrap_or_default();
     let kept = state.table.take(tick, "AI assault: kept");
-    if let Some(e) = entries(state, h) {
-        e.assault_kept.push(kept);
-    }
+    // Its old captain's member record goes first (c-SEA-4: footman 43219's
+    // 72636 of 151.763442 at 262.761932).
+    let former = entries(state, h)
+        .map(|e| std::mem::replace(&mut e.assault_kept, vec![kept]))
+        .unwrap_or_default();
     let head = state.table.take_n(tick, 3, "AI assault: order");
     let parts = state.table.take_n(tick, 13, "AI assault: move");
     walk_made_at_order(state, h);
+    for e in former {
+        state.table.defer(e, "AI assault: kept");
+    }
     if let Some(kept) = entries(state, h).and_then(|e| e.guard_kept.take()) {
         state.table.defer(kept, "computer unit");
     }

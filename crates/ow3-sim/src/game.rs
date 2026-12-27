@@ -5235,18 +5235,33 @@ fn ai_worker_idle(state: &mut State, h: u32) {
 /// counts without an order (c-SEA-4: ghoul 33702 with 125 of 330 at
 /// 254.429947). True when `qty` are counted.
 /// PROVISIONAL: the melee AI's `SetIgnoreInjured(true)` is taken as given; a
-/// member below half of its life leaving the group, a member with a load, the
-/// orders and the class passed over and the types with two forms are not
-/// built.
+/// member with a load, the orders and the class passed over and the types with
+/// two forms are not built.
 fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
     let key = player + table::ATTACK_CAPTAIN;
-    let members = state
+    let of_type = |state: &State, h: u32| state.unit(Some(h)).is_some_and(|u| u.type_id == id);
+    let injured = |state: &State, h: u32| {
+        state.unit(Some(h)).is_some_and(|u| {
+            f32::from_bits(u.life.value()) < f32::from_bits(mul(u.life.max, 0.5f32.to_bits()))
+        })
+    };
+    let mut members = state
         .table
         .captain_members
         .get(&key)
         .cloned()
         .unwrap_or_default();
-    let of_type = |state: &State, h: u32| state.unit(Some(h)).is_some_and(|u| u.type_id == id);
+    // A member below half of its life goes to the defense captain first, no
+    // hero (c-SEA-4: footmen 43219 and 42667 at 262.761841).
+    let leaving: Vec<u32> = members
+        .iter()
+        .copied()
+        .filter(|&h| of_type(state, h) && injured(state, h) && !crate::data::is_hero(id))
+        .collect();
+    members.retain(|h| !leaving.contains(h));
+    for h in leaving {
+        captain_changed(state, h, key, player);
+    }
     let have = members.iter().filter(|&&h| of_type(state, h)).count();
     let mut need = qty.saturating_sub(have);
     let outside: Vec<u32> = state
@@ -5261,11 +5276,6 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
                 .is_some_and(|u| u.owner == player && u.alive && !u.hidden)
         })
         .collect();
-    let injured = |state: &State, h: u32| {
-        state.unit(Some(h)).is_some_and(|u| {
-            f32::from_bits(u.life.value()) < f32::from_bits(mul(u.life.max, 0.5f32.to_bits()))
-        })
-    };
     // One carrying a load is sent home with it and joins later (c-SEA-4: the
     // Undead AddAssault(6, ugho) of 159.432495, two joining, four sent home
     // with their lumber).
@@ -5303,7 +5313,7 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
             // Its walk is the order's (`table::ai_assault_return`).
             state.ai_path_priority.insert(h);
         } else {
-            assault_joined(state, h, player, key);
+            captain_changed(state, h, player, key);
             need -= 1;
         }
     }
@@ -5346,10 +5356,13 @@ fn remove_injuries(state: &mut State, player: i32) {
     table::member_record_renewed(state, h);
 }
 
-/// Unit `h` joins its player's attack group `key`.
-fn assault_joined(state: &mut State, h: u32, player: i32, key: i32) {
-    if let Some(members) = state.table.captain_members.get_mut(&player) {
-        members.retain(|&m| m != h);
+/// Unit `h` leaves the captain's group `from` for `key`, ordered to that
+/// captain at once.
+fn captain_changed(state: &mut State, h: u32, from: i32, key: i32) {
+    for groups in [&mut state.table.captain_members, &mut state.table.attack_members] {
+        if let Some(group) = groups.get_mut(&from) {
+            group.retain(|&m| m != h);
+        }
     }
     state.table.ai_captain_moves.retain(|&(_, m)| m != h);
     state.table.captain_in_range.remove(&h);
@@ -5361,7 +5374,11 @@ fn assault_joined(state: &mut State, h: u32, player: i32, key: i32) {
         .or_default()
         .insert(0, h);
     state.table.ai_captain_moves.push((u32::MAX, h));
-    let Some(place) = state.ai_captain_places.get(&key).copied() else {
+    // Where the captain is now (c-SEA-4: the Human defense captain on its way
+    // at 262.761841).
+    let Some(place) = base::agent_place(state, key)
+        .or_else(|| state.ai_captain_places.get(&key).copied())
+    else {
         return;
     };
     let type_id = state.unit(Some(h)).map_or(0, |u| u.type_id);

@@ -51,7 +51,7 @@ fn place(state: &State, h: u32) -> Option<[u32; 2]> {
 }
 
 /// The place of the agent of captain `key` now.
-fn agent_place(state: &State, key: i32) -> Option<[u32; 2]> {
+pub(super) fn agent_place(state: &State, key: i32) -> Option<[u32; 2]> {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     state
         .captain_agents

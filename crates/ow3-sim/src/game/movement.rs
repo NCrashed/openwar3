@@ -8808,14 +8808,14 @@ fn prefers_by(
 /// The parts of the rating of SPEC-0048 that our games use, in its
 /// order, each larger where the candidate ranks lower (a flag 0 or 1, the
 /// level part 15 less the level).
-type Key = [u8; 30];
+type Key = [u8; 35];
 
 /// The rating of enemy `other` by unit `h` (SPEC-0048) with `current` its
 /// target, and the squared distance between their centres; `threat`
 /// tells whom `other` attacks (0 `h`, 1 an ally of `h`, 2 else).
 ///
-/// PROVISIONAL: of lists D and E only the damage multiplier of part 2 is done; the unidentified states of parts
-/// 1, 4, 11 and 37 are taken as equal; part 9 repeats part 5 or is equal
+/// PROVISIONAL: the unidentified state of part 37 is taken as equal, and so are the roots
+/// of part 1 and the wards of part 2; part 9 repeats part 5 or is equal
 /// for all, so it changes no choice and is left out; Serpent Wards are
 /// not done. Parts 31 and 38 rest on a state not identified and are left
 /// out.
@@ -8910,22 +8910,53 @@ fn rating(
     // The damage multiplier of its attack, for a unit of a computer player that
     // runs the melee AI (SPEC-0048, "Who rates matters"; c-SEA-4: ghoul 42894
     // leaves the burrow for peon 42556 at 268.442566).
-    // PROVISIONAL: every computer player is taken to run it. Part 2 is taken as not
-    // for a building, whose own rule is not read: the peon ranks above the burrow in
-    // the game, both with a multiplier of 0.7 or more.
+    // PROVISIONAL: every computer player is taken to run it.
     let multiplier = (creep && u.owner < super::creeps::CREEPS).then(|| {
         super::attack::weapon_for(state, u.type_id, Some(other)).map_or(0.0, |w| {
             real_of(state.combat.multiplier(w.attack_type, od.and_then(|d| d.armor_type)))
         })
     });
     let moves = od.is_some_and(|d| real_of(d.speed) > 0.0);
+    let melee = multiplier.is_some();
+    // Part 1: a creep asleep; its roots are not tested.
+    let asleep = creep && super::creeps::sleeping(state, other);
+    // Part 4: a summoned unit, an illusion not counted.
+    let summoned = melee
+        && !hero
+        && o.owner < super::creeps::CREEPS
+        && o.illusion.is_none()
+        && od.is_some_and(|d| !d.worker && !d.building)
+        && super::cast::is_summon_type(state, o.type_id);
+    // Part 10: a siege weapon on an ally of fortified armour.
+    let besieges = melee
+        && target.is_some_and(|t| {
+            (t.owner == u.owner || state.setup.is_ally(u.owner, t.owner))
+                && state.data.units.get(&t.type_id).and_then(|d| d.armor_type) == Some(FORTIFIED)
+        })
+        && od.and_then(|d| d.weapon.as_ref()).is_some_and(|w| w.attack_type == SIEGE);
+    // Part 11: a worker busy repairing or building (c-SEA-4: peon 42556 at
+    // 268.442566).
+    // PROVISIONAL: one that casts is left out.
+    let worker = od.is_some_and(|d| d.worker);
+    let busy = creep
+        && worker
+        && (state.repairs.at_work(other)
+            || o.movement
+                .is_some_and(|m| !m.walking && matches!(m.order, Order::Repair { .. })));
+    // Part 39: the building's number, the higher the better.
+    let current_in_range = current == Some(other) && in_range;
+    let priority = if melee { building_priority(o.type_id, current_in_range, o.mana.value()) } else { 0 };
     let less = |limit: f32| multiplier.is_some_and(|m| m < limit);
     let flags = [
-        !near_hero && !(moves && multiplier.is_some_and(|m| m >= 0.7)), // 2
+        asleep,                                              // 1
+        !near_hero && !multiplier.is_some_and(|m| m >= 0.7), // 2
         creep && o.owner >= 12,                              // 3
+        summoned,                                            // 4
         attacks_enemy,                                       // 5
         !near_hero,                                          // 6
         !can_attack,                                         // 8
+        melee && !besieges,                                  // 10
+        creep && !busy,                                      // 11
         less(2.0) || multiplier.is_some() && moves,          // 12
         less(1.5) || multiplier.is_some() && moves,          // 13
         creep && !attacks_allied_hero,                       // 14
@@ -8935,12 +8966,12 @@ fn rating(
         creep && ensnared,                                   // 18
         less(2.0) || multiplier.is_some() && !moves,         // 19
         less(1.5) || multiplier.is_some() && !moves,         // 20
-        big && life >= 100.0,                                // 21
+        big && (worker || life >= 100.0),                    // 21
         less(1.0),                                           // 22
         false,                                               // 23
         multiplier.is_some_and(|m| m <= 0.6),                // 24
-        big && life >= 200.0,                                // 25
-        big && life >= 300.0,                                // 26
+        big && (worker || life >= 200.0),                    // 25
+        big && (worker || life >= 300.0),                    // 26
         multiplier.is_some_and(|m| m <= 0.4),                // 27
         multiplier.is_some_and(|m| m <= 0.2),                // 28
         od.is_some_and(|d| d.armor_type == Some(FORTIFIED)), // 29
@@ -8951,9 +8982,11 @@ fn rating(
         !(current == Some(other) && in_range),               // 35
         rank != 0,                                           // 36
         rank > 1,                                            // 37
+        false,                                               // 39
     ];
     let mut key: Key = flags.map(u8::from);
-    key[16] = level;
+    key[20] = level;
+    key[34] = 10 - priority;
     // Ties go to the nearer by the path agents too (c-SBJ-1: ogre 4 took
     // the fleeing Death Knight at 12.918833, 260.3 from it by his agent).
     // The rater itself is where it is now (c-SEA-4: murloc 36788 at 194.609344,
@@ -8969,6 +9002,27 @@ fn rating(
 
 /// The index of the armor type `fort` (`combat`).
 const FORTIFIED: usize = 3;
+/// The attack type of a siege weapon (`combat`).
+const SIEGE: i32 = 3;
+
+/// The rank of building type `type_id` as a target, 0 to 10 for the numbers 0 to 512 of
+/// SPEC-0048 ("Building priorities"); `current` for the current target in range.
+/// PROVISIONAL: an altar at work on a revival is not told apart.
+fn building_priority(type_id: i32, current: bool, mana: u32) -> u8 {
+    let id = type_id.to_be_bytes();
+    match &id {
+        b"halt" | b"oalt" | b"eate" | b"uaod" if current => 9,
+        b"eden" | b"utom" | b"ovin" | b"hvit" => 8,
+        b"emow" if real_of(mana) > 50.0 => 7,
+        b"hhou" | b"otrb" | b"uzig" | b"uzg1" | b"uzg2" | b"emow" => 6,
+        b"egol" | b"ugol" => 5,
+        b"htow" | b"hkee" | b"hcas" | b"ogre" | b"ostr" | b"ofrt" | b"etol" | b"etoa" | b"etoe"
+        | b"unpl" | b"unp1" | b"unp2" => 4,
+        b"halt" | b"oalt" | b"eate" | b"uaod" => 3,
+        b"hlum" | b"hwtw" | b"ofor" | b"edob" | b"ugrv" => 2,
+        _ => 0,
+    }
+}
 
 /// Whether unit `h` rates targets with the creeps' extra parts: a unit of
 /// the neutral hostile player (SPEC-0019, "Target rating").

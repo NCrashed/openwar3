@@ -1249,6 +1249,12 @@ An idle unit with a weapon attacks an enemy unit on its own:
   239 for peasant 3 at 214 (both out of range). Only peasants were
   rated in these tests; the rating has further parts (kinds of units,
   units attacking, life) that were not measured (open question 10).
+  The check is also made during a swing, before its hit. If it changes the
+  target, the swing ends without a hit: `c-SEA-4` ghoul 42460 reached Orc
+  Burrow 41919 and began its swing at 270.288055 (hit due 0.39 s later, at
+  270.678); its check of 270.576569 took a peon that repairs the burrow
+  (SPEC-0048, part 11), and it walked at its next update, 270.586517.
+  One case read.
 - **When the target dies.** At the moment a unit dies (in the hit of
   an instant or melee weapon, or for a missile in the missile part at
   the end of the tick, SPEC-0016), the attack of every unit attacking

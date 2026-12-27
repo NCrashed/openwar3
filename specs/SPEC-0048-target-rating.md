@@ -158,6 +158,15 @@ the range test; a current target out of range does not get it.
   and "in range" (16). The peon is not in range. Part 2 of the burrow is the
   damage multiplier 0.7 (normal against fortified).
 
+- `c-SEA-4` 270.576569, ghoul 42460: the same choice, by the same part 11.
+  The peon is 292.80 away (at most 250 + 31 + 16 = 297); at the check
+  before, 1.0 s earlier, it was 478.97 away and was not looked at. The
+  burrow is in range, has life below 300 (26) and the ghoul's swing at it
+  runs since 270.288055 (hit due 0.39 s later). None of this counts: it
+  takes the peon and the swing gives no hit (vectors
+  `c-SEA-4.ghoul42460-checks-266.577-270.577.tsv` and
+  `c-SEA-4.ghoul42460-track-266.567-271.009.tsv`).
+
 - `c-SEA-4` 192.588547, footman 43219 (Human computer player), told by
   the call of the Blood Mage, whom murloc 36758 has just hit: 36758, out
   of range, against its current target 36788, in range and attacking

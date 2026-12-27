@@ -905,6 +905,21 @@ impl ObjectTable {
         self.timed_w.push((clock, entry, tag));
     }
 
+    /// The old records of a payment before world clock `limit` go before what is taken
+    /// there (c-SEA-4: the haunted mine's 108913, 108914 at 269.601929 before the
+    /// entangled mine's payment at 269.603851).
+    pub fn payments_first(&mut self, limit: u32) {
+        let now = self.now;
+        let (due, later): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.timed_w).into_iter().partition(|&(c, _, tag)| {
+                tag == PAYMENT_PAIR && f32::from_bits(c) < f32::from_bits(limit)
+            });
+        self.timed_w = later;
+        for (_, entry, tag) in due {
+            self.free(now, entry, tag);
+        }
+    }
+
     /// The world clock's timers of the tick, up to `limit`, free their
     /// objects; the objects they make come first.
     pub fn flush_clock(&mut self, tick: u64, limit: u32) {
@@ -3523,6 +3538,9 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
     }
 }
 
+/// The tag of the records a mine's payment replaces.
+const PAYMENT_PAIR: &str = "paying mine: old payment pair";
+
 /// The key of the attack captains among the captains' groups: the player's
 /// own number plus this.
 pub(super) const ATTACK_CAPTAIN: i32 = 1000;
@@ -5465,7 +5483,7 @@ pub(super) fn mine_paid(state: &mut super::State, mine: u32, e: u32) {
     for entry in old {
         state
             .table
-            .free_at_clock(release, entry, "paying mine: old payment pair");
+            .free_at_clock(release, entry, PAYMENT_PAIR);
     }
     if entangled {
         state.table.late_entangled_records = new;
@@ -14052,6 +14070,14 @@ fn captain_step_after(
                 state.table.cluster_walks.extend(pair.iter().copied());
                 let pair = pair.into_iter().rev().map(|e| (next, e));
                 state.table.late_frees.splice(at..at, pair);
+                // All the walks from there on the newest first (c-SEA-4: 109003, 109002,
+                // 108904, 108903, 105393, 105392 at 268.517181).
+                let mut rest = state.table.late_frees.split_off(at);
+                let (mut walks, others): (Vec<_>, Vec<_>) = rest
+                    .drain(..)
+                    .partition(|&(t, e)| t == next && state.table.cluster_walks.contains(&e));
+                walks.sort_by_key(|&(_, e)| std::cmp::Reverse(state.table.creation_of(e)));
+                state.table.late_frees.extend(walks.into_iter().chain(others));
             }
         }
         if before_update {
@@ -14762,6 +14788,13 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                 state.order_rests.insert(h, (state.ticks, m.aim));
             }
             super::movement::captain_target_retaken(state, h, at, target);
+            // The order given again in full starts its check timer anew with 0.01 s
+            // (c-SEA-4: ghoul 42460, ordered at 266.567230, checks at 266.577179 and
+            // every 1.0 s from there); that of one walking in the formation runs on
+            // (221.418594).
+            if away.contains(&h) {
+                super::movement::update_check_after(state, h);
+            }
             let parts = state.table.take_n(tick, 4, "captain: acquisition");
             walk_made_at_order(state, h);
             if let Some(e) = entries(state, h) {

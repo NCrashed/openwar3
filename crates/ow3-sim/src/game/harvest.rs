@@ -3779,6 +3779,7 @@ fn pay_mines_to(state: &mut State, end: u32, before: Option<u32>) {
                     // Blood Mage's 80388 .. 80384 at 186.356899 before the
                     // payment at 186.360779).
                     state.table.missiles_first(e);
+                    state.table.payments_first(e);
                     let tick = state.table.now;
                     state.table.flush_due(tick);
                     let crossing = state.paying.get(&mine).is_some_and(|p| p.crossing);

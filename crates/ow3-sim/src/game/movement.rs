@@ -12060,6 +12060,16 @@ pub(super) fn captain_check_after(state: &mut State, h: u32) {
     }
 }
 
+/// Member `h` given its captain's target at an update checks for a better one 0.01 s
+/// after that update (SPEC-0019, "Checks while attacking").
+pub(super) fn update_check_after(state: &mut State, h: u32) {
+    let at = add(state.update_time, AFTER_DEATH);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.next_acquire = at;
+        u.entries.skip_check = false;
+    }
+}
+
 /// Whether a computer player lets its unit `h` move away when hit
 /// (`SetHeroesFlee`, `SetUnitsFlee`; SPEC-0027).
 pub(super) fn may_flee(state: &State, h: u32) -> bool {

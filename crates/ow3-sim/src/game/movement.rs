@@ -9156,8 +9156,15 @@ impl Targets {
                 continue;
             };
             // The strictly better key, else the strictly nearer; a tie
-            // keeps the one found first.
-            if rated.0 < best.1.0 || (rated.0 == best.1.0 && rated.1 < best.1.1) {
+            // keeps the one found first (c-SEA-4: beetle 39552 takes peon 42626,
+            // the last of four put out at one place, at 270.899902).
+            let tie = rated.0 == best.1.0 && rated.1 == best.1.1 && best.0 != current;
+            if rated.0 < best.1.0
+                || (rated.0 == best.1.0 && rated.1 < best.1.1)
+                || tie
+                    && super::table::found_before(state, [x, y], limit, other, best.0)
+                        == Some(true)
+            {
                 best = (other, rated);
             }
         }
@@ -9224,7 +9231,13 @@ impl Targets {
             };
             // The better key, then the nearer, then by y, x and handle.
             let rated = (key, distance, oy, ox, other);
-            if best.is_none_or(|b| (rated.0, rated.1, rated.2, rated.3) < (b.0, b.1, b.2, b.3)) {
+            // Where the squares are kept, the one found first takes a tie (SPEC-0048).
+            let before = best
+                .filter(|b| b.0 == key && b.1 == distance)
+                .and_then(|b| super::table::found_before(state, [x, y], limit, other, b.4));
+            if best.is_none_or(|b| {
+                before.unwrap_or((rated.0, rated.1, rated.2, rated.3) < (b.0, b.1, b.2, b.3))
+            }) {
                 best = Some(rated);
             }
         }

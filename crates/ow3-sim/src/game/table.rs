@@ -11956,17 +11956,45 @@ fn newly_found(
         ((at[i] - range - f32::from_bits(state.world_bounds[i])) / 256.0).floor() as i32
     });
     let mut new: Vec<u32> = found.iter().copied().filter(|h| !list.contains(h)).collect();
-    new.sort_by_key(|&h| {
-        let square = squares_of(state, h).map(|s| [0, 1].map(|i| s[0][i].max(first[i])));
-        let since = state
-            .table
-            .unit_squares
-            .get(&h)
-            .and_then(|(_, cells)| cells.iter().find(|(c, _)| Some(*c) == square))
-            .map_or(u64::MAX, |&(_, since)| since);
-        (square, std::cmp::Reverse(since))
-    });
+    new.sort_by_key(|&h| visit_order(state, h, first));
     new
+}
+
+/// The place of unit `h` in a look at the units around by squares of 256 from square
+/// `first` on: its first square there, then the one that came to it last goes first
+/// (SPEC-0019, "Order of the responders"). The smaller is found first.
+pub(super) fn visit_order(
+    state: &super::State,
+    h: u32,
+    first: [i32; 2],
+) -> (Option<[i32; 2]>, std::cmp::Reverse<u64>) {
+    let square = squares_of(state, h).map(|s| [0, 1].map(|i| s[0][i].max(first[i])));
+    let since = state
+        .table
+        .unit_squares
+        .get(&h)
+        .and_then(|(_, cells)| cells.iter().find(|(c, _)| Some(*c) == square))
+        .map_or(u64::MAX, |&(_, since)| since);
+    (square, std::cmp::Reverse(since))
+}
+
+/// Whether a look of `range` around `at` finds unit `a` before unit `b`; not known
+/// where the squares are not kept.
+pub(super) fn found_before(
+    state: &super::State,
+    at: [f32; 2],
+    range: f32,
+    a: u32,
+    b: u32,
+) -> Option<bool> {
+    let kept = &state.table.unit_squares;
+    if !kept.contains_key(&a) || !kept.contains_key(&b) {
+        return None;
+    }
+    let first = [1, 0].map(|i| {
+        ((at[i] - range - f32::from_bits(state.world_bounds[i])) / 256.0).floor() as i32
+    });
+    Some(visit_order(state, a, first) < visit_order(state, b, first))
 }
 
 /// Whether unit `h` is found by a range check of `range` around `at`: its size counts

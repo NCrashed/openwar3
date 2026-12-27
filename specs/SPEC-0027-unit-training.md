@@ -544,6 +544,47 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      39916 to all seven (nobody changes), finds the Crypt Lord on 39916,
      and makes 39916 the target and 35710 the next target. The group step
      follows without a new order, walk first (305 > 232).
+  - **A member's own acquisition starts the step too.** When a member's
+    acquisition check (SPEC-0019) finds an enemy, and the member had no
+    attack target when that check started, it takes the enemy and then
+    tells its captain of it, in the same event. The tests, in this order:
+    1. the check finds an enemy;
+    2. the member had no attack target before the check. A member that
+       only changes to a better target tells nothing;
+    3. the unit is in a captain's group.
+    The order the member has, its type and a timer play no part. Taking a
+    target in any other way (the offer of the group step or of step 5,
+    the answer to a call for help) does not tell the captain.
+    Then the captain looks at its own state, for this report and for a
+    member's call for help alike:
+    - within 500 of its home: nothing if it is retreating and less than
+      half its members (rounded down) are inside the inner range; else the
+      retreat ends and the step runs;
+    - away from home and retreating: nothing;
+    - away from home, not retreating: the step runs. Only an attack captain
+      with `SetGroupsFlee` on that judges its group too weak tries to go
+      home instead (Undead 279.605042, at a call for help). How it judges
+      that, at its 1.0 s timer, was not studied.
+    The step has all items from 0 on except 00 and 00a, which belong to
+    the range checks. So the report can also set the next target (4) or
+    offer the enemy to the members (5); neither was seen after a report.
+    Read in `c-SEA-4`, 268.30 .. 279.12, all 156 checks of Orc and Undead
+    units (vector `c-SEA-4.member-checks-268.30-279.12.tsv`): 5 checks found
+    an enemy for a unit without a target, and all 5 told the captain; 8
+    changed a target (ghoul 42894 from the burrow to peon 42556 at
+    268.442566, beetle 39552 from the burrow to peon 42626 at 270.899902),
+    and none did.
+    - 271.884827: ghouls 42894 and 42460 lost their target 0.01 s before.
+      The check of 42894 runs first: it takes burrow 41919 and tells the
+      captain. Its target, peon 41863, attacks nothing, so step 1a makes
+      the burrow the target and 41863 the next target, and the group step
+      offers the burrow to all six. Then comes the check of 42460. It has
+      the burrow from the offer by now, keeps it and tells nothing.
+    - 276.575653, 0.01 s after the burrow's death: the same with ghoul
+      42830 and Blademaster 43647. 42460, 43213 and 39552 take it from the
+      offer, and their own checks follow in the same tick without effect.
+    - 274.665497: 42894 finds the burrow, which is the target: step 1,
+      nothing.
   - An enemy is "new" only at the first fire that finds it; it is not
     offered again at later fires, except by the 10 s hand-out. 40642, new for the Undead small check
     at 171.000000, was attacking no unit then (its camp took ghoul 43329
@@ -1413,6 +1454,8 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
     232.5 Human);
   - a member calls for help, the attacker is the enemy (Undead
     253.392105, orc burrow 41919);
+  - a member without an attack target finds an enemy at its own check
+    ("A member's own acquisition starts the step too");
   - defense captain only: at a run of its 1.0 s timer without a target it
     takes the enemy that the AI knows at its base (Orc 242.998718 and
     254.998764).

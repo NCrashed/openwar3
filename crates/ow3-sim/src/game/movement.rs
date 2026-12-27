@@ -88,13 +88,13 @@ pub(super) fn update_due(state: &State) -> bool {
     next_update_time(state).is_some()
 }
 
-/// `update_due` at an impact: at those of a tick's very start the clock has
-/// not passed yet (`begin_tick`).
+/// `update_due` at an impact, which may come before the tick's step moves the
+/// clock on (`step`).
 fn impact_update_due(state: &State) -> bool {
-    if state.held_done {
-        coming_update_time(state).is_some()
-    } else {
+    if state.stepped == state.ticks {
         update_due(state)
+    } else {
+        coming_update_time(state).is_some()
     }
 }
 

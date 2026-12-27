@@ -1904,6 +1904,39 @@ fn members_ending(state: &State, tick: u64) -> Vec<Vec<u32>> {
         .collect()
 }
 
+/// The place (cells) member `h` gets for waypoint `w` plus offset `o` when that one
+/// cannot be reached.
+fn replaced_place(state: &State, h: u32, w: [u32; 2], o: [u32; 2]) -> Option<[u32; 2]> {
+    let place = [add(w[0], o[0]), add(w[1], o[1])];
+    // A place on a building's cells is the waypoint itself (c-SEA-4: the
+    // Blood Mage's slot (8692.03, -9503.66) on the town hall at 134.0,
+    // walking to the waypoint (8656, -9392)).
+    // PROVISIONAL: the test (the place's cell alone) is a guess.
+    let cell = (
+        real_of(place[0]).floor() as i32,
+        real_of(place[1]).floor() as i32,
+    );
+    // The place is checked by a high-level search of limit 30 from the
+    // waypoint: kept when reached at a cost of 20 or less, the waypoint
+    // when reached at more, and the best node reached when not reached
+    // (SPEC-0025; c-SEA-4: the Crypt Lord's place of 160.0 on the
+    // Necropolis moved to (657, 541) cells; the Blood Mage's of 134.0 on
+    // the town hall to the waypoint, no node nearer).
+    let class = state
+        .unit(Some(h))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .map_or(0, |t| crate::path::size_class(t.collision));
+    match state.grid.as_ref() {
+        _ if o[0] == 0 && o[1] == 0 => None,
+        Some(g) => match crate::path::high_level_path_cost(g, w, place, class, 30) {
+            Some((_, cost)) if cost <= 20 => None,
+            Some(_) => Some(w),
+            None => Some(crate::path::high_level_best(g, w, place, class, 30).unwrap_or(w)),
+        },
+        None => state.building_cells.contains_key(&cell).then_some(w),
+    }
+}
+
 /// Sends each member of `cluster` to its place: the current waypoint plus
 /// its offset.
 fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
@@ -1912,33 +1945,7 @@ fn send_to_places(state: &mut State, cluster: &Cluster, min: [u32; 2]) {
     let square = |p: [u32; 2]| p.map(|c| (real_of(c) as i32) >> 1);
     for (&h, o) in cluster.members.iter().zip(&cluster.offsets) {
         let place = [add(w[0], o[0]), add(w[1], o[1])];
-        // A place on a building's cells is the waypoint itself (c-SEA-4: the
-        // Blood Mage's slot (8692.03, -9503.66) on the town hall at 134.0,
-        // walking to the waypoint (8656, -9392)).
-        // PROVISIONAL: the test (the place's cell alone) is a guess.
-        let cell = (
-            real_of(place[0]).floor() as i32,
-            real_of(place[1]).floor() as i32,
-        );
-        // The place is checked by a high-level search of limit 30 from the
-        // waypoint: kept when reached at a cost of 20 or less, the waypoint
-        // when reached at more, and the best node reached when not reached
-        // (SPEC-0025; c-SEA-4: the Crypt Lord's place of 160.0 on the
-        // Necropolis moved to (657, 541) cells; the Blood Mage's of 134.0 on
-        // the town hall to the waypoint, no node nearer).
-        let class = state
-            .unit(Some(h))
-            .and_then(|u| state.data.units.get(&u.type_id))
-            .map_or(0, |t| crate::path::size_class(t.collision));
-        let moved = match state.grid.as_ref() {
-            _ if o[0] == 0 && o[1] == 0 => None,
-            Some(g) => match crate::path::high_level_path_cost(g, w, place, class, 30) {
-                Some((_, cost)) if cost <= 20 => None,
-                Some(_) => Some(w),
-                None => Some(crate::path::high_level_best(g, w, place, class, 30).unwrap_or(w)),
-            },
-            None => state.building_cells.contains_key(&cell).then_some(w),
-        };
+        let moved = replaced_place(state, h, w, *o);
         // Its place now is the replaced one: it arrives there (c-SEA-4: archer
         // 42659 at (8556.88, -6551.44) by (8544, -6560), 218.779083).
         state.member_now.insert(h, moved.unwrap_or(place));
@@ -6687,6 +6694,35 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             for e in pair {
                                 state.table.free(now, e, "AI captain: arrival");
                             }
+                        }
+                    }
+                    // One that arrives with it leaves it to the last of the others on
+                    // their way (c-SEA-4: the Night Elf agent's 106566, 106565 of
+                    // 260.0 at 260.055786, the Priestess, last in the group, there
+                    // at the first update).
+                    if m.arrived
+                        && let Some((pair, searched, left)) = state.member_pairs.remove(&h)
+                    {
+                        let other = super::table::captain_key(state, h)
+                            .and_then(|k| state.table.captain_members.get(&k))
+                            .into_iter()
+                            .flatten()
+                            .rev()
+                            .copied()
+                            .find(|&o| {
+                                o != h
+                                    && state
+                                        .unit(Some(o))
+                                        .and_then(|u| u.movement)
+                                        .is_some_and(|m| !m.arrived)
+                            });
+                        if let Some(o) = other {
+                            // One already past its update here checks at the next.
+                            let searched = searched && state.updated.contains(&o);
+                            state.member_pairs.insert(o, (pair, searched, left));
+                        } else {
+                            let at = state.ticks + 6;
+                            state.table.late_frees.extend(pair.into_iter().map(|e| (at, e)));
                         }
                     }
                     // (Not at the first pass: the walk of its search goes on.)
@@ -12155,10 +12191,6 @@ pub(super) fn hold_attack_move(state: &mut State, h: u32) {
     }
 }
 
-/// The goal of unit `h` walking to `target` (absolute world), relative to
-/// the world corner: a member's place as the cluster laid it out, in
-/// cells, not rounded through the absolute target (c-SEA-4: footman
-/// 41519's place (645.2678, 86.3801) of 152.0, y 0x42ACC29B).
 /// Whether a member arrives at the first step of its new cluster, standing in reach
 /// of its place there: that step comes before those of the older walks (c-SEA-4: the
 /// Priestess's record 106669 of 260.025940 before 106559, 106558).
@@ -12222,10 +12254,19 @@ fn first_places(state: &State, c: &Cluster, min: [u32; 2]) -> Vec<[u32; 2]> {
     let angle = angle(sub(w[0], lead[0]), sub(w[1], lead[1]));
     super::formation::offsets(&members, angle)
         .iter()
-        .map(|o| mul_both([add(w[0], o[0]), add(w[1], o[1])], CELLS_TO_WORLD))
+        .zip(&c.members)
+        .map(|(&o, &h)| {
+            let place = replaced_place(state, h, w, o)
+                .unwrap_or([add(w[0], o[0]), add(w[1], o[1])]);
+            mul_both(place, CELLS_TO_WORLD)
+        })
         .collect()
 }
 
+/// The goal of unit `h` walking to `target` (absolute world), relative to
+/// the world corner: a member's place as the cluster laid it out, in
+/// cells, not rounded through the absolute target (c-SEA-4: footman
+/// 41519's place (645.2678, 86.3801) of 152.0, y 0x42ACC29B).
 fn member_goal(state: &State, h: u32, target: [u32; 2]) -> [u32; 2] {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     match state.member_places.get(&h) {

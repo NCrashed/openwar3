@@ -176,6 +176,18 @@ impl Combat {
         }
     }
 
+    /// The multiplier of an attack of type `attack_type` against armor type
+    /// `armor_type` (as in [`Combat::damage`]).
+    pub fn multiplier(&self, attack_type: i32, armor_type: Option<usize>) -> u32 {
+        usize::try_from(attack_type)
+            .ok()
+            .and_then(|a| self.bonus.get(a))
+            .zip(armor_type)
+            .and_then(|(list, t)| list.get(t))
+            .copied()
+            .unwrap_or(ONE)
+    }
+
     /// The damage of `UnitDamageTarget` against armor `armor` of type
     /// `armor_type` (an index into [`ARMOR_TYPES`], or `None` for a type
     /// outside the lists, which takes the multiplier 1).
@@ -187,13 +199,7 @@ impl Combat {
         attack_type: i32,
         damage_type: i32,
     ) -> u32 {
-        let multiplier = usize::try_from(attack_type)
-            .ok()
-            .and_then(|a| self.bonus.get(a))
-            .zip(armor_type)
-            .and_then(|(list, t)| list.get(t))
-            .copied()
-            .unwrap_or(ONE);
+        let multiplier = self.multiplier(attack_type, armor_type);
         let factor = if damage_type == DAMAGE_TYPE_NORMAL {
             sub(ONE, self.reduction(armor))
         } else {

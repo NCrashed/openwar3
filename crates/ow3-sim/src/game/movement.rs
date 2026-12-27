@@ -8808,14 +8808,13 @@ fn prefers_by(
 /// The parts of the rating of SPEC-0048 that our games use, in its
 /// order, each larger where the candidate ranks lower (a flag 0 or 1, the
 /// level part 15 less the level).
-type Key = [u8; 21];
+type Key = [u8; 30];
 
 /// The rating of enemy `other` by unit `h` (SPEC-0048) with `current` its
 /// target, and the squared distance between their centres; `threat`
 /// tells whom `other` attacks (0 `h`, 1 an ally of `h`, 2 else).
 ///
-/// PROVISIONAL: lists D and E and the parts of the damage multiplier are
-/// off in all games read and not done; the unidentified states of parts
+/// PROVISIONAL: of lists D and E only the damage multiplier of part 2 is done; the unidentified states of parts
 /// 1, 4, 11 and 37 are taken as equal; part 9 repeats part 5 or is equal
 /// for all, so it changes no choice and is left out; Serpent Wards are
 /// not done. Parts 31 and 38 rest on a state not identified and are left
@@ -8908,20 +8907,42 @@ fn rating(
     } else {
         0
     };
+    // The damage multiplier of its attack, for a unit of a computer player that
+    // runs the melee AI (SPEC-0048, "Who rates matters"; c-SEA-4: ghoul 42894
+    // leaves the burrow for peon 42556 at 268.442566).
+    // PROVISIONAL: every computer player is taken to run it. Part 2 is taken as not
+    // for a building, whose own rule is not read: the peon ranks above the burrow in
+    // the game, both with a multiplier of 0.7 or more.
+    let multiplier = (creep && u.owner < super::creeps::CREEPS).then(|| {
+        super::attack::weapon_for(state, u.type_id, Some(other)).map_or(0.0, |w| {
+            real_of(state.combat.multiplier(w.attack_type, od.and_then(|d| d.armor_type)))
+        })
+    });
+    let moves = od.is_some_and(|d| real_of(d.speed) > 0.0);
+    let less = |limit: f32| multiplier.is_some_and(|m| m < limit);
     let flags = [
-        !near_hero,                                          // 2
+        !near_hero && !(moves && multiplier.is_some_and(|m| m >= 0.7)), // 2
         creep && o.owner >= 12,                              // 3
         attacks_enemy,                                       // 5
+        !near_hero,                                          // 6
         !can_attack,                                         // 8
+        less(2.0) || multiplier.is_some() && moves,          // 12
+        less(1.5) || multiplier.is_some() && moves,          // 13
         creep && !attacks_allied_hero,                       // 14
         creep && !hits_rater,                                // 15
         big && !(in_range && !near_hero),                    // 16
         creep && !poisons,                                   // 17
         creep && ensnared,                                   // 18
+        less(2.0) || multiplier.is_some() && !moves,         // 19
+        less(1.5) || multiplier.is_some() && !moves,         // 20
         big && life >= 100.0,                                // 21
+        less(1.0),                                           // 22
         false,                                               // 23
+        multiplier.is_some_and(|m| m <= 0.6),                // 24
         big && life >= 200.0,                                // 25
         big && life >= 300.0,                                // 26
+        multiplier.is_some_and(|m| m <= 0.4),                // 27
+        multiplier.is_some_and(|m| m <= 0.2),                // 28
         od.is_some_and(|d| d.armor_type == Some(FORTIFIED)), // 29
         od.is_none_or(|d| real_of(d.speed) <= 0.0),          // 30
         !hits_rater,                                         // 32
@@ -8932,7 +8953,7 @@ fn rating(
         rank > 1,                                            // 37
     ];
     let mut key: Key = flags.map(u8::from);
-    key[10] = level;
+    key[16] = level;
     // Ties go to the nearer by the path agents too (c-SBJ-1: ogre 4 took
     // the fleeing Death Knight at 12.918833, 260.3 from it by his agent).
     // The rater itself is where it is now (c-SEA-4: murloc 36788 at 194.609344,

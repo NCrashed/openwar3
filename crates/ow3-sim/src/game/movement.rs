@@ -7792,6 +7792,21 @@ fn set_attack_move(state: &mut State, h: u32, attack_move: Option<AttackMove>) {
     }
 }
 
+/// The next check of unit `h`'s attack-move.
+pub(super) fn attack_check_due(state: &State, h: u32) -> Option<u32> {
+    state.unit(Some(h)).and_then(|u| u.attack_move).map(|a| a.next_check)
+}
+
+/// Unit `h`, off its attack-move, goes on with the checks due `at`.
+pub(super) fn checks_at(state: &mut State, h: u32, at: Option<u32>) {
+    if let Some(at) = at
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+    {
+        u.next_acquire = at;
+        u.entries.skip_check = false;
+    }
+}
+
 /// Unit `h`'s attack-move checks 0.01 s after queue time `at` (an order
 /// given at the end of a cast, `table::captain_attack_regiven`).
 pub(super) fn attack_check_after(state: &mut State, h: u32, at: u32) {

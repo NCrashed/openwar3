@@ -14107,6 +14107,28 @@ fn captain_step_after(
             // out of the call's radius, from 39916 to troll 35710 at 221.967453,
             // 93685 .. 93689; 93558, 93686 go last).
             late.extend(captain_member_switched(state, h, new, point));
+        } else if attack_target_of(state, h).is_none()
+            && in_offer_range(state, h, new)
+            && !super::attack::held(state, h)
+            && state.unit(Some(h)).is_some_and(|u| {
+                u.entries.captain_attack
+                    && u.entries.captain_point
+                    && u.attack_move.is_some()
+                    && u.casting.is_none()
+            })
+        {
+            // One on its attack to a point with no target takes it, its own checks
+            // running on (c-SEA-4: ghoul 42460 at 271.884827, 110252 .. 110258).
+            let check = super::movement::attack_check_due(state, h);
+            super::movement::captain_target_retaken(state, h, point, Some(new));
+            super::movement::checks_at(state, h, check);
+            let parts = state.table.take_n(tick, 4, "captain: acquisition");
+            walk_made_at_order(state, h);
+            late.push(parts[3]);
+            if let Some(e) = entries(state, h) {
+                e.captain_point = false;
+                e.captain_tasks = parts[..3].to_vec();
+            }
         }
     }
     // Last the agent's walk to the target (c-SEA-4: 81584 .. 81586).

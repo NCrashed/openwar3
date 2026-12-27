@@ -10866,14 +10866,29 @@ pub(super) fn face_at_expiry(state: &mut State, h: u32) -> bool {
     let Some(u) = state.unit(Some(h)) else {
         return false;
     };
-    let (Some(a), Some(m)) = (u.attack, u.movement) else {
+    let Some(a) = u.attack else {
         return false;
     };
     let Some(at) = position_of(state, a.target) else {
         return false;
     };
-    if real_of(heading_and_turn(&m, relative(at, min)).1).abs() <= ATTACK_HALF_ANGLE {
+    let to = relative(at, min);
+    let (_, turn) = match u.movement {
+        Some(m) => heading_and_turn(&m, to),
+        None => heading_and_turn_from(relative([u.x, u.y], min), [0, 0], u.facing, to),
+    };
+    if real_of(turn).abs() <= ATTACK_HALF_ANGLE {
         return false;
+    }
+    // One that stood ready takes up its attack order for it (c-SEA-4: the Crypt
+    // Lord and ghoul 43414, peon 42416 walking off, at 271.596313 and 271.626160).
+    if u.movement.is_none() {
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+            u.attack = None;
+            // Its walk is made below.
+            u.entries.early_goal = true;
+        }
+        chase(state, h, a.target, a.order_id, None, true);
     }
     stop_commit(state, h);
     // A movement of its own, the newest (SPEC-0018, "Order within the batch";

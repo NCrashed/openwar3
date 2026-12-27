@@ -8663,6 +8663,9 @@ fn builds(state: &State, h: u32) -> bool {
 
 /// The late captain records due in this tick (`State::late_due`).
 fn late_records_freed(state: &mut State, before: bool) {
+    if before {
+        table::home_orders_left(state);
+    }
     let tick = state.table.now;
     // The walks of builders that started take their place among the walks the
     // visits free, the newest first (c-SEA-4: peon 42457's 83893, 83892 before

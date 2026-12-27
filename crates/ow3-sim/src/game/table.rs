@@ -377,9 +377,11 @@ pub struct ObjectTable {
     /// the count of orders before it took it, and that count at the last tick
     /// (`captain_watches_noted`).
     pub captain_watches: std::collections::BTreeMap<(i32, u32), u64>,
-    /// The walks and the group of a defense captain's home order, and the members on
-    /// one, with their captain (`defense_home_moves`).
-    pub defense_walks: std::collections::BTreeMap<i32, (Vec<u32>, u32)>,
+    /// The captains' home orders under way, and the members on one of a defense
+    /// captain, with their captain (`defense_home_moves`).
+    pub home_orders: Vec<HomeOrder>,
+    /// The walks of a captain's full orders to a formation, by creation number.
+    pub formed_walks: std::collections::BTreeSet<u32>,
     pub defense_moves: std::collections::BTreeMap<u32, i32>,
     pub orders_noted: u64,
     pub trigger_regs: std::collections::BTreeMap<u32, Vec<u32>>,
@@ -542,7 +544,8 @@ impl ObjectTable {
             death_walks: Default::default(),
             captain_hands_all: Default::default(),
             captain_watches: Default::default(),
-            defense_walks: Default::default(),
+            home_orders: Vec::new(),
+            formed_walks: Default::default(),
             defense_moves: Default::default(),
             orders_noted: 0,
             trigger_regs: std::collections::BTreeMap::new(),
@@ -3579,8 +3582,22 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     // Its old captain's member record goes first (c-SEA-4: footman 43219's
     // 72636 of 151.763442 at 262.761932).
     let former = entries(state, h)
-        .map(|e| std::mem::replace(&mut e.assault_kept, vec![kept]))
+        .map(|e| {
+            let former = std::mem::replace(&mut e.assault_kept, vec![kept]);
+            // The first time the last of its computer tail stands for it (c-SEA-4:
+            // footman 38346's 103479 at 262.761932).
+            if former.is_empty() && e.computer_kept.len() > 2 {
+                vec![e.computer_kept.remove(2)]
+            } else {
+                former
+            }
+        })
         .unwrap_or_default();
+    // The own record of a home order goes before the rest (c-SEA-4: 107021, then
+    // 107469 and 107014 .. 107007 of footman 43219).
+    let mut old_order = old_order;
+    let home = entries(state, h).and_then(|e| e.home_record.take());
+    let home = (home.is_some() && home == old_order.first().copied()).then(|| old_order.remove(0));
     let head = state.table.take_n(tick, 3, "AI assault: order");
     let parts = state.table.take_n(tick, 13, "AI assault: move");
     walk_made_at_order(state, h);
@@ -3602,6 +3619,9 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     let split = own.len().saturating_sub(6);
     for &e in &own[..split] {
         state.table.defer(e, "AI captain: given up");
+    }
+    if let Some(e) = home {
+        state.table.defer(e, "AI assault: old order");
     }
     state.table.defer(head[1], "AI assault: order");
     for &e in &own[split..] {
@@ -7148,6 +7168,16 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
     }
     if entries(state, h).is_some_and(|e| e.captain_point) {
         let parts = state.table.take_n(tick, 4, "captain: acquisition");
+        // It leaves the walk of the group's order, which goes at the next update with
+        // the last member on it, the order's group record an update later (c-SEA-4:
+        // the Crypt Lord's 104001, 104000 at 261.916199 and 103954 at 261.946045,
+        // ghoul 42894's 104474, 104473 at 261.975891).
+        captain_order_left(state, h);
+        // The walk it takes is its own (c-SEA-4: beetle 39552's 107170, 107169,
+        // standing at its target from 262.667328, at 262.697174).
+        if let Some(e) = entries(state, h) {
+            e.group_walk = false;
+        }
         walk_made_at_order(state, h);
         state.table.defer(parts[3], "captain: acquisition");
         // A target in reach: the walk ends at the first update that starts
@@ -11742,8 +11772,16 @@ fn home_group_order(state: &mut super::State, key: i32, ready: bool, members: Ve
             state.captain_walkers.remove(&h);
             super::movement::captain_home_move(state, h, home);
         }
+        // Its walk is its own, whatever order made it (c-SEA-4: footman 38346's
+        // 106371, 106370 at 262.005737).
+        if let Some(e) = entries(state, h) {
+            e.group_walk &= e.walk.is_empty();
+        }
         walk_dropped(state, h);
         if let Some(e) = entries(state, h) {
+            // What its Ensnare's end kept first (c-SEA-4: footman 38520's 106459 at
+            // 262.000092).
+            frees.extend(e.ensnare_kept.take());
             let mut old = std::mem::take(&mut e.order);
             // Its order's own record goes before the task.
             if !old.is_empty() && e.home_record.take() == old.first().copied() {
@@ -11782,15 +11820,76 @@ fn home_group_order(state: &mut super::State, key: i32, ready: bool, members: Ve
             agent.since = clock;
         }
     }
-    // The walks and the group of the step before go at the next update and the one
-    // after it.
-    if let Some((old, group)) = state.table.defense_walks.insert(key, (walks, group)) {
-        for &e in old.iter().rev() {
-            state.table.late_frees.push((next, e));
-            state.table.cluster_walks.push(e);
+    // They stay while a member is on them (`home_orders_left`).
+    let walks = requests
+        .iter()
+        .zip(walks.chunks(2))
+        .map(|(on, walk)| {
+            let on = on
+                .iter()
+                .filter_map(|&h| Some((h, state.unit(Some(h))?.movement?.given)))
+                .collect();
+            (on, walk.to_vec())
+        })
+        .collect();
+    state.table.home_orders.push(HomeOrder { walks, group });
+}
+
+/// A captain's home order in full: each walk with the members on it and the counts of
+/// their orders, and the group record.
+#[derive(Clone, Debug)]
+pub struct HomeOrder {
+    walks: Vec<(Vec<(u32, u64)>, Vec<u32>)>,
+    group: u32,
+}
+
+/// At an update: the walks of home orders that no member is on any more go, the newest
+/// first among the walks freed there, and with the last of them the order's group
+/// record an update later (c-SEA-4: 105775, 105774 of 257.000000 at 262.786713 and
+/// 105743 at 262.816559, footman 38799 given another order at 262.761841, its order of
+/// 262.000000 one record). One that stands at its place is on it still.
+pub(super) fn home_orders_left(state: &mut super::State) {
+    let mut orders = std::mem::take(&mut state.table.home_orders);
+    let (mut gone, mut groups) = (Vec::new(), Vec::new());
+    for order in &mut orders {
+        for (on, walk) in &mut order.walks {
+            on.retain(|&(h, given)| {
+                state.unit(Some(h)).is_some_and(|u| {
+                    u.alive && u.movement.map_or_else(|| at_home_place(state, h), |m| m.given == given)
+                })
+            });
+            if on.is_empty() {
+                gone.append(walk);
+            }
         }
-        state.table.late_frees.push((next + 6, group));
+        order.walks.retain(|(on, _)| !on.is_empty());
+        if order.walks.is_empty() {
+            groups.push(order.group);
+        }
     }
+    orders.retain(|o| !o.walks.is_empty());
+    state.table.home_orders = orders;
+    for e in groups {
+        state.table.late_frees.push((state.ticks + 6, e));
+    }
+    if gone.is_empty() {
+        return;
+    }
+    state.table.cluster_walks.extend(&gone);
+    state.late_due.extend(gone);
+    late_due_sorted(state);
+}
+
+/// The late records due now: the walks last, the newest first.
+fn late_due_sorted(state: &mut super::State) {
+    let mut due = std::mem::take(&mut state.late_due);
+    due.sort_by_key(|&e| {
+        (
+            state.table.cluster_walks.contains(&e),
+            std::cmp::Reverse(state.table.creation_of(e)),
+        )
+    });
+    state.late_due = due;
 }
 
 /// The outer check of attack captain `owner` at the whole second `second`: a
@@ -13116,14 +13215,7 @@ fn captain_late(state: &mut super::State, e: u32, walk: bool, later: u64) {
         state.table.late_frees.push((state.ticks + later, e));
     } else {
         state.late_due.push(e);
-        let mut due = std::mem::take(&mut state.late_due);
-        due.sort_by_key(|&e| {
-            (
-                state.table.cluster_walks.contains(&e),
-                std::cmp::Reverse(state.table.creation_of(e)),
-            )
-        });
-        state.late_due = due;
+        late_due_sorted(state);
     }
 }
 
@@ -13312,6 +13404,11 @@ fn captain_step_after(
                 let given = state.orders_given;
                 if formed {
                     // The group keeps it.
+                    let made = state.table.creation_of(walk[0]);
+                    let made = made.max(state.table.creation_of(walk[1]));
+                    state.table.formed_walks.insert(made);
+                    let made = state.table.creation_of(walk[0]);
+                    state.table.formed_walks.insert(made);
                     if let Some(en) = entries(state, h) {
                         en.captain_walk = walk.iter().rev().copied().collect();
                     }
@@ -14331,6 +14428,45 @@ pub(super) fn creep_ensnare_ordered(state: &mut super::State, h: u32, at_once: b
         }
         e.ability_target = Some(targets[1]);
         e.order = [targets[1], targets[0], ability[2], ability[1], ability[0], order].to_vec();
+    }
+}
+
+/// Member `h` leaves its captain's order for a target of its own: the walk it holds
+/// for the group is given up and, with no other member holding one of that order,
+/// the order's group record goes at the second update.
+/// PROVISIONAL: a walk is held by the member that took it, whoever else is on it.
+fn captain_order_left(state: &mut super::State, h: u32) {
+    let held = |state: &super::State, m: u32| {
+        state
+            .unit(Some(m))
+            .filter(|u| u.alive && !u.entries.captain_walk_gone)
+            .and_then(|u| u.entries.captain_walk.first().copied())
+            .map(|e| state.table.creation_of(e))
+    };
+    let Some(walk) = held(state, h) else {
+        return;
+    };
+    captain_walk_given_up(state, h);
+    if state.table.formed_walks.contains(&walk) {
+        return;
+    }
+    let mut group = entries(state, h).and_then(|e| e.captain_late.take());
+    if group.is_none()
+        && let Some(key) = captain_key(state, h)
+        && let Some(&(_, kept)) = state.table.captain_group_late.get(&key)
+        && walk > state.table.creation_of(kept)
+    {
+        let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+        let on = members.into_iter().any(|m| {
+            held(state, m).is_some_and(|w| !state.table.formed_walks.contains(&w))
+        });
+        if !on {
+            state.table.captain_group_late.remove(&key);
+            group = Some(kept);
+        }
+    }
+    if let Some(e) = group {
+        state.table.group_sweeps.push((e, 2));
     }
 }
 

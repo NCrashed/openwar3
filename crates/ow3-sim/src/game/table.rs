@@ -14180,7 +14180,11 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             .attack_members
             .get(&key)
             .cloned()
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            // The dead have no record (c-SEA-4: beetle 43808 at 266.567230).
+            .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.alive))
+            .collect::<Vec<u32>>();
         let group = state.table.take(tick, "AI captain: arrival group");
         // A member on a move away is given the group's attack again in full
         // (SPEC-0027, "The captain's agent arrives: the group order again";
@@ -14199,6 +14203,8 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                     })
             })
             .collect();
+        // One on its way to the captain.
+        let to_captain = away.iter().any(|h| state.captain_walkers.contains_key(h));
         // On a group order in formation onto the captain's target, the members
         // within the outer range of the agent start their attack here, each on
         // its own walk (SPEC-0027, "Arrival near the target"; c-SEA-4: six
@@ -14227,7 +14233,13 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                 let flee = entries(state, h)
                     .map(|e| std::mem::take(&mut e.order))
                     .unwrap_or_default();
-                if let Some((&last, rest)) = flee.split_last() {
+                if state.captain_walkers.contains_key(&h) {
+                    // A walk to the captain: the new order first, then its own
+                    // from the last (c-SEA-4: ghoul 42460 at 266.567322,
+                    // 108599, 108353 .. 108347).
+                    old.push(order);
+                    old.extend(flee);
+                } else if let Some((&last, rest)) = flee.split_last() {
                     old.push(last);
                     old.push(order);
                     old.extend(rest.iter().rev());
@@ -14330,8 +14342,13 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         // (c-SEA-4: 79294, 79293 at 179.510742; 80623, then 80427, 80426 at
         // 181.701187).
         let next_cycle = super::movement::next_update_tick(state) + 1;
-        if away.is_empty() {
-            state.table.late_frees.push((next_cycle, group));
+        if away.is_empty() || to_captain {
+            // PROVISIONAL: the walk of a member that was on its way to the
+            // captain does not hold the group (c-SEA-4: 108593, then ghoul
+            // 42460's 108612, 108611 at 266.597076).
+            let frees = &mut state.table.late_frees;
+            let at = frees.iter().position(|&(t, _)| t == next_cycle).unwrap_or(frees.len());
+            frees.insert(if to_captain { at } else { frees.len() }, (next_cycle, group));
         }
         // The group record of that order goes at the second update (c-SEA-4:
         // 92219 at 218.689270).
@@ -14368,7 +14385,7 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         // 79809 at 179.540680).
         // PROVISIONAL: the move request's case counted as 12 ticks.
         let later = next_cycle;
-        if !away.is_empty() {
+        if !away.is_empty() && !to_captain {
             state.table.late_frees.push((state.ticks + 12, group));
         }
         let walk = state.table.attack_pairs.remove(&key).unwrap_or_default();

@@ -485,6 +485,7 @@ fn stood_down(state: &mut State, h: u32) {
             [u.x, u.y] = [x, y];
         }
         harvest::hide(state, peon, false);
+        table::squares_entered(state, peon);
     }
     for (&peon, record) in inside.iter().zip(passengers) {
         put_out(state, peon, record);

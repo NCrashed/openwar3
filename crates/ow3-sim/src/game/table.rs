@@ -167,6 +167,8 @@ pub struct ObjectTable {
     pub captain_group_late: std::collections::BTreeMap<i32, (u32, u32)>,
     /// The members of that order's ready request: its group is theirs.
     pub captain_group_ready: std::collections::BTreeMap<i32, Vec<u32>>,
+    /// The movement groups of the captains' steps still to go, the newest last.
+    pub step_groups: Vec<u32>,
     /// Old group records of captains' group orders whose walks all went,
     /// freed at the update sweep after the given number of updates.
     pub group_sweeps: Vec<(u32, u32)>,
@@ -457,6 +459,7 @@ impl ObjectTable {
             captain_members: Default::default(),
             captain_group_late: Default::default(),
             captain_group_ready: Default::default(),
+            step_groups: Vec::new(),
             captain_group_arrived: Default::default(),
             captain_group_left: Default::default(),
             captain_group_walks: Default::default(),
@@ -11920,6 +11923,23 @@ fn squares_kept(state: &mut super::State) {
     state.table.unit_squares = kept;
 }
 
+/// Unit `h`, out of a building, comes to its squares now, before the next look at all
+/// (`squares_kept`; c-SEA-4: the four peons of 270.875031 in the order of the hold).
+pub(super) fn squares_entered(state: &mut super::State, h: u32) {
+    if state.ai_captains.is_empty() {
+        return;
+    }
+    let Some(now) = squares_of(state, h) else {
+        return;
+    };
+    state.table.square_entries += 1;
+    let entry = state.table.square_entries;
+    let cells = (now[0][0]..=now[1][0])
+        .flat_map(|row| (now[0][1]..=now[1][1]).map(move |col| ([row, col], entry)))
+        .collect();
+    state.table.unit_squares.insert(h, (now, cells));
+}
+
 /// The units `found` by a captain's range check that are not in its `list`, in the
 /// order it finds them: by squares of 256, row by row from the south, each row from
 /// the west, over the box `at` +- `range`, a unit at the first square of it that it
@@ -13451,10 +13471,16 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
                 dx * dx + dy * dy
             })
         };
-        // PROVISIONAL: the "target not attacking" case of the spec is left
-        // out (35748, idle, kept at 170.0 when 40672 was handed).
-        let enemy_attacks = attack_target_of(state, enemy).is_some();
-        if enemy_attacks && far(state, enemy) < far(state, t) {
+        // A target that attacks nothing gives way to a nearer enemy, whatever that
+        // one does (c-SEA-4: burrow 41919, just empty and 196.8 from the point, to
+        // peon 42416 at 171.4, and he to 41863 at 166.7, but not to 42019 and 42626
+        // as far at 271.000000; 35748, idle, kept at 170.0 when 40672, farther, was
+        // handed).
+        // PROVISIONAL: that the nearer one is needed here too is concluded from these.
+        let attacks = |state: &super::State, h: u32| {
+            attack_target_of(state, h).is_some() || super::burrow::target(state, h).is_some()
+        };
+        if (attacks(state, enemy) || !attacks(state, t)) && far(state, enemy) < far(state, t) {
             state.table.attack_targets.insert(key, enemy);
             // The old target becomes the next one (SPEC-0027; c-SEA-4: 36720
             // next at 181.102432).
@@ -13694,7 +13720,8 @@ fn captain_step_after(
         .into_iter()
         .flatten()
         .copied()
-        .filter(|&h| !casts(h))
+        // Nor has a dead one a record (c-SEA-4: beetle 43808 at 271.000000).
+        .filter(|&h| !casts(h) && state.unit(Some(h)).is_some_and(|u| u.alive))
         .collect();
     let gone = gone.and_then(|d| super::movement::position_at_order(state, d));
     let goal = gone.unwrap_or(point);
@@ -13750,9 +13777,18 @@ fn captain_step_after(
             // 268.517181).
             let walks = &state.table.cluster_walks;
             let frees = &state.table.late_frees;
-            let first = frees.iter().position(|&(t, e)| t == next && walks.contains(&e));
+            // And ahead of the group of a step just before (c-SEA-4: 109869, 109844 of
+            // the Undead captain's two steps of 271.000000).
+            let groups = &state.table.step_groups;
+            let first = frees
+                .iter()
+                .position(|&(t, e)| t == next && (walks.contains(&e) || groups.contains(&e)));
             let at = first.map_or(group_at, |i| i.min(group_at));
             state.table.late_frees.insert(at, (next, group));
+            let told: std::collections::BTreeSet<u32> =
+                state.table.late_frees.iter().map(|&(_, e)| e).collect();
+            state.table.step_groups.retain(|e| told.contains(e));
+            state.table.step_groups.push(group);
         }
     }
     let last_full = full.last().copied();
@@ -14021,7 +14057,14 @@ fn captain_step_after(
             super::movement::captain_target_retaken(state, h, point, Some(new));
             let a = state.table.take_n(tick, 2, "acquisition: extra object");
             walk_made_at_order(state, h);
-            let old = entries(state, h).and_then(|e| e.current.replace(a[0]));
+            // The third task of its captain's order stands for the old target's object
+            // (c-SEA-4: 107309, 107316, 107302 of the burrow at 271.000092).
+            let old = entries(state, h).and_then(|e| {
+                let task = (e.current.is_none() && e.captain_tasks.len() == 3)
+                    .then(|| e.captain_tasks.pop())
+                    .flatten();
+                e.current.replace(a[0]).or(task)
+            });
             late.extend(old);
             late.push(a[1]);
         } else if current.is_none()

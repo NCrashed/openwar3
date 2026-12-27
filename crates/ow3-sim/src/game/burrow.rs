@@ -495,7 +495,9 @@ fn stood_down(state: &mut State, h: u32) {
 /// back (13 and a walk) and that order's own (14 and a walk), of which 8 stay with
 /// it.
 ///
-/// PROVISIONAL: with no load it stands; what it takes then is not read.
+/// With no load the AI sends it to the town's gold mine (16 and a walk) and the burrow
+/// there again (17 and a walk), 11 of which stay with it (c-SEA-4: 109614 .. 109662).
+/// PROVISIONAL: a user's peon and one with nothing to go back to are not built.
 fn put_out(state: &mut State, peon: u32, record: u32) {
     let tick = state.table.now;
     if let Some((_, work)) = state.boarding.remove(&peon) {
@@ -508,6 +510,7 @@ fn put_out(state: &mut State, peon: u32, record: u32) {
         state.table.defer(stop[k], "burrow: peon's stop");
     }
     if harvest::carried(state, peon).is_none() {
+        sent_to_gold(state, peon);
         return;
     }
     let first = state.table.take_n(tick, 13, "burrow: return order");
@@ -529,6 +532,39 @@ fn put_out(state: &mut State, peon: u32, record: u32) {
         state.table.defer(e, "burrow: return order");
     }
     let kept = [8, 7, 6, 5, 4, 3, 2, 0].map(|k| second[k]).to_vec();
+    for e in table::order_replaced(state, peon, kept) {
+        state.table.defer(e, "burrow: old order");
+    }
+}
+
+/// Peon `peon`, put out with no load, goes to its town's gold mine (`put_out`).
+fn sent_to_gold(state: &mut State, peon: u32) {
+    let tick = state.table.now;
+    let Some(owner) = state.unit(Some(peon)).map(|u| u.owner) else {
+        return;
+    };
+    let Some(mine) = super::ai_town_mine(state, owner, 0) else {
+        return;
+    };
+    let first = state.table.take_n(tick, 16, "burrow: gold order");
+    if !harvest::sent_to_mine(state, peon, mine, false) {
+        return;
+    }
+    table::walk_made_at_order(state, peon);
+    let second = state.table.take_n(tick, 17, "burrow: return order");
+    harvest::sent_to_mine(state, peon, mine, true);
+    table::walk_made_at_order(state, peon);
+    for k in (11..16).rev() {
+        state.table.defer(first[k], "burrow: gold order");
+    }
+    state.table.defer(second[1], "burrow: return order");
+    for &e in first[..11].iter().rev() {
+        state.table.defer(e, "burrow: gold order");
+    }
+    for &e in second[12..].iter().rev() {
+        state.table.defer(e, "burrow: return order");
+    }
+    let kept = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 0].map(|k| second[k]).to_vec();
     for e in table::order_replaced(state, peon, kept) {
         state.table.defer(e, "burrow: old order");
     }
@@ -661,7 +697,14 @@ fn candidates(state: &mut State, h: u32) -> Vec<u32> {
             found.push((busy, cost, p));
         }
     }
-    found.sort_by_key(|&(busy, cost, p)| (busy, cost, std::cmp::Reverse(p)));
+    // At equal cost the higher unit number (c-SEA-4: 42416 before 41863 at 271.845032).
+    let number = |p: u32| {
+        state
+            .unit(Some(p))
+            .and_then(|u| u.entries.id)
+            .map_or(0, |id| id[0])
+    };
+    found.sort_by_key(|&(busy, cost, p)| (busy, cost, std::cmp::Reverse((number(p), p))));
     found.into_iter().map(|(_, _, p)| p).collect()
 }
 

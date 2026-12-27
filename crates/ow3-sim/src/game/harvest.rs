@@ -516,6 +516,33 @@ pub(super) fn work_again(state: &mut State, h: u32, mut left: Option<Harvest>) {
     set(state, h, left);
 }
 
+/// Worker `h`, out of a burrow with no load, is sent to `mine`: by its AI, and by the
+/// burrow's own return order (`resume`) after it (SPEC-0055, "Standing down"; c-SEA-4:
+/// the four peons of 270.875031). Whether it goes.
+pub(super) fn sent_to_mine(state: &mut State, h: u32, mine: u32, resume: bool) -> bool {
+    if !can_harvest(state, h, mine) {
+        return false;
+    }
+    let mut g = get(state, h).unwrap_or_default();
+    g.target = Some(mine);
+    g.origin = None;
+    g.home = None;
+    g.next_hit = None;
+    g.back_at = None;
+    g.swing_end = None;
+    g.pause_end = None;
+    g.switch_at = None;
+    g.retries = 0;
+    g.at_tree = false;
+    g.ready = false;
+    set(state, h, Some(g));
+    let Some(at) = position(state, mine) else {
+        return false;
+    };
+    let id = if resume { ORDER_RESUME_HARVESTING } else { ORDER_HARVEST };
+    movement::harvest_order(state, h, Order::Gather { target: mine }, id, at)
+}
+
 /// Whether worker `h` gathers: on its way to its mine or tree, at work or waiting
 /// there. One that brings its load home does not (c-SEA-4: at 258.0 the Orc
 /// peons 42348, 42416 and 42486 bring theirs, and 42556, next in the list and on
@@ -607,6 +634,15 @@ pub(super) fn exit_place(state: &State, h: u32, push: bool, ordinary: bool) -> O
             [add(m.origin[0], min[0]), add(m.origin[1], min[1])]
         });
         taken.extend(crate::path::occupied_cells(cells(at), class_of(w.type_id)));
+    }
+    // A captain's own agent closes the one cell it stands in (c-SEA-4: the Orc one at
+    // (9200, 8016), the peons of 270.875031 put out at the next cell).
+    if ordinary {
+        for agent in state.captain_agents.values() {
+            let r = agent.origin;
+            let at = [mul(r[0], CELL), mul(r[1], CELL)];
+            taken.extend(crate::path::occupied_cells(at, 0));
+        }
     }
     let class = class_of(u.type_id);
     let free = |(x, y): (i32, i32)| {

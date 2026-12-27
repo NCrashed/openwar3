@@ -579,7 +579,10 @@ fn ring_place_on(
                 m.velocity != [0, 0]
                     || matches!(m.order, super::movement::Order::Work { .. })
                         && !super::harvest::delivered(state, o)
-            }) || state.paths.contains_key(&o));
+                    // One stopped has no walk, whatever path it left (c-SEA-4: peon
+                    // 41863 at 42019's delivery of 258.677887).
+                    || state.paths.contains_key(&o)
+            }));
         if Some(o) != except && !walking && u.alive && !u.hidden && !d.building {
             // One walking past a worker placed again covers the cells it is on now
             // (SPEC-0029; c-SEA-4: headhunter 43593 at (8501.20, 8781.74) at

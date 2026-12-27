@@ -1211,6 +1211,10 @@ pub struct UnitEntries {
     /// That attack was given with its group's formation: it takes a target without a
     /// reaction delay (`movement::captain_order_checks`).
     pub formation_attack: bool,
+    /// The order in force is its captain's attack on a living target: it answers
+    /// a call for help with no reaction delay (c-SEA-4: ghoul 42830 at
+    /// 261.975891; at a check of its own, 238.371170, it has one).
+    pub target_attack: bool,
     /// Its order is a move away from its attacker (`ai_flee_walk`).
     pub flee_order: bool,
     /// Its captain's pick-up order: the order target, and what waits behind
@@ -3464,7 +3468,7 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
             .captain_members
             .entry(owner)
             .or_default()
-            .push(h);
+            .insert(0, h);
     }
     walk_made_at_order(state, h);
     // A hero that learned Searing Arrows has an order record more, freed
@@ -11591,8 +11595,9 @@ fn defense_outer_left(state: &mut super::State, key: i32, second: u32) -> bool {
 /// 257.000000, 105740 .. 105776).
 /// PROVISIONAL: read on these two.
 fn defense_home_moves(state: &mut super::State, key: i32, ready: bool) {
-    let mut members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
-    members.sort_by_key(|&h| std::cmp::Reverse(h));
+    // The one that joined last comes first (c-SEA-4: footmen 38520, 38346 and 38799
+    // at 262.000000).
+    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
     home_group_order(state, key, ready, members);
 }
 
@@ -13208,6 +13213,13 @@ fn captain_step_after(
             let clock = super::movement::order_clock(state);
             super::movement::halt_at(state, h, clock);
             super::movement::captain_attack_point(state, h, point);
+            // (c-SEA-4: ghouls 42830, 43414 and 42894, ordered at 254.429947,
+            // answering beetle 39552's call at 261.975891.)
+            if gone.is_none()
+                && let Some(e) = entries(state, h)
+            {
+                e.target_attack = true;
+            }
             if solo {
                 walk_made_at_order(state, h);
             }

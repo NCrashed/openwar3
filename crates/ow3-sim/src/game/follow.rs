@@ -503,6 +503,7 @@ fn others(state: &State, h: u32) -> Others {
                     | super::movement::Order::Cast { .. }
                     // And on its way to repair (c-SEA-4: peon 42416's search of
                     // 259.215118 round 42626).
+                    | super::movement::Order::Resume { .. }
                     | super::movement::Order::Repair { .. }
             )
         });
@@ -721,7 +722,10 @@ fn others(state: &State, h: u32) -> Others {
                 // On its way to repair it has the entry of any unit (c-SEA-4: peons
                 // 42416 and 42626 in each other's searches of 259.215118).
                 && !u.movement.is_some_and(|m| {
-                    matches!(m.order, super::movement::Order::Repair { .. })
+                    matches!(
+                        m.order,
+                        super::movement::Order::Resume { .. } | super::movement::Order::Repair { .. }
+                    )
                 })
                 && !super::harvest::standing_at_work(state, o)
                 && !super::harvest::before_first_hit(state).any(|w| w == o))

@@ -88,6 +88,16 @@ pub(super) fn update_due(state: &State) -> bool {
     next_update_time(state).is_some()
 }
 
+/// `update_due` at an impact: at those of a tick's very start the clock has
+/// not passed yet (`begin_tick`).
+fn impact_update_due(state: &State) -> bool {
+    if state.held_done {
+        coming_update_time(state).is_some()
+    } else {
+        update_due(state)
+    }
+}
+
 fn next_update_time(state: &State) -> Option<u32> {
     if state.ticks < FIRST_UPDATE {
         return None;
@@ -9753,9 +9763,9 @@ fn retaliate_hit(
         // burrow that hit beetle 39552).
         let member = walker
             && state.unit(Some(h)).is_some_and(|u| {
-                u.entries.formation_attack && u.entries.captain_point
+                u.entries.target_attack && u.entries.captain_point
             });
-        if member && state.impact_now && update_due(state) {
+        if member && state.impact_now && impact_update_due(state) {
             stop_at(state, h, now.to_bits());
         } else if walker {
             freeze(state, h);
@@ -9811,7 +9821,7 @@ fn retaliate_hit(
             // his attack-move, at the call of 53.698528, his delay ending at
             // 53.719524; c-RZJ-1: footman 2 at the Shockwave's call of
             // 3.937711, delay 0.011478, its walk at the end, 3.949188).
-            if member && state.impact_now && update_due(state) {
+            if member && state.impact_now && impact_update_due(state) {
                 ordered_before_update(state, h);
             } else {
                 react_until(state, h, add(now.to_bits(), delay));
@@ -11738,6 +11748,7 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
         u.entries.captain_attack = true;
         u.entries.captain_order_point = Some(point);
         u.entries.formation_attack = false;
+        u.entries.target_attack = false;
         u.entries.captain_point = true;
         u.entries.order_check = true;
     }
@@ -11762,6 +11773,7 @@ pub(super) fn captain_order_checks(state: &mut State, h: u32, at: u32, enemy: u3
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
         u.entries.formation_attack = true;
+        u.entries.target_attack = true;
         u.entries.captain_point = true;
         u.entries.order_check = true;
     }
@@ -11783,6 +11795,7 @@ pub(super) fn captain_order_waits(state: &mut State, h: u32, point: [u32; 2]) {
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
         u.entries.formation_attack = false;
+        u.entries.target_attack = false;
         u.entries.captain_point = true;
         // With no reaction delay.
         u.entries.order_check = true;
@@ -12151,24 +12164,66 @@ pub(super) fn hold_attack_move(state: &mut State, h: u32) {
 /// Priestess's record 106669 of 260.025940 before 106559, 106558).
 pub(super) fn cluster_arrives_at_once(state: &State) -> bool {
     let tick = state.ticks;
+    let min = [state.world_bounds[0], state.world_bounds[1]];
     state
         .clusters
         .iter()
         .filter(|c| c.first <= tick && (c.updates == 0 || state.update_now && c.updates == 1))
-        .flat_map(|c| &c.members)
-        .any(|&h| {
-            state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
-                m.order == Order::Point
-                    && !m.arrived
-                    && !state.updated.contains(&h)
-                    && m.velocity == [0, 0]
-                    && within_reach(
-                        m.position(state.move_clock),
-                        member_goal(state, h, m.target),
-                        ARRIVAL,
-                    )
+        .any(|c| {
+            // Before that step its places are not laid out yet.
+            let places = c.waypoints.is_empty().then(|| first_places(state, c, min));
+            c.members.iter().enumerate().any(|(i, &h)| {
+                let goal = |m: &Moving| match &places {
+                    Some(p) => p.get(i).copied(),
+                    None => Some(member_goal(state, h, m.target)),
+                };
+                state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
+                    m.order == Order::Point
+                        && !m.arrived
+                        && !state.updated.contains(&h)
+                        && m.velocity == [0, 0]
+                        && goal(&m).is_some_and(|goal| {
+                            within_reach(m.position(state.move_clock), goal, ARRIVAL)
+                        })
+                })
             })
         })
+}
+
+/// The places (relative world units) the members of cluster `c` get at its first
+/// step, in its order, as `groups_step` lays them out; none for a path of more
+/// legs, or with a member gone.
+fn first_places(state: &State, c: &Cluster, min: [u32; 2]) -> Vec<[u32; 2]> {
+    let (mut members, _) = cluster_members(state, &c.members, min);
+    if members.len() < 2 || members.len() != c.members.len() {
+        return Vec::new();
+    }
+    if c.at_order.len() == members.len() {
+        for (m, &p) in members.iter_mut().zip(&c.at_order) {
+            m.position = p;
+        }
+    }
+    let goal = mul_both(relative(c.goal, min), CELL);
+    let leader = members[nearest(&members, goal)].position;
+    let class = c
+        .members
+        .iter()
+        .filter_map(|&h| state.unit(Some(h)))
+        .map(|u| {
+            crate::path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision))
+        })
+        .max()
+        .unwrap_or(0);
+    let path = cluster_path(state, leader, goal, class);
+    let [w] = path[..] else {
+        return Vec::new();
+    };
+    let lead = c.lead.unwrap_or(leader);
+    let angle = angle(sub(w[0], lead[0]), sub(w[1], lead[1]));
+    super::formation::offsets(&members, angle)
+        .iter()
+        .map(|o| mul_both([add(w[0], o[0]), add(w[1], o[1])], CELLS_TO_WORLD))
+        .collect()
 }
 
 fn member_goal(state: &State, h: u32, target: [u32; 2]) -> [u32; 2] {

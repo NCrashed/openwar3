@@ -47,13 +47,24 @@ rules, no case seen.
 
 - Each computer player runs a repair pass every 2.0 s, in `c-SEA-4` at every
   even second. It remembers one worker, its repairer.
-- The repairer is kept while it has no order or gathers. While it repairs,
-  the pass does nothing. If it does something else or is gone, the first
-  worker in the player's unit list that is idle or gathers and can repair
-  takes its place (rule read).
+- The repairer is kept while it has no order or gathers. While it has the
+  repair order, on the way too, the pass does nothing. If it does something
+  else, is gone or was forgotten, a new one is searched first.
+- **New repairer.** The player's units are looked at in the order newest
+  first (the unit made last is the first). The first one that passes these
+  tests is taken: it is a worker; it is not hidden (in the mine, in a
+  burrow, in the building it builds); its repair ability is not switched
+  off; it has no order, gathers, or walks (a move or an attack-move without
+  a target). Distance, load, and the AI's marks for gold and wood are not
+  asked.
+- Then the pass looks at the repairer's repair ability. In an Orc Burrow it
+  is switched off. In that case the repairer is forgotten and the pass ends
+  there: no target is searched and no new repairer is chosen. That comes
+  only with the next pass, 2.0 s later.
 - Target: of the player's own units that miss more than 10 life, the one with
   the lowest life (the number, not the share). At equal life the first in the
-  list stays. Buildings under construction are left out. A unit that is not a
+  list (newest first) stays. Hidden units, buildings under construction and
+  units that repair does not allow (living units) are left out. A unit that is not a
   building must stand and be within 1500 of the repairer (rule read).
 - There is no range for buildings, and gathering is interrupted.
 
@@ -62,6 +73,24 @@ rules, no case seen.
 | 259.996094 | 591.96 | 8.04 | no |
 | 261.995789 | 594.70 | 5.30 | no |
 | 263.995483 | 552.74 | 47.26 | 852024, it was on its way to the mine |
+
+Later passes of the same player (vector
+`c-SEA-4.orc-repair-passes-272-284.tsv`):
+
+| pass | repairer | result |
+|---|---|---|
+| 271.999237 | 42556, in the burrow, no order | forgotten, the pass ends |
+| 273.998932 | none -> 43345 | 852024 on burrow 41919 (116.57 of 600) |
+| 275.998627 | 43345, on its way with 852024 | nothing |
+| 277.998322 to 283.997406 | 43345, gathers wood | kept, no target |
+
+- At 273.998932 seven units that are no workers are passed over; peon
+  42457 is in the mine, 43046 in the building it builds. 43345 is the next
+  worker. It carried 10 lumber to the War Mill; the order replaces that and
+  the load stays.
+- 43345 never arrived. The burrow died at 276.565704, 615 away from it. The
+  end of its order gave it work as in SPEC-0055 ("Standing down"): 852660
+  with its lumber.
 
 ### The walk
 
@@ -126,6 +155,10 @@ game.
   range, orders, work, costs, life.
 - `c-SEA-4.repair-peons-258.60-268.22.tsv`: tracks of the five peons.
 - `c-SEA-4.repair-peons-records.tsv`: records taken and freed.
+- `c-SEA-4.orc-repair-passes-272-284.tsv`: seven passes with every unit looked
+  at and the test that stops it.
+- `c-SEA-4.peon43345-track-273.99-277.30.tsv`: the walk and the orders of the
+  new repairer.
 - Range test: of the 24 pairs of the four peons and six buildings, the
   17 with an edge distance up to 590.3 were looked at, the 7 from 619.8 on
   were not.

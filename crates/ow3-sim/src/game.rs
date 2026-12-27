@@ -66,6 +66,7 @@ mod heroes;
 mod movement;
 mod obstacles;
 pub mod players;
+mod portal;
 mod queue;
 mod regions;
 mod repair;

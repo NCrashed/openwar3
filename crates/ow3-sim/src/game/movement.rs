@@ -2497,16 +2497,11 @@ pub(super) fn ai_build_order(
         // north past the back marker).
         state.ai_path_priority.insert(worker);
         set_attack_move(state, worker, None);
-    } else if type_id == uaod
-        || type_id == uzig
-        || type_id == eaom
-        || type_id == eden
-        || type_id == usep
-        || type_id == ugrv
-    {
+    } else if undead || type_id == eaom || type_id == eden {
         // An Undead builder that walks to its site takes a plain build
         // order: its path sees the standing workers (SPEC-0020; c-SEA-1:
-        // acolyte 10269 from 31.435724).
+        // acolyte 10269 from 31.435724). Any Undead building does (c-SEA-4: 33563's
+        // Tomb of Relics at 267.432861, the mine paying slower from then on).
         super::harvest::paid_order_given(state, worker, false);
         // A walking wisp stops where it is at the order (c-SEA-4: wisp 41930
         // at 31.595697, its build search of 31.615694 from where the order
@@ -4966,10 +4961,13 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             }) <= at
         {
             groups_at = None;
+            // Tested before their turn of this update (SPEC-0027, "Arrival near the
+            // target"; c-SEA-4: the Orc agent turned to 0.13 of its goal at
+            // 268.218719, there at 268.248566).
+            arrivals.extend(follow::agent_arrivals_due(state, &led));
             let (steps, led_going) = groups_step(state, tick, &led);
             control = steps;
             going.extend(led_going);
-            arrivals.extend(follow::agent_arrivals_due(state, &led));
         }
         if walk.is_none()
             && let given = state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)

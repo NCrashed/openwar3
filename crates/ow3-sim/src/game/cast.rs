@@ -104,6 +104,23 @@ pub struct Casting {
     pub(super) point: Option<[u32; 2]>,
 }
 
+impl Casting {
+    /// A walk or turn to `target` to use an item's `ability` on it.
+    pub(super) fn of_item(ability: i32, order_id: i32, target: u32) -> Casting {
+        Casting {
+            order_id,
+            ability,
+            level: 1,
+            target: Some(target),
+            effect_at: None,
+            end_at: 0,
+            effect_q: 0,
+            channels: false,
+            point: None,
+        }
+    }
+}
+
 /// The ability of unit `h` that order `name` casts: the ability, its
 /// level, the order id and what it is cast on.
 fn ability_for(state: &State, h: u32, name: &str) -> Option<(i32, i32, i32, Aim)> {
@@ -695,6 +712,9 @@ pub(super) fn start(state: &mut State, h: u32, tick: u64) {
         .casting
         .is_some_and(|c| base_code(state, c.ability) == i32::from_be_bytes(*b"AHav"));
     let knives = knives || avatar;
+    // A Town Portal scroll's is its own cast time (c-SEA-4: 5.0 s from 268.278412).
+    let portal = u.casting.filter(|c| c.ability == super::portal::ABILITY);
+    let point = portal.map_or(point, |c| numbers(state, c.ability, c.level).cast);
     let point = if knives { 0 } else { point };
     // A cast point between ticks lands in the tick that holds it (SPEC-0041:
     // the death knight's 0.452, 90.4 ticks, at `o + 91`).
@@ -723,7 +743,7 @@ pub(super) fn start(state: &mut State, h: u32, tick: u64) {
                 (&base.to_be_bytes() == b"AHfs")
                     .then(|| super::attack::ticks(numbers(state, c.ability, c.level).cast))
             })
-            .or_else(|| avatar.then_some(0))
+            .or_else(|| (avatar || portal.is_some()).then_some(0))
             // A Cannibalize lasts at most its Dur, ending earlier at full life
             // (SPEC-0051).
             .or_else(|| {
@@ -1935,6 +1955,11 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
         cannibalize_heals(s, h, c);
     }
     match &base.to_be_bytes() {
+        b"AItp" => {
+            if let Some(hall) = c.target {
+                super::portal::arrived(s, h, hall);
+            }
+        }
         // The summon stands Area in front of the caster, placed as by
         // `CreateUnit`, and dies 12006 ticks after the effect
         // (SPEC-0044).

@@ -7059,6 +7059,19 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
     }
     // The walk into range ends.
     walk_dropped(state, h);
+    // A Town Portal's eight, for ten seconds (c-SEA-4: 108905 .. 108912 from
+    // 268.278412 to 278.276978).
+    let ports = state
+        .unit(Some(h))
+        .and_then(|u| u.casting)
+        .is_some_and(|c| c.order_id == super::portal::ORDER);
+    if ports {
+        let tick = state.table.now;
+        let end = ow3_math::add(state.timers.time(), 10f32.to_bits());
+        for e in state.table.take_n(tick, 8, "portal: channel") {
+            state.table.free_at_q(end, e, "portal: channel");
+        }
+    }
     // A Cannibalize's channel: a part freed at the end of the tick and two
     // kept (SPEC-0051; c-SEA-4: ghoul 42830 at 187.728653, 83167 .. 83169).
     let eats = state
@@ -14180,6 +14193,50 @@ fn formation_starts(state: &super::State, key: i32, members: &[u32]) -> Vec<u32>
         .collect()
 }
 
+/// Whether captain `key`'s agent stands within 200 of the enemy its AI keeps, with
+/// that one's collision size added.
+fn kept_near(state: &super::State, key: i32) -> bool {
+    super::base::kept_by(state, key % ATTACK_CAPTAIN).is_some_and(|h| agent_near(state, key, h))
+}
+
+/// The group step of attack captain `key` near the enemy at `at` its AI keeps, its group
+/// not ready: the cluster group, one record for each member on a cast, then the agent's
+/// walk, which only keeps watch (SPEC-0027, "The group step: walk first or members
+/// first"; c-SEA-4: 108900 .. 108904 at 268.248566, the Blademaster on its scroll).
+fn captain_kept_step(state: &mut super::State, key: i32, at: [u32; 2]) {
+    let tick = state.table.now;
+    let next = super::movement::next_update_tick(state);
+    let group = state.table.take(tick, "AI captain: cluster group");
+    state.table.late_frees.push((next, group));
+    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    for h in members {
+        if state.unit(Some(h)).is_none_or(|u| !u.alive || u.casting.is_none()) {
+            continue;
+        }
+        let record = state.table.take(tick, "captain: member record");
+        let old = entries(state, h).and_then(|e| match e.captain_cleanup.first_mut() {
+            Some(first) => Some(std::mem::replace(first, record)),
+            None => {
+                e.captain_cleanup.push(record);
+                None
+            }
+        });
+        if let Some(e) = old {
+            state.table.defer(e, "captain: member record");
+        }
+    }
+    let helper = state.table.take(tick, "AI captain: agent walk");
+    let pair = state.table.take_n(tick, 2, "AI captain: agent walk");
+    state.table.free(tick, helper, "AI captain: agent walk");
+    let old = state.table.attack_pairs.insert(key, pair).unwrap_or_default();
+    state.table.cluster_walks.extend(old.iter().copied());
+    for e in old.into_iter().rev() {
+        state.table.late_frees.push((next, e));
+    }
+    super::follow::agent_goal(state, key, at);
+    super::follow::agent_group_walk(state, key);
+}
+
 /// The arrival event of captain `key`'s agent near its target
 /// (`captain_agent_arrivals`; `follow::agent_arrivals_due`).
 pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
@@ -14189,7 +14246,6 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
     // gone while the captain is at its home" and "The group step: walk first or
     // members first"; c-SEA-4: the Orc captain on beetle 39552 at 267.348206,
     // 108791 .. 108794).
-    // PROVISIONAL: the case of an agent already near that enemy is not built.
     let targeted = state
         .table
         .attack_targets
@@ -14203,6 +14259,10 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             .filter(|u| u.alive)
             .map(|u| [u.x, u.y])
     {
+        if kept_near(state, key) {
+            captain_kept_step(state, key, at);
+            return;
+        }
         super::attack_group_ordered(state, key, at, None);
         return;
     }
@@ -14470,6 +14530,54 @@ pub(super) fn creep_ensnare_refused(state: &mut super::State, h: u32) {
     state.table.defer(action, "ensnare order: task action");
     own_attack_over(state, h);
     state.table.defer(order, "ensnare order: target");
+}
+
+/// Hero `h` is ordered to use its Town Portal scroll: the records of an order on a
+/// unit, as `creep_ensnare_ordered`, then the hero's record of its captain's order
+/// (c-SEA-4: Blademaster 43647 at 268.119232, 108878 .. 108895; freed 105394, 108879,
+/// 105385 .. 105381, 105379, 108891 .. 108886).
+pub(super) fn portal_ordered(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "portal order: target");
+    let action = state.table.take(tick, "portal order: task action");
+    let ability = state.table.take_n(tick, 3, "portal order: ability tasks");
+    let targets = state.table.take_n(tick, 3, "portal order: target records");
+    let rest = state.table.take_n(tick, 6, "portal order: tasks");
+    walk_made_at_order(state, h);
+    let record = state.table.take(tick, "captain: member record");
+    let old = entries(state, h).map(|e| {
+        let old = std::mem::replace(&mut e.captain_cleanup, vec![record]);
+        (old, std::mem::take(&mut e.order))
+    });
+    let (cleanup, before) = old.unwrap_or_default();
+    let mut cleanup = cleanup.into_iter();
+    if let Some(e) = cleanup.next() {
+        state.table.defer(e, "captain: member record");
+    }
+    state.table.defer(action, "portal order: task action");
+    for e in before.into_iter().chain(cleanup) {
+        state.table.defer(e, "portal order: old order");
+    }
+    for &e in rest.iter().rev() {
+        state.table.defer(e, "portal order: tasks");
+    }
+    if let Some(e) = entries(state, h) {
+        e.cast_start = vec![targets[1]];
+        e.order = vec![targets[2], targets[0], ability[2], ability[1], ability[0], order];
+    }
+}
+
+/// A used-up scroll goes: its watch on the hero, then the hero's ability and its four
+/// objects (c-SEA-4: 66334, then 66333, 66331, 66332, 66330, 66329 at 273.277740).
+pub(super) fn scroll_used(state: &mut super::State, held: Vec<u32>, objects: Vec<u32>) {
+    for o in held.into_iter().rev() {
+        state.table.defer(o, "item ability");
+    }
+    for k in [2, 3, 1, 0] {
+        if let Some(&o) = objects.get(k) {
+            state.table.defer(o, "item");
+        }
+    }
 }
 
 /// Creep `h` is ordered to cast Ensnare (SPEC-0050, "The cast"; c-SEA-4:

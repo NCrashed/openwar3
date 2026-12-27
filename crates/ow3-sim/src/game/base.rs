@@ -296,7 +296,17 @@ pub(super) fn reported(state: &mut State, owner: i32, enemy: u32, reached: &[u32
         super::attack_group_ordered(state, owner, taken.1, None);
     }
     if attacks {
-        super::attack_group_ordered(state, owner + table::ATTACK_CAPTAIN, taken.1, None);
+        let key = owner + table::ATTACK_CAPTAIN;
+        // Its hero may go there by its Town Portal scroll: the captain is moved
+        // first, the hero gets its order after the group (c-SEA-4: 268.119232).
+        let portal = super::portal::tried(state, key, taken.1);
+        if portal.is_some() {
+            super::portal::captain_moved(state, key, taken.1);
+        }
+        super::attack_group_ordered(state, key, taken.1, None);
+        if let Some(portal) = portal {
+            super::portal::ordered(state, portal);
+        }
     }
 }
 

@@ -14225,6 +14225,7 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                     })
             })
             .collect();
+        let frees_from = state.table.late_frees.len();
         // One on its way to the captain.
         let to_captain = away.iter().any(|h| state.captain_walkers.contains_key(h));
         // On a group order in formation onto the captain's target, the members
@@ -14369,8 +14370,8 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             // captain does not hold the group (c-SEA-4: 108593, then ghoul
             // 42460's 108612, 108611 at 266.597076).
             let frees = &mut state.table.late_frees;
-            let at = frees.iter().position(|&(t, _)| t == next_cycle).unwrap_or(frees.len());
-            frees.insert(if to_captain { at } else { frees.len() }, (next_cycle, group));
+            let at = if to_captain { frees_from } else { frees.len() };
+            frees.insert(at, (next_cycle, group));
         }
         // The group record of that order goes at the second update (c-SEA-4:
         // 92219 at 218.689270).
@@ -15215,7 +15216,12 @@ pub(super) fn cannibalize_order_ended(state: &mut super::State, h: u32) {
 /// order they are stored. A home order given to the group in full has one more
 /// record for the arrival, given up at once before the order's own (c-SEA-4:
 /// footman 38346's 107598 .. 107593, 107591, 107818, 107607 at 263.836395).
-pub(super) fn order_let_go(state: &mut super::State, h: u32) {
+/// One whose walk gave up short of its place (`gave_up`) makes the three-object
+/// order for each of the two: after the first of the order's records, and after
+/// its own (SPEC-0025, "Blocked units"; c-SEA-4: footman 42667's 108814 .. 108820
+/// at 267.586975, freed 107623, 108816 .. 108814, 107622 .. 107616, 108817,
+/// 107630, 108819, 108820, 108818; footman 41519 at 270.496979).
+pub(super) fn order_let_go(state: &mut super::State, h: u32, gave_up: bool) {
     let tick = state.table.now;
     let (mut order, own) = entries(state, h)
         .map(|e| {
@@ -15225,8 +15231,15 @@ pub(super) fn order_let_go(state: &mut super::State, h: u32) {
         .unwrap_or_default();
     if own.is_some() {
         order.remove(0);
+        let first = if gave_up { state.table.take_n(tick, 3, "captain: at home") } else { Vec::new() };
+        let at = order.len().min(1);
+        order.splice(at..at, first.into_iter().rev());
         order.push(state.table.take(tick, "captain: at home"));
         order.extend(own);
+        if gave_up {
+            let second = state.table.take_n(tick, 3, "captain: at home");
+            order.extend([second[1], second[2], second[0]]);
+        }
     }
     for e in order {
         state.table.defer(e, "order let go");

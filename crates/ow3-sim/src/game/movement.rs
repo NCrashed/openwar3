@@ -2298,12 +2298,17 @@ pub(super) fn ai_build_order(
     // PROVISIONAL: read on this one; its walk and kept records go as an altar's.
     // A Ziggurat's too when no other order is kept (c-SEA-4: 33563's 70895 ..
     // 70890 at 199.429321; not the one of 61.43).
-    let acolyte = (type_id == ugrv || type_id == uzig)
+    // So does that of any later building but the first Crypt and Altar (c-SEA-4:
+    // 33563's 89883 .. 89878 at 267.432861).
+    let undead = state.data.units.get(&type_id).is_some_and(|t| t.race == "undead");
+    let acolyte = undead
+        && type_id != usep
+        && type_id != uaod
         && state
             .unit(Some(worker))
             .is_some_and(|u| {
             u.type_id == i32::from_be_bytes(*b"uaco")
-                && (type_id == ugrv || u.entries.order.is_empty())
+                && (type_id != uzig || u.entries.order.is_empty())
         });
     // And the kept records of its paid cycle still its own, the newest
     // first (c-SEA-4: 33563's 55629 .. 55624 at its Graveyard of 135.432404).
@@ -7029,7 +7034,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 } else if assault_member && u.entries.home_move == Some(m.given) {
                     // At its captain's home its order ends (c-SEA-4: the Crypt
                     // Lord at 199.219757, 83605 .. 83600, 83598).
-                    super::table::order_let_go(state, h);
+                    super::table::order_let_go(state, h, m.gave_up);
                 } else if assault_member {
                     // (Its order and walk wait for the group's re-order.)
                 } else if !u.entries.order.is_empty() && u.harvest.is_none() {
@@ -7065,7 +7070,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             u.entries.home_record.is_some()
                                 && u.entries.home_record == u.entries.order.first().copied()
                         }) {
-                            super::table::order_let_go(state, h);
+                            super::table::order_let_go(state, h, m.gave_up);
                         }
                         super::table::order_ended(state, h);
                     }

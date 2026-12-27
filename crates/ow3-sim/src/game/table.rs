@@ -165,6 +165,8 @@ pub struct ObjectTable {
     /// The first member and the kept object of a captain's group order to
     /// more members, by player (`ai_captain_arrived`).
     pub captain_group_late: std::collections::BTreeMap<i32, (u32, u32)>,
+    /// The members of that order's ready request: its group is theirs.
+    pub captain_group_ready: std::collections::BTreeMap<i32, Vec<u32>>,
     /// Old group records of captains' group orders whose walks all went,
     /// freed at the update sweep after the given number of updates.
     pub group_sweeps: Vec<(u32, u32)>,
@@ -454,6 +456,7 @@ impl ObjectTable {
             captain_counted: Default::default(),
             captain_members: Default::default(),
             captain_group_late: Default::default(),
+            captain_group_ready: Default::default(),
             captain_group_arrived: Default::default(),
             captain_group_left: Default::default(),
             captain_group_walks: Default::default(),
@@ -3987,6 +3990,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 // this one, goes at the sweep of the second update (c-SEA-4:
                 // the Undead 74963 of 160.0 at 162.471176, after the
                 // AttackMoveKill order of 162.431259).
+                state.table.captain_group_ready.insert(owner, requests.get(ready_request).cloned().unwrap_or_default());
                 if let Some((_, old)) = state.table.captain_group_late.insert(owner, (h, kept)) {
                     state.table.group_sweeps.push((old, 2));
                 }
@@ -11623,6 +11627,34 @@ fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32, le
         let reach = super::training::captain_reach(state, type_id);
         state.captain_walkers.insert(h, reach);
     }
+    // Its walk is its own now: the one it had, its group's or that of an order given
+    // just before, goes at its next update (c-SEA-4: 109206 .. 109172 of the orders 851988
+    // and 108999, 108998 of the group at 269.029541).
+    let next = state.unit(Some(h)).and_then(|u| u.movement).map_or_else(
+        || super::movement::next_update_after(tick),
+        |m| m.next_update,
+    );
+    if let Some(e) = entries(state, h) {
+        e.group_walk = false;
+        let walk = std::mem::take(&mut e.captain_walk);
+        if !walk.is_empty() {
+            e.stale.extend(walk.into_iter().map(|w| (tick, w)));
+            e.stale_update = Some(next);
+        }
+    }
+    // With the last member of the ready request off the group's order its kept object
+    // goes at the sweep of the second update (c-SEA-4: the Orc 108938 of 268.5 at
+    // 269.059387, headhunter 38423 of the other request walking on to 275.2).
+    let ready = state.table.captain_group_ready.get(&key).cloned().unwrap_or_default();
+    if record.is_some()
+        && ready.contains(&h)
+        && ready
+            .iter()
+            .all(|&m| entries(state, m).is_none_or(|e| e.captain_cleanup.is_empty()))
+        && let Some((_, kept)) = state.table.captain_group_late.remove(&key)
+    {
+        state.table.group_sweeps.push((kept, 2));
+    }
     walk_made_at_order(state, h);
     if let Some(r) = record {
         state.table.defer(r, "captain call: old order");
@@ -13695,7 +13727,14 @@ fn captain_step_after(
             captain_late(state, group, false, 0);
         } else {
             let next = super::movement::next_update_tick(state);
-            state.table.late_frees.insert(group_at, (next, group));
+            // Ahead of the walks told to go there by an order just before as well
+            // (c-SEA-4: the Orc 109004, then 109003, 109002, 108904, 108903 at
+            // 268.517181).
+            let walks = &state.table.cluster_walks;
+            let frees = &state.table.late_frees;
+            let first = frees.iter().position(|&(t, e)| t == next && walks.contains(&e));
+            let at = first.map_or(group_at, |i| i.min(group_at));
+            state.table.late_frees.insert(at, (next, group));
         }
     }
     let last_full = full.last().copied();
@@ -13994,6 +14033,27 @@ fn captain_step_after(
             super::follow::agent_follows_nothing(state, key);
         }
         let before = captain_agent_walk(state, key);
+        // The walk of a group order given just before is its old one too (c-SEA-4:
+        // the Orc 109003, 109002 of 268.5, two targets taken at that second).
+        let pair = state.table.attack_pairs.remove(&key).unwrap_or_default();
+        if !pair.is_empty() {
+            let next = super::movement::next_update_tick(state);
+            let at = state
+                .table
+                .late_frees
+                .iter()
+                .position(|&(t, e)| t == next && state.table.cluster_walks.contains(&e))
+                .unwrap_or(state.table.late_frees.len());
+            if before_update {
+                for &e in pair.iter().rev() {
+                    captain_late(state, e, true, 0);
+                }
+            } else {
+                state.table.cluster_walks.extend(pair.iter().copied());
+                let pair = pair.into_iter().rev().map(|e| (next, e));
+                state.table.late_frees.splice(at..at, pair);
+            }
+        }
         if before_update {
             for &e in before.iter().rev() {
                 captain_late(state, e, true, 0);

@@ -1473,7 +1473,19 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         if went_on || cluster.updates == 1 {
             let size = cluster.members.len();
             for (i, h) in cluster.members.clone().into_iter().enumerate() {
-                if !held.get(i).copied().unwrap_or(false) {
+                // One that stands in reach of its place at the first step of a cluster on
+                // its last leg has no walk to search (`short` below).
+                let there = !went_on
+                    && cluster.current + 1 == cluster.waypoints.len()
+                    && state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
+                        m.velocity == [0, 0]
+                            && within_reach(
+                                m.position(state.move_clock),
+                                member_goal(state, h, m.target),
+                                ARRIVAL,
+                            )
+                    });
+                if !there && !held.get(i).copied().unwrap_or(false) {
                     member_step_search(state, h, size, tick);
                 }
             }
@@ -6522,7 +6534,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     // to its point and arrives at the update that finds it within
                     // 0.2 of it (SPEC-0019, "A start within the reach"; c-SEA-4: sea
                     // turtle 41166 from 251.835342 to 251.960083).
-                    // PROVISIONAL: a lone unit's walk only.
+                    // So does a member that stands in reach of its place at its cluster's
+                    // last waypoint (c-SEA-4: Priestess 42414 at 260.025940, in the
+                    // first update of her group's order).
                     let short = m.order == Order::Point
                         && m.velocity == [0, 0]
                         && distance <= real_of(mul(ARRIVAL, ARRIVAL))
@@ -6531,7 +6545,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             .clusters
                             .iter()
                             .find(|c| c.members.contains(&h))
-                            .is_none_or(|c| c.members.len() == 1);
+                            .is_none_or(|c| {
+                                c.members.len() == 1 || c.current + 1 == c.waypoints.len()
+                            });
                     let turned_short = short && {
                         let to = angle(sub(goal[0], here[0]), sub(goal[1], here[1]));
                         distance == 0.0
@@ -6814,6 +6830,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         let assault_member =
             super::table::captain_key(state, h).is_some_and(|k| k >= super::table::ATTACK_CAPTAIN);
         let on_captain_walk = state.captain_walkers.contains_key(&h);
+        // One of a defense captain too, while that one walks (c-SEA-4: footman
+        // 38346 in reach from 260.836761, turning to its goals of 261.229736 and
+        // 261.737122).
+        // PROVISIONAL: with its captain standing the move ends.
+        let assault_member = assault_member
+            || super::table::captain_key(state, h)
+                .and_then(|k| state.captain_agents.get(&k))
+                .is_some_and(|a| a.on_its_way());
         let Some(Object::Unit(u)) = state.objects.get_mut(&h) else {
             continue;
         };
@@ -8409,7 +8433,11 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             // Only at the check its order started (c-SEA-4: ghoul 42460 at its
             // check of 183.622192 waits 0.159668 s before it walks).
             let engaged = state.unit(Some(h)).is_some_and(|u| {
-                u.entries.engaged || (u.entries.captain_attack && u.entries.order_check_now)
+                u.entries.engaged
+                    || (u.entries.captain_attack && u.entries.order_check_now)
+                    // Nor one in its group's formation (c-SEA-4: beetle 39552 at
+                    // 261.402100, the Crypt Lord at 261.902100).
+                    || (u.entries.formation_attack && u.entries.captain_point)
             });
             let delay = if engaged {
                 0
@@ -8948,6 +8976,11 @@ impl Targets {
         let from = self
             .list
             .partition_point(|t| t.0 < x - real_of(reach) - widest - 1.0);
+        // A member on its captain's attack passes a sleeping creep over (c-SEA-4:
+        // beetle 39552 by the trolls at 218.010000 and 218.510000).
+        // PROVISIONAL: read on these checks.
+        let member = u.entries.captain_point && u.attack_move.is_some();
+        let fogged = owner < super::creeps::CREEPS && state.fog.size() != (0, 0);
         let mut best: Option<(Key, f32, f32, f32, u32)> = None;
         for &(ox, oy, collision, other_owner, _, other) in &self.list[from..] {
             let limit = real_of(add(reach, collision));
@@ -8961,6 +8994,16 @@ impl Targets {
                 continue;
             }
             if dx * dx + dy * dy > limit * limit {
+                continue;
+            }
+            if member && state.unit(Some(other)).is_some_and(|o| o.creep.sleeping) {
+                continue;
+            }
+            // One its player does not see is dropped (SPEC-0019, "Choice of target";
+            // c-SEA-4: War Mill 43266 at the Crypt Lord's check of 261.402100).
+            // PROVISIONAL: not for creeps, which take targets beyond the cells they
+            // reveal by SPEC-0032 (c-RXD-1: turn 64).
+            if fogged && !super::fog::unit_visible(state, other, owner) {
                 continue;
             }
             let Some((key, distance)) = rating(state, h, other, None, threat) else {
@@ -9704,7 +9747,17 @@ fn retaliate_hit(
         // A unit walking an attack-move stops and takes the attacker as at
         // an acquisition.
         let walker = state.unit(Some(h)).is_some_and(walking_attack_move);
-        if walker {
+        // A member on its captain's attack goes for the attacker with no delay: at
+        // an impact before the update of the tick it searches in that update and
+        // walks on (c-SEA-4: ghouls 42830, 43414 and 42894 at 261.975891, on the
+        // burrow that hit beetle 39552).
+        let member = walker
+            && state.unit(Some(h)).is_some_and(|u| {
+                u.entries.formation_attack && u.entries.captain_point
+            });
+        if member && state.impact_now && update_due(state) {
+            stop_at(state, h, now.to_bits());
+        } else if walker {
             freeze(state, h);
         }
         // A creep on its way home stops and comes (SPEC-0030; c-SAK-1: ogre
@@ -9744,7 +9797,7 @@ fn retaliate_hit(
             super::table::call_answered(state, h);
             // A poison tick's answer draws no delay, it has none (SPEC-0052;
             // R of c-SEA-4 turn 1877: footman 41519 at 187.738632).
-            let delay = if state.victim_only && impact.is_none() {
+            let delay = if member || state.victim_only && impact.is_none() {
                 0
             } else {
                 mul(
@@ -9758,7 +9811,11 @@ fn retaliate_hit(
             // his attack-move, at the call of 53.698528, his delay ending at
             // 53.719524; c-RZJ-1: footman 2 at the Shockwave's call of
             // 3.937711, delay 0.011478, its walk at the end, 3.949188).
-            react_until(state, h, add(now.to_bits(), delay));
+            if member && state.impact_now && update_due(state) {
+                ordered_before_update(state, h);
+            } else {
+                react_until(state, h, add(now.to_bits(), delay));
+            }
             // A creep that answers enters the fight (SPEC-0030).
             super::creeps::enter_fight(state, h, state.move_clock);
         }
@@ -11680,10 +11737,34 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
         u.entries.captain_order_point = Some(point);
+        u.entries.formation_attack = false;
         u.entries.captain_point = true;
         u.entries.order_check = true;
     }
     true
+}
+
+/// Member `h`, walking in its group's formation since queue time `at`, is on the
+/// attack to the place of its captain's target `enemy`: it checks for one of its
+/// own 0.01 s on, then every 0.5 s (SPEC-0027).
+pub(super) fn captain_order_checks(state: &mut State, h: u32, at: u32, enemy: u32) {
+    let Some(point) = position_of(state, enemy) else {
+        return;
+    };
+    let attack_move = AttackMove {
+        point,
+        next_check: add(at, AFTER_DEATH),
+        resume_at: None,
+        resume_q: None,
+        periodic: None,
+    };
+    set_attack_move(state, h, Some(attack_move));
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.entries.captain_attack = true;
+        u.entries.formation_attack = true;
+        u.entries.captain_point = true;
+        u.entries.order_check = true;
+    }
 }
 
 /// Unit `h`, in the backswing of an attack that is over, has its captain's order to
@@ -11701,6 +11782,7 @@ pub(super) fn captain_order_waits(state: &mut State, h: u32, point: [u32; 2]) {
     // 250.388351, 103087 .. 103093).
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
+        u.entries.formation_attack = false;
         u.entries.captain_point = true;
         // With no reaction delay.
         u.entries.order_check = true;
@@ -12064,6 +12146,31 @@ pub(super) fn hold_attack_move(state: &mut State, h: u32) {
 /// the world corner: a member's place as the cluster laid it out, in
 /// cells, not rounded through the absolute target (c-SEA-4: footman
 /// 41519's place (645.2678, 86.3801) of 152.0, y 0x42ACC29B).
+/// Whether a member arrives at the first step of its new cluster, standing in reach
+/// of its place there: that step comes before those of the older walks (c-SEA-4: the
+/// Priestess's record 106669 of 260.025940 before 106559, 106558).
+pub(super) fn cluster_arrives_at_once(state: &State) -> bool {
+    let tick = state.ticks;
+    state
+        .clusters
+        .iter()
+        .filter(|c| c.first <= tick && (c.updates == 0 || state.update_now && c.updates == 1))
+        .flat_map(|c| &c.members)
+        .any(|&h| {
+            state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
+                m.order == Order::Point
+                    && !m.arrived
+                    && !state.updated.contains(&h)
+                    && m.velocity == [0, 0]
+                    && within_reach(
+                        m.position(state.move_clock),
+                        member_goal(state, h, m.target),
+                        ARRIVAL,
+                    )
+            })
+        })
+}
+
 fn member_goal(state: &State, h: u32, target: [u32; 2]) -> [u32; 2] {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     match state.member_places.get(&h) {
@@ -12150,6 +12257,7 @@ pub(super) fn captain_home_move(state: &mut State, h: u32, home: [u32; 2]) {
         set_attack_move(state, h, None);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.home_move = u.movement.map(|m| m.given);
+            u.entries.home_point = Some(home);
         }
     }
 }

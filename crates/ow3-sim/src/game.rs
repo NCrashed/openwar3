@@ -8675,7 +8675,11 @@ fn late_records_freed(state: &mut State, before: bool) {
     }
     // A walk freed at its cluster's update waits for the newer walks the
     // visits free (`table::cluster_walks_flushed`).
-    let newest = table::newest_visited_walk(state);
+    let newest = if before && movement::cluster_arrives_at_once(state) {
+        Some(u32::MAX)
+    } else {
+        table::newest_visited_walk(state)
+    };
     // One held keeps those after it in their order (c-SEA-4: 77226, 75783 after
     // the pairs at 170.030457).
     let mut held = false;

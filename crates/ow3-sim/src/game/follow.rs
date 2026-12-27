@@ -501,6 +501,9 @@ fn others(state: &State, h: u32) -> Others {
                 super::movement::Order::Point
                     | super::movement::Order::Attack { .. }
                     | super::movement::Order::Cast { .. }
+                    // And on its way to repair (c-SEA-4: peon 42416's search of
+                    // 259.215118 round 42626).
+                    | super::movement::Order::Repair { .. }
             )
         });
     if super::harvest::passes_through(state, h) && !building && !off_work {
@@ -715,6 +718,11 @@ fn others(state: &State, h: u32) -> Others {
             || u.hidden
             || (super::harvest::passes_through(state, o)
                 && super::harvest::target_of(state, o).is_some()
+                // On its way to repair it has the entry of any unit (c-SEA-4: peons
+                // 42416 and 42626 in each other's searches of 259.215118).
+                && !u.movement.is_some_and(|m| {
+                    matches!(m.order, super::movement::Order::Repair { .. })
+                })
                 && !super::harvest::standing_at_work(state, o)
                 && !super::harvest::before_first_hit(state).any(|w| w == o))
             || super::harvest::gone_in_now(state, o)

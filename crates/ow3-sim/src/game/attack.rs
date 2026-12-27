@@ -1964,7 +1964,13 @@ pub(super) fn spell_hit(
             // at 186.246735, at (10752.27, 5909.13); 42830 at 228.329224, at
             // (10041.195, 7720.883)).
             super::movement::stop_at(&mut s, target, at);
-            super::table::member_attacked(&mut s, target, h);
+            // Only with its call: none while its timer runs (c-SEA-4: beetle 39552 at
+            // 220.864746, ghoul 42830 walking on).
+            if s.unit(Some(target))
+                .is_some_and(|u| f32::from_bits(at) >= f32::from_bits(u.call_until))
+            {
+                super::table::member_attacked(&mut s, target, h);
+            }
             // The hit is answered as any other, with its call for help, before
             // the buff (SPEC-0019, "Retaliation and call for help"; c-SEA-4:
             // footmen 43219 and 41519 taking murloc 36758 at 189.295395).

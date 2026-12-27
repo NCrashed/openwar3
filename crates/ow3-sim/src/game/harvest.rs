@@ -2392,7 +2392,13 @@ fn deliver(state: &mut State, h: u32) {
             g.carry = None;
             g.load_kept = false;
         }
+        let given = g.carry.is_none();
         set(state, h, Some(g));
+        // Placed again as at any delivery (SPEC-0029; c-SEA-4: peon 42019 at
+        // 258.677887, off 41863 to (8816, 8016)).
+        if given {
+            replace(state, h);
+        }
         // The kept records of the order that brought it go 0.0001 s later,
         // the newest first, and its walk at its movement's visit an update
         // later (c-SEA-2: 13435 .. 13428 at 2.850077, the walk 13443, 13442

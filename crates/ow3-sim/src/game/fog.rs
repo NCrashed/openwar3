@@ -339,11 +339,26 @@ fn reveal(state: &mut State, unit: u32) {
         return;
     };
     let owner = unit.owner;
-    let r = radius(if state.night {
+    let mut sight = if state.night {
         data.night_sight
     } else {
         data.sight
-    });
+    };
+    // A unit of a computer player or a neutral sees no farther than its acquisition
+    // range + 50 (SPEC-0032, "Radius").
+    let least = owner >= super::creeps::CREEPS
+        || state
+            .setup
+            .slots
+            .get(owner as usize)
+            .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER);
+    if least && f32::from_bits(data.acquire) > 0.0 {
+        let most = add(data.acquire, 50.0f32.to_bits());
+        if f32::from_bits(most) < f32::from_bits(sight) {
+            sight = most;
+        }
+    }
+    let r = radius(sight);
     let fog = &state.fog;
     let height = &fog.height;
     let at = |dx: i32, dy: i32| {

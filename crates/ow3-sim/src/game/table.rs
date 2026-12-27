@@ -1208,6 +1208,9 @@ pub struct UnitEntries {
     /// That attack is to a point: its acquisition takes the captain's four
     /// records and a walk (`acquired`).
     pub captain_point: bool,
+    /// That attack was given with its group's formation: it takes a target without a
+    /// reaction delay (`movement::captain_order_checks`).
+    pub formation_attack: bool,
     /// Its order is a move away from its attacker (`ai_flee_walk`).
     pub flee_order: bool,
     /// Its captain's pick-up order: the order target, and what waits behind
@@ -1447,6 +1450,8 @@ pub struct UnitEntries {
     pub guard_retained: Option<(u32, Vec<u32>)>,
     /// The movement of its last AI move (order 851988), by its `given`.
     pub ai_move: Option<u64>,
+    /// The place of that move to the captain's home.
+    pub home_point: Option<[u32; 2]>,
     /// The same of its move to its captain's home (`captain_home_move`).
     pub home_move: Option<u64>,
     /// The parts of a harvest order freed when the walk to the mine ends.
@@ -4068,6 +4073,16 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 });
             if let Some(captain) = captain {
                 super::movement::captain_reordered(state, h, at, captain);
+                // On an attack target a member has the attack to its place,
+                // with checks of its own (c-SEA-4: the order of 253.392105, the
+                // burrow taken by beetle 39552 at 261.402100 and by the Crypt
+                // Lord at 261.902100).
+                if on_target
+                    && key >= ATTACK_CAPTAIN
+                    && let Some(&enemy) = state.table.attack_targets.get(&key)
+                {
+                    super::movement::captain_order_checks(state, h, at, enemy);
+                }
             }
             if n > 1
                 && let Some(old) = walking
@@ -6695,6 +6710,10 @@ pub(super) fn newest_visited_walk(state: &super::State) -> Option<u32> {
 /// without it) are freed: at their clusters' updates, newer clusters first.
 pub(super) fn cluster_walks_flushed(state: &mut super::State, older: Option<u32>) {
     if state.table.cluster_due.is_empty() {
+        return;
+    }
+    // Not before a member's arrival at the first step of a newer cluster.
+    if older.is_some() && super::movement::cluster_arrives_at_once(state) {
         return;
     }
     let tick = state.table.now;
@@ -11524,7 +11543,10 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             }
             state.captain_second = before;
         } else if all && newly && !targeted && homeward {
+            // At the check's own time (c-SEA-4: footman 42667 at 261.000000).
+            let before = state.captain_second.replace(second.to_bits());
             captain_home_repeated(state, owner);
+            state.captain_second = before;
         } else if all && newly && !targeted {
             let at = second.to_bits();
             for &h in &members {
@@ -11569,6 +11591,13 @@ fn defense_outer_left(state: &mut super::State, key: i32, second: u32) -> bool {
 /// 257.000000, 105740 .. 105776).
 /// PROVISIONAL: read on these two.
 fn defense_home_moves(state: &mut super::State, key: i32, ready: bool) {
+    let mut members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    members.sort_by_key(|&h| std::cmp::Reverse(h));
+    home_group_order(state, key, ready, members);
+}
+
+/// The home order of captain `key`'s group in full, to `members` in this order.
+fn home_group_order(state: &mut super::State, key: i32, ready: bool, members: Vec<u32>) {
     let Some(home) = captain_home(state, key) else {
         return;
     };
@@ -11576,11 +11605,16 @@ fn defense_home_moves(state: &mut super::State, key: i32, ready: bool) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let next = super::movement::next_update_tick(state);
     let joined = state.table.captain_members.get(&key).cloned().unwrap_or_default();
-    let mut members = joined.clone();
-    members.sort_by_key(|&h| std::cmp::Reverse(h));
+    let owner = key % ATTACK_CAPTAIN;
     let speed = super::attack_agent_speed(state, key, home);
     let agent_walk = |state: &mut super::State, from: [u32; 2]| {
-        super::follow::agent_order(state, key, key, from, home, speed);
+        super::follow::agent_order(state, key, owner, from, home, speed);
+        if key >= ATTACK_CAPTAIN {
+            super::follow::agent_quiet(state, key);
+            if let Some(agent) = state.captain_agents.get_mut(&key) {
+                agent.homeward = true;
+            }
+        }
         let old = captain_agent_walk(state, key);
         if !old.is_empty() {
             state.table.agent_walks_gone.push((key, old));
@@ -11591,6 +11625,18 @@ fn defense_home_moves(state: &mut super::State, key: i32, ready: bool) {
         agent_walk(state, from);
     }
     let spot = if ready { None } else { super::agent_spot(state, &joined) };
+    // A member on its `move` to a place less than 200 from this one keeps it, with one
+    // record (SPEC-0027, "When a member gets the order in full"; c-SEA-4: footman
+    // 38799 at 262.000000, 107365, 105776 going).
+    // PROVISIONAL: with every member so, all get it in full.
+    let kept: Vec<u32> = members
+        .iter()
+        .copied()
+        .filter(|&h| ready && on_home_move(state, h) && home_order_near(state, h, home))
+        .collect();
+    let kept = if kept.len() == members.len() { Vec::new() } else { kept };
+    let all = members;
+    let members: Vec<u32> = all.iter().copied().filter(|h| !kept.contains(h)).collect();
     let group = state.table.take(tick, "captain: home group");
     let helper = state.table.take(tick, "walk: search helper");
     // A walk request for those inside and one for the others, on the captain unit.
@@ -11601,11 +11647,23 @@ fn defense_home_moves(state: &mut super::State, key: i32, ready: bool) {
         [inside, others].into_iter().filter(|r| !r.is_empty()).collect();
     let mut frees = Vec::new();
     let mut walks: Vec<u32> = Vec::new();
-    for (i, &h) in members.iter().enumerate() {
+    for &h in &all {
+        if kept.contains(&h) {
+            let record = state.table.take(tick, "captain: home order");
+            if let Some(e) = entries(state, h) {
+                if !e.order.is_empty() && e.home_record == e.order.first().copied() {
+                    frees.push(std::mem::replace(&mut e.order[0], record));
+                } else {
+                    e.order.insert(0, record);
+                }
+                e.home_record = Some(record);
+            }
+            continue;
+        }
         let target = state.table.take(tick, "captain: home order");
         let task = state.table.take(tick, "captain: home order");
         let run = state.table.take_n(tick, 12, "captain: home order");
-        if i + 1 == members.len() {
+        if members.last() == Some(&h) {
             walks = state.table.take_n(tick, 2 * requests.len(), "captain: home walk");
             state.table.free(tick, helper, "walk: search helper");
         }
@@ -11639,7 +11697,9 @@ fn defense_home_moves(state: &mut super::State, key: i32, ready: bool) {
                 .chain([target])
                 .collect();
         }
-        state.table.defense_moves.insert(h, key);
+        if key < ATTACK_CAPTAIN {
+            state.table.defense_moves.insert(h, key);
+        }
     }
     if ready && members.len() > 1 {
         super::movement::form_clusters(state, &members, home, next);
@@ -12427,6 +12487,24 @@ pub(super) fn captain_idle_called_home(state: &mut super::State, second: u32) {
     }
 }
 
+/// How far member `h`'s `move` goes from `home`, squared.
+fn home_order_off(state: &super::State, h: u32, home: [u32; 2]) -> Option<f32> {
+    state.unit(Some(h)).and_then(|u| u.entries.home_point).map(|p| {
+        let [dx, dy] = [0, 1].map(|i| f32::from_bits(p[i]) - f32::from_bits(home[i]));
+        dx * dx + dy * dy
+    })
+}
+
+/// Whether member `h`'s `move` goes to a place 200 or more from `home`.
+fn home_order_far(state: &super::State, h: u32, home: [u32; 2]) -> bool {
+    home_order_off(state, h, home).is_some_and(|d| d >= 40000.0)
+}
+
+/// Whether member `h`'s `move` goes to a place less than 200 from `home`.
+fn home_order_near(state: &super::State, h: u32, home: [u32; 2]) -> bool {
+    home_order_off(state, h, home).is_some_and(|d| d < 40000.0)
+}
+
 /// The group order of captain `key` on its way home, its last member counted:
 /// its last order again (SPEC-0027; c-SEA-4: the Human captain at 222.000000,
 /// 93698 .. 93705). Its agent walks on to the home; the members have the order,
@@ -12435,6 +12513,15 @@ fn captain_home_repeated(state: &mut super::State, key: i32) {
     let Some(home) = captain_home(state, key) else {
         return;
     };
+    let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
+    // An order to a place 200 or more from the new one is another order: the group
+    // gets it in full (SPEC-0027, "When a member gets the order in full"; c-SEA-4: the
+    // Human attack captain at 261.000000, 106987 .. 107068, its home moved with a hall).
+    // PROVISIONAL: decided for the whole group by any such member.
+    if key >= ATTACK_CAPTAIN && members.iter().any(|&h| home_order_far(state, h, home)) {
+        home_group_order(state, key, true, members);
+        return;
+    }
     let tick = state.table.now;
     let speed = super::attack_agent_speed(state, key, home);
     if let Some(agent) = state.captain_agents.get(&key) {
@@ -13632,6 +13719,7 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
         walk_made_at_order(state, h);
         if let Some(e) = entries(state, h) {
             e.captain_tasks = parts[..3].to_vec();
+            e.captain_point = false;
             // The group's walk it had goes at its next update, before the older ones.
             let gone = walk.into_iter().flatten().map(|w| (tick, w));
             e.stale.splice(0..0, gone);
@@ -13732,6 +13820,7 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
         let tasks = state.table.take_n(tick, 3, "AI captain: attack-move task");
         if let Some(e) = entries(state, h) {
             e.captain_tasks = tasks;
+            e.captain_point = false;
         }
         transients.push(state.table.take(tick, "AI captain: attack-move task"));
         let helper = state.table.take(tick, "walk: search helper");
@@ -14012,6 +14101,7 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             walk_made_at_order(state, h);
             if let Some(e) = entries(state, h) {
                 e.captain_tasks = parts[..3].to_vec();
+                e.captain_point = false;
             }
             old.push(parts[3]);
         }
@@ -14340,6 +14430,8 @@ pub(super) fn member_attacked(state: &mut super::State, target: u32, attacker: u
             && state.unit(Some(h)).is_some_and(|u| {
                 u.alive && u.casting.is_none() && u.attack_move.is_some()
             })
+            // Nor one too far for an offer.
+            && in_offer_range(state, h, attacker)
             && attack_target_of(state, h).is_none();
         if !takes {
             continue;
@@ -14349,6 +14441,7 @@ pub(super) fn member_attacked(state: &mut super::State, target: u32, attacker: u
         state.table.defer(transient, "member attacked: task target");
         if let Some(e) = entries(state, h) {
             e.captain_tasks = kept;
+            e.captain_point = false;
         }
         super::movement::captain_target_retaken(state, h, at, Some(attacker));
         walk_made_at_order(state, h);
@@ -15661,6 +15754,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             acquired.push(parts[3]);
             if let Some(e) = entries(state, h) {
                 e.captain_tasks = parts[..3].to_vec();
+                e.captain_point = false;
             }
         }
         for (h, e) in fresh {
@@ -16283,6 +16377,7 @@ fn captain_member_joins(state: &mut super::State, key: i32, h: u32, second: u32)
             // The third stands for its target's object: it goes when the unit
             // takes another (c-SEA-4: the Blood Mage's 86989 at 199.010193).
             e.captain_tasks = tasks;
+            e.captain_point = false;
         }
     }
     if let Some(m) = state.table.attack_members.get_mut(&key)

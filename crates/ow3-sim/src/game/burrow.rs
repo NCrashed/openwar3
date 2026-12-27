@@ -43,6 +43,8 @@ const CALL_KEPT: f32 = 0.51;
 pub(super) struct Burrow {
     pub(super) inside: Vec<u32>,
     stand_down: Option<u32>,
+    /// The queue time its Battle Stations order ends; no acquisition check comes before.
+    order_end: Option<u32>,
     /// The passengers' records.
     passengers: Vec<u32>,
     battle: Battle,
@@ -551,6 +553,7 @@ fn peons_called(state: &mut State, h: u32, at: u32, world: u32) {
     for k in [5, 4, 3, 2, 0] {
         state.table.free_at_q(end, parts[k], "burrow: call");
     }
+    state.burrows.entry(h).or_default().order_end = Some(end);
     let places = PLACES - state.burrows.get(&h).map_or(0, |b| b.inside.len());
     for peon in candidates(state, h).into_iter().take(places) {
         boards(state, peon, h, world);
@@ -659,7 +662,11 @@ pub(super) fn entered(state: &mut State, peon: u32, h: u32, heading: u32) {
         .cooldown
         .map(|end| add(now, div(mul(sub(end, now), old), new)));
     if b.inside.len() == 1 {
-        b.battle.check = Some(add(now, CHECK_AFTER.to_bits()));
+        // A burrow still on its Battle Stations order looks for no target (c-SEA-4:
+        // two peons in at 260.896454, the first acquisition at 261.393890, 0.01 s after
+        // that order's end).
+        let from = b.order_end.take().filter(|&t| real(t) > real(now)).unwrap_or(now);
+        b.battle.check = Some(add(from, CHECK_AFTER.to_bits()));
     }
     // Its place part goes after the first of its order's (c-SEA-4: 101075, 57007,
     // 101074 .. 101068 at 243.707336).

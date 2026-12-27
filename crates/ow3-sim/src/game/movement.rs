@@ -8884,12 +8884,15 @@ fn rating(
     // Nor does a worker (the `Peon` classification), whatever its weapons
     // (c-SBI-1: the peon, below the grunts for the ogre; c-RXD-1: the
     // peasants alike).
-    let hits_rater = !o.attack_removed
+    // Nor does a burrow with nobody inside, its attack off (c-SEA-4: beetle 39552
+    // leaves the empty burrow 41919 for a peon at 270.899902).
+    let disarmed = o.attack_removed || super::burrow::is_unarmed(state, other);
+    let hits_rater = !disarmed
         && !od.is_some_and(|d| d.worker)
         && super::attack::weapon_for(state, o.type_id, Some(h)).is_some();
     // A stunned unit still counts as one that can attack (c-RXD-1,
     // c-RZH-1).
-    let can_attack = !o.attack_removed && od.is_some_and(|d| d.weapon.is_some());
+    let can_attack = !disarmed && od.is_some_and(|d| d.weapon.is_some());
     // Part 17: an attacker that poisons prefers one without its poison
     // (SPEC-0048, "Poison attackers"; c-SEA-4: murloc 36720 taking footman
     // 43219 over 42667 at 191.979813).

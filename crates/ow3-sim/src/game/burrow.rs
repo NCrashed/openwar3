@@ -135,6 +135,12 @@ pub(super) fn is_peon(type_id: i32) -> bool {
     type_id == PEON
 }
 
+/// Whether `h` is a burrow with no peon inside: its attack is off (SPEC-0055).
+pub(super) fn is_unarmed(state: &State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| is_burrow(u.type_id))
+        && state.burrows.get(&h).is_none_or(|b| b.inside.is_empty())
+}
+
 /// The target of burrow `h`.
 pub(super) fn target(state: &State, h: u32) -> Option<u32> {
     state.burrows.get(&h).and_then(|b| b.battle.target)
@@ -440,11 +446,14 @@ fn stood_down(state: &mut State, h: u32) {
     let tick = state.table.now;
     let now = state.move_clock;
     let parts = state.table.take_n(tick, 11, "burrow: stand down");
-    for k in [1, 10, 9, 8, 7, 6] {
-        state.table.defer(parts[k], "burrow: stand down");
-    }
+    // What its attack held goes between (c-SEA-4: 109604, 107146 .. 107138, then
+    // 109613 .. 109609 at 270.875122).
+    state.table.defer(parts[1], "burrow: stand down");
     if target(state, h).is_some() {
         target_lost(state, h, now);
+    }
+    for k in [10, 9, 8, 7, 6] {
+        state.table.defer(parts[k], "burrow: stand down");
     }
     let Some(b) = state.burrows.get_mut(&h) else {
         return;

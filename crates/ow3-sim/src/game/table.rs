@@ -1261,6 +1261,8 @@ pub struct UnitEntries {
     /// that takes it out of the group (`harvest_ordered`; c-SEA-4: ghoul
     /// 42460's 74735 of 159.432495 to 190.098816).
     pub assault_kept: Vec<u32>,
+    /// The record of its first order by the melee AI, kept from its making.
+    pub made_kept: Option<u32>,
     pub captain_late: Option<u32>,
     /// The record of a home order that waits behind its Cannibalize.
     pub home_waiting: Option<u32>,
@@ -3493,7 +3495,7 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
             .any(|&(a, _)| &ability_code(state, a) == b"AHfa")
     });
     let autocast = arrows.then(|| state.table.take(tick, "AI captain: autocast order"));
-    state.table.take(tick, "AI captain: kept");
+    let made_kept = state.table.take(tick, "AI captain: kept");
     state.table.defer(task, "AI captain: task");
     state.table.defer(order, "AI captain: order");
     for &e in parts[kept_parts..].iter().rev() {
@@ -3503,6 +3505,7 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
         state.table.defer(e, "AI captain: autocast order");
     }
     if let Some(e) = entries(state, h) {
+        e.made_kept = Some(made_kept);
         e.order = parts[..kept_parts].iter().rev().copied().collect();
     }
 }
@@ -3794,17 +3797,31 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         });
         let group = fresh;
         let same: Vec<u32> = same.into_iter().map(|(_, h)| h).collect();
+        let on_target = state
+            .table
+            .attack_targets
+            .get(&key)
+            .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        // A captain that stands at its target makes its own walk last (SPEC-0027, "The
+        // group step: walk first or members first"; c-SEA-4: 108938 .. 109003 at
+        // 268.500000).
+        let near = on_target && key >= ATTACK_CAPTAIN && captain_near(state, key);
+        let ordered_at = group.first().map(|&(at, _)| at);
         // One on Cannibalize keeps the order waiting as one record, in the old
         // one's place, taken after the group's order record (c-SEA-4: ghoul
         // 42830's 88137 at 201.430161, 84861 freed first).
         // PROVISIONAL: all of them before the others, read on this one.
         // On a target of the captain it gets nothing (c-SEA-4: ghoul 42460 at 253.392105,
         // 254.429947 and 254.998764).
+        // Nor does a hero on its Town Portal (c-SEA-4: the Blademaster at 268.500000).
         let (eaters, group): (Vec<_>, Vec<_>) = group.into_iter().partition(|&(_, h)| {
             state
                 .unit(Some(h))
                 .and_then(|u| u.casting)
-                .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER)
+                .is_some_and(|c| {
+                    c.order_id == super::cast::CANNIBALIZE_ORDER
+                        || on_target && c.order_id == super::portal::ORDER
+                })
         });
         if (key >= ATTACK_CAPTAIN || sent.is_some()) && group.is_empty() && !same.is_empty() {
             captain_group_walk(state, key);
@@ -3815,11 +3832,6 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         // ready and the others make a walk request each (SPEC-0025,
         // "Clusters"; c-SEA-4: the Undead one at 217.500000, helpers 92220 and
         // 92221).
-        let on_target = state
-            .table
-            .attack_targets
-            .get(&key)
-            .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
         let (ready, others): (Vec<u32>, Vec<u32>) = ordered
             .iter()
             .partition(|h| !on_target || state.table.captain_counted.contains(h));
@@ -3847,8 +3859,10 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             let mut arrival = Vec::new();
             let mut kept = None;
             if first {
-                arrival = state.table.take_n(tick, 3, "AI captain: arrival");
-                state.table.free(tick, arrival[0], "AI captain: arrival");
+                if !near {
+                    arrival = state.table.take_n(tick, 3, "AI captain: arrival");
+                    state.table.free(tick, arrival[0], "AI captain: arrival");
+                }
                 kept = Some(state.table.take(tick, "AI captain: kept"));
                 for r in &mut records {
                     *r = Some(state.table.take(tick, "AI captain: order record"));
@@ -4021,25 +4035,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 // order sets the agent's speed again (c-SEA-4: the Undead
                 // agent back at 270 at 163.000).
                 if !arrival.is_empty() {
-                    // Its old pair goes at the next update (c-SEA-4: the
-                    // Undead agent's 75753, 75752 at 163.010056).
-                    let old = state
-                        .table
-                        .attack_pairs
-                        .insert(key, arrival.iter().skip(1).copied().collect())
-                        .unwrap_or_default();
-                    let next = super::movement::next_update_tick(state);
-                    for &e in old.iter().rev() {
-                        state.table.late_frees.push((next, e));
-                        state.table.cluster_walks.push(e);
-                    }
-                    if let Some(&point) = state.ai_attack_points.get(&key) {
-                        let speed = super::attack_agent_speed(state, key, point);
-                        if let Some(agent) = state.captain_agents.get_mut(&key) {
-                            agent.speed = speed;
-                        }
-                    }
-                    super::follow::agent_reordered(state, key, at);
+                    captain_agent_ordered(state, key, &arrival, at);
                 }
             } else if key >= ATTACK_CAPTAIN && !arrival.is_empty() {
                 if let Some(&last_member) = ordered.last() {
@@ -4147,6 +4143,11 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 }
             }
         }
+        if near && let Some(at) = ordered_at {
+            let arrival = state.table.take_n(tick, 3, "AI captain: arrival");
+            state.table.free(tick, arrival[0], "AI captain: arrival");
+            captain_agent_ordered(state, key, &arrival, at);
+        }
         // The group walks in formation (SPEC-0025; c-SEA-2 119.0: the
         // footman's search goal 2.75 cells ahead of the order point, the
         // Blood Mage in the rank behind).
@@ -4197,6 +4198,30 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         }
     }
     frees
+}
+
+/// The agent of captain `key` starts its walk of a group order, whose records are
+/// `arrival` (the helper, freed already, the cluster and the path).
+fn captain_agent_ordered(state: &mut super::State, key: i32, arrival: &[u32], at: u32) {
+    // Its old pair goes at the next update (c-SEA-4: the Undead agent's 75753, 75752
+    // at 163.010056).
+    let old = state
+        .table
+        .attack_pairs
+        .insert(key, arrival.iter().skip(1).copied().collect())
+        .unwrap_or_default();
+    let next = super::movement::next_update_tick(state);
+    for &e in old.iter().rev() {
+        state.table.late_frees.push((next, e));
+        state.table.cluster_walks.push(e);
+    }
+    if let Some(&point) = state.ai_attack_points.get(&key) {
+        let speed = super::attack_agent_speed(state, key, point);
+        if let Some(agent) = state.captain_agents.get_mut(&key) {
+            agent.speed = speed;
+        }
+    }
+    super::follow::agent_reordered(state, key, at);
 }
 
 /// Attack captain `key`'s group order that walks no member anew: its agent's
@@ -7067,6 +7092,18 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
         .is_some_and(|c| c.order_id == super::portal::ORDER);
     if ports {
         let tick = state.table.now;
+        // Its mana watches and the record of its making go (c-SEA-4: the Blademaster's
+        // 66299 and 66326 at 268.278503).
+        // PROVISIONAL: read on this one; why they go is not read.
+        let gone = entries(state, h).map(|e| {
+            let mut gone: Vec<u32> =
+                std::mem::take(&mut e.mana_watches).into_iter().map(|w| w.1).collect();
+            gone.extend(e.made_kept.take());
+            gone
+        });
+        for e in gone.unwrap_or_default() {
+            state.table.defer(e, "portal: channel");
+        }
         let end = ow3_math::add(state.timers.time(), 10f32.to_bits());
         for e in state.table.take_n(tick, 8, "portal: channel") {
             state.table.free_at_q(end, e, "portal: channel");
@@ -13154,9 +13191,12 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
         // ordered in formation (SPEC-0027, "The small range check"; c-SEA-4:
         // the Undead one onto troll 35710 at 217.500000); one that walks in
         // formation already takes the enemy at once.
+        // So is one all of whose members are far from the enemy (the Orc one, 6000
+        // from beetle 39552, at 268.500000).
         // PROVISIONAL: which of the two comes is concluded from the cases read.
         let walking = state.clusters.iter().any(|c| {
             c.members.iter().any(|&h| captain_key(state, h) == Some(key))
+                && c.members.iter().any(|&h| in_offer_range(state, h, enemy))
         });
         if walking {
             attack_move_reorder(state, key, enemy, second);

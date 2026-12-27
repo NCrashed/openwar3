@@ -11677,10 +11677,13 @@ fn on_home_move(state: &super::State, h: u32) -> bool {
 /// order its last.
 fn at_home_place(state: &super::State, h: u32) -> bool {
     state.unit(Some(h)).is_some_and(|u| {
-        u.movement.is_none()
-            && u.entries.home_record.is_some()
-            && u.entries.home_record == u.entries.order.first().copied()
+        u.movement.is_none() && keeps_home_record(u)
     })
+}
+
+/// Whether unit `u` has the records of its `move` to its captain's home still.
+fn keeps_home_record(u: &super::Unit) -> bool {
+    u.entries.home_record.is_some() && u.entries.home_record == u.entries.order.first().copied()
 }
 
 /// The outer check of defense captain `key`, at home: whether a member left the
@@ -11887,7 +11890,13 @@ pub(super) fn home_orders_left(state: &mut super::State) {
         for (on, walk) in &mut order.walks {
             on.retain(|&(h, given)| {
                 state.unit(Some(h)).is_some_and(|u| {
-                    u.alive && u.movement.map_or_else(|| at_home_place(state, h), |m| m.given == given)
+                    // One that only turns at its place has ended its move (c-SEA-4:
+                    // footman 42667 at 267.586975, 107646, 107645 at 267.616821).
+                    u.alive
+                        && match u.movement {
+                            Some(m) if !m.arrived => m.given == given,
+                            _ => keeps_home_record(u),
+                        }
                 })
             });
             if on.is_empty() {
@@ -14370,8 +14379,12 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             // captain does not hold the group (c-SEA-4: 108593, then ghoul
             // 42460's 108612, 108611 at 266.597076).
             let frees = &mut state.table.late_frees;
-            let at = if to_captain { frees_from } else { frees.len() };
-            frees.insert(at, (next_cycle, group));
+            if to_captain {
+                // Told with that walk, which is told a tick before the cycle.
+                frees.insert(frees_from, (state.ticks + 6, group));
+            } else {
+                frees.push((next_cycle, group));
+            }
         }
         // The group record of that order goes at the second update (c-SEA-4:
         // 92219 at 218.689270).

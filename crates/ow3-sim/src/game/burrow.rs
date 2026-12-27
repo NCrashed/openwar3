@@ -618,6 +618,9 @@ fn boards(state: &mut State, peon: u32, h: u32, called: u32) {
     let stop = state.table.take_n(tick, 7, "burrow: peon's stop");
     let parts = state.table.take_n(tick, 12, "burrow: board order");
     let work = harvest::work_left(state, peon);
+    // The building it was sent to repair, if any (SPEC-0056).
+    let repaired = movement::repaired_by(state, peon);
+    let (rate, repair) = table::repair_given_up(state, peon);
     // The stop leaves it where it is at the call's own time, off the ground of
     // another unit (c-SEA-4: 42416 at (8977.54, 8955.33), 42626 put to (9072, 9008)).
     movement::stop_at(state, peon, called);
@@ -626,9 +629,20 @@ fn boards(state: &mut State, peon: u32, h: u32, called: u32) {
     state.boarding.insert(peon, (h, work));
     state.board_stands.remove(&peon);
     table::walk_made_at_order(state, peon);
+    for e in rate {
+        state.table.defer(e, "burrow: old repair");
+    }
+    // The last worker to leave the building takes its ability target along (c-SEA-4:
+    // 106260 with peon 42626 at 260.873566).
+    if let Some(b) = repaired
+        && !state.units.iter().any(|&w| movement::repaired_by(state, w) == Some(b))
+        && let Some(e) = table::repair_target_gone(state, b)
+    {
+        state.table.defer(e, "burrow: old repair");
+    }
     state.table.defer(stop[1], "burrow: peon's stop");
     let kept = [7, 6, 5, 4, 3, 2, 0].map(|k| parts[k]).to_vec();
-    for e in table::order_replaced(state, peon, kept) {
+    for e in table::order_replaced(state, peon, kept).into_iter().chain(repair) {
         state.table.defer(e, "burrow: old order");
     }
     for k in [6, 5, 4, 3, 2, 0] {

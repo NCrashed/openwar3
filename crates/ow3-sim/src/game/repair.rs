@@ -29,6 +29,13 @@ pub(super) struct Repairs {
     works: BTreeMap<u32, Work>,
 }
 
+impl Repairs {
+    /// Whether worker `h` is at work on a finished building.
+    pub(super) fn at_work(&self, h: u32) -> bool {
+        self.works.contains_key(&h)
+    }
+}
+
 /// One worker's repair.
 #[derive(Clone, Copy, Debug)]
 struct Work {

@@ -5112,9 +5112,10 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         // 23785, 23784 at its wait of 71.87).
         if let Some(e) = entries(state, h) {
             // At the tree only its k 7 goes at the arrival (c-RYP-1: 1265).
-            let kept = if tree && resuming {
+            let kept = if tree && (resuming || released) {
                 // (Its 7th goes at its arrival: c-SEA-4, peon 42149's 57905 at
-                // 82.672874.)
+                // 82.672874, ghoul 38997's 105827, back from its captain, at
+                // 260.115570.)
                 n - 6
             } else if tree {
                 n - 5
@@ -10961,6 +10962,29 @@ pub(super) fn repair_ordered_itself(state: &mut super::State, h: u32, building: 
         e.work = kept;
         e.repair_part = Some(parts[4]);
     }
+}
+
+/// Peon `h` called into its burrow gives up its repair order: its rate, if it
+/// was at work, and the order's kept parts, the newest first (c-SEA-4: 106822,
+/// 106258 .. 106255, 106253 of 41863, 106275 .. 106271, 106269 of 42019, still on
+/// its way, at 260.873566).
+pub(super) fn repair_given_up(state: &mut super::State, h: u32) -> (Vec<u32>, Vec<u32>) {
+    let working = state.repairs.at_work(h);
+    let Some(e) = entries(state, h) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut kept = std::mem::take(&mut e.work);
+    let rate: Vec<u32> = working.then(|| kept.pop()).flatten().into_iter().collect();
+    kept.reverse();
+    // PROVISIONAL: of one on its way its fifth part is not freed there (106259's
+    // like of 42019, 106275, is among the kept ones).
+    let part = e.repair_part.take();
+    (rate, part.into_iter().chain(kept).collect())
+}
+
+/// The ability target of `building`, kept for the workers sent to repair it.
+pub(super) fn repair_target_gone(state: &mut super::State, building: u32) -> Option<u32> {
+    entries(state, building).and_then(|e| e.repair_target.take())
 }
 
 /// Worker `h` starts its repair (SPEC-0056; c-SEA-4: 106822 taken, 106259 freed

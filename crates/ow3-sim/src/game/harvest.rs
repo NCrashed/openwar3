@@ -2430,7 +2430,13 @@ fn deliver(state: &mut State, h: u32) {
             .and_then(|b| state.unit(Some(b)))
             .map(|b| [b.x, b.y]);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
-            if let Some([x, y]) = centre {
+            // One that gave lumber keeps the heading it came with (c-SEA-4: peons
+            // 41863 and 42019 at 258.677887, 3.0587 and 3.0598).
+            if given {
+                if let Some(m) = u.movement {
+                    u.facing = m.heading;
+                }
+            } else if let Some([x, y]) = centre {
                 u.facing = movement::angle(sub(x, u.x), sub(y, u.y));
             }
             u.movement = None;

@@ -2804,6 +2804,17 @@ pub(super) fn repair_order(state: &mut State, h: u32, building: u32) {
     }
 }
 
+/// The finished building worker `h` repairs or is on its way to repair.
+pub(super) fn repaired_by(state: &State, h: u32) -> Option<u32> {
+    let m = state.unit(Some(h)).filter(|u| u.alive)?.movement?;
+    match m.order {
+        Order::Repair { building } | Order::Resume { building } => {
+            finished(state, building).then_some(building)
+        }
+        _ => None,
+    }
+}
+
 /// Whether `target` is a destructable (a tree to gather).
 fn is_tree_target(state: &State, target: u32) -> bool {
     matches!(state.objects.get(&target), Some(Object::Destructable(_)))
@@ -4949,6 +4960,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             follow::agents_step(state, &keys);
             stepped.extend(keys);
         }
+        // Peons at their burrow go in before the walks given up go (c-SEA-4: 106943,
+        // 106944 at 260.896454 before 106563, 106562 of a captain's agent).
+        for (peon, building, heading) in std::mem::take(&mut state.boarded) {
+            super::burrow::entered(state, peon, building, heading);
+        }
         // Before the units' own steps too (c-SEA-4: the Undead agent at
         // 170.928589 before peasant 43619's order of that update).
         if !arrivals.is_empty() || !walks_gone.is_empty() {
@@ -5000,9 +5016,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // A captain's hero that picked up an item in its step goes on at once.
         if !state.picked_up.is_empty() {
             super::widgets::captain_items_picked(state);
-        }
-        for (peon, building, heading) in std::mem::take(&mut state.boarded) {
-            super::burrow::entered(state, peon, building, heading);
         }
         if !state.standby_takes.is_empty() {
             if let Some(c) = walk.and_then(|key| super::table::visited_walk_creation(state, h, key)) {
@@ -5364,7 +5377,17 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 if real_of(d).abs() < ATTACK_ANGLE {
                     m.help = None;
                     m.order = Order::Repair { building };
-                    help_starts.push((h, building));
+                    // A repair at its own update (c-SEA-4: 106823 at 260.717377
+                    // before peon 41863's walk 106268, 106267 goes).
+                    if finished(state, building) {
+                        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                            u.movement = Some(m);
+                        }
+                        super::table::chase_walk_ended(state, h);
+                        super::repair_started(state, h, building);
+                    } else {
+                        help_starts.push((h, building));
+                    }
                 } else {
                     m.heading = wrapped(if real_of(d).abs() <= real_of(turn_rate) {
                         add(heading, d)
@@ -5601,11 +5624,19 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     super::table::chase_walk_ended(state, h);
                     let others = workers_of(state, building).into_iter().any(|w| w != h);
                     if finished(state, building) {
+                        // The payment looks at its order.
+                        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                            u.movement = Some(m);
+                        }
                         super::repair_started(state, h, building);
                     } else if others {
                         super::table::helper_started(state, h, building);
                     }
-                    face_target(state, &mut m, building, min);
+                    // Its heading stays at a repair (c-SEA-4: peon 41863's 0.1766 at
+                    // 260.687531).
+                    if !finished(state, building) {
+                        face_target(state, &mut m, building, min);
+                    }
                 } else {
                     // Its update ends with the turn (c-SBZ-1: peasant 3 in
                     // reach at 2959, started at 2971).
@@ -6696,10 +6727,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             }
                         }
                     }
-                    // One that arrives with it leaves it to the last of the others on
-                    // their way (c-SEA-4: the Night Elf agent's 106566, 106565 of
-                    // 260.0 at 260.055786, the Priestess, last in the group, there
-                    // at the first update).
+                    // One that arrives with it leaves it to the first of the others on
+                    // their way, which updates last (c-SEA-4: the Night Elf agent's
+                    // 106566, 106565 of 260.0 at 260.055786, after archer 42897's
+                    // arrival; the Priestess, last in the group, there at the first
+                    // update).
                     if m.arrived
                         && let Some((pair, searched, left)) = state.member_pairs.remove(&h)
                     {
@@ -6707,7 +6739,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             .and_then(|k| state.table.captain_members.get(&k))
                             .into_iter()
                             .flatten()
-                            .rev()
                             .copied()
                             .find(|&o| {
                                 o != h
@@ -6798,7 +6829,19 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             m.velocity = [0, 0];
             let at = position_of(state, building).map(|p| relative(p, min));
             let (heading, d) = at.map_or((m.heading, 0), |p| heading_and_turn(&m, p));
-            if real_of(d).abs() < ATTACK_ANGLE {
+            if finished(state, building) {
+                // Stopped short of the building it repairs it turns to it, and its
+                // work starts at its next update (SPEC-0056; c-SEA-4: peon 42416
+                // blocked at 260.687531, at work at 260.717377).
+                m.help = Some(building);
+                m.heading = wrapped(if real_of(d).abs() <= real_of(turn_rate) {
+                    add(heading, d)
+                } else if real_of(d) > 0.0 {
+                    add(heading, turn_rate)
+                } else {
+                    add(heading, turn_rate ^ SIGN)
+                });
+            } else if real_of(d).abs() < ATTACK_ANGLE {
                 m.order = Order::Repair { building };
                 super::table::chase_walk_ended(state, h);
                 state.helpers_started.push((h, building));
@@ -7136,9 +7179,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     for (h, building) in help_starts {
         super::table::chase_walk_ended(state, h);
         let others = workers_of(state, building).into_iter().any(|w| w != h);
-        if finished(state, building) {
-            super::repair_started(state, h, building);
-        } else if others {
+        if others {
             super::table::helper_started(state, h, building);
         }
     }
@@ -12349,6 +12390,16 @@ pub(super) fn chase_anew(state: &mut State, h: u32, target: u32) -> bool {
 /// (SPEC-0027, "The captain's home and the return home").
 pub(super) fn captain_home_move(state: &mut State, h: u32, home: [u32; 2]) {
     freeze(state, h);
+    // It stands where it stopped: the group is laid out from there (c-SEA-4: the
+    // Blood Mage at (9251.303, -9294.100) at 261.000000, the formation at 2.8556).
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if state.captain_second.is_some()
+        && let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement
+        && m.velocity == [0, 0]
+    {
+        [u.x, u.y] = absolute(m.origin, min);
+    }
     if order(state, h, Order::Point, ORDER_MOVE, home) {
         set_attack_move(state, h, None);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {

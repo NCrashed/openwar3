@@ -306,6 +306,21 @@ start) a full 0.5 step to 2.753035, at 4609 to the direction of its
 place (399.5, 401.5), 2.7184253, not to that of its path point (415.5,
 401.5), 2.4266458.
 
+**When the other unit's cells and velocity count.** Two members of one
+cluster, `c-SEA-4` 268.60 (vector
+`c-SEA-4.human-pair-41519-42608-268.03-268.79.tsv`): footman 41519 is handled
+first, Blood Mage 42608 after it in the same update. At 268.576874 the
+footman gets the velocity for a step that ends at y = -9094.3188; its place
+is there, and cell (667, 98) covered, only after the update of 268.606720. In
+that update the footman, tested first, is blocked by the Blood Mage (cell
+(667, 97)) and its velocity becomes 0. The Blood Mage, tested next, still finds
+(667, 98) free: no wait. At 268.636566 the footman covers (667, 98) and has
+velocity 0, so it is a standing unit: the Blood Mage is blocked and draws its
+patience value. So a step is seen in the cells one update after its velocity,
+and a unit that stopped in between is met as a standing one. A wait needs the
+other unit to cover the cell and to have a velocity in the same check, as at
+268.159027 (the Blood Mage waits for the walking footman).
+
 **A new goal during a wait.** When a member's place has changed (a new
 goal of its group, SPEC-0025) and it has not searched to it yet, the
 search is tried at every update, also while the member waits. The first

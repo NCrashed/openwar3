@@ -448,12 +448,15 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   the game; the tests in this order, each one stopping the step when it
   holds):
   0. the captain is retreating: nothing (read in the rule only);
-  00. only for an enemy handed by a check: the captain's player does not see
-     it at that moment (the fog cell of its place, SPEC-0032): nothing. So
-     `c-SEA-4` 266.000000, Orc: nmrm 36371, the unit of `AttackMoveKill`,
-     484 from the agent, is not visible to player 1 and is dropped, while
-     nmrr 36439 of the same hand-out is visible and gets as far as 0a. It is
-     in the list from then on, so it is not new when it becomes visible;
+  00. only for an enemy handed by a check: the enemy is invisible to the
+     captain's player at that moment (invisibility, Shadowmeld) and not
+     detected: nothing. The fog of war is not looked at: an enemy in a hidden
+     cell passes. So `c-SEA-4` 266.000000, at night, Orc: nmrm 36371, the unit
+     of `AttackMoveKill`, 484 from the agent, has Shadowmeld (`Ashm`) and is
+     dropped, while nmrr 36439 of the same hand-out has none and gets as far
+     as 0a. It is in the list from then on, so it is not new when it can be
+     seen again. And at 170.000000 nitt 40672 passes for the Undead captain
+     although its fog cell (181, 143) is hidden from player 2;
   00a. only for an enemy handed by a check: the captain has lost its target
      (dropped or dead) with no next one, its agent has not arrived anywhere
      since, and the enemy walks or attack-moves without a target: nothing
@@ -464,7 +467,7 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      the enemy the AI keeps ("An enemy at the base"), and the unit given by
      `AttackMoveKill` only when none is kept. So while the AI keeps an
      enemy, a sleeping unit of `AttackMoveKill` is refused as well (it would
-     have stopped 36371 at 266.0, which was asleep, had it been visible).
+     have stopped 36371 at 266.0, which was asleep, had it not been invisible).
      Enemies owned by players below 12 never fail here.
      The check has it in its list all the same, so it is not new when it
      wakes up later: it comes to this step again only by a hand-out of
@@ -475,8 +478,8 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      refused; 39976 becomes the next target only at 240.000000. Troll
      35938, asleep too but the script's unit, became the target at
      232.500000;
-  0b. the captain has no member, the enemy is invulnerable, it is not visible
-     to the player, or no member can attack it: nothing (read). This holds
+  0b. the captain has no member, the enemy is invulnerable, it is invisible
+     to the player as in 00 (again without the fog), or no member can attack it: nothing (read). This holds
      for an enemy of a member's call for help too;
   1. the enemy is the captain's target: nothing;
   1a. switch to a nearer attacker: when the captain has a target and

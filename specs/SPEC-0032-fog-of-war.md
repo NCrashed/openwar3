@@ -39,6 +39,22 @@ tick 201, revealed in that tick). A script that reads the fog from a
 (test RWG: counts `n` with `n mod 80 = 41`, the count being the tick
 less 201, checked against the movement clock).
 
+Late in a game the updates are no longer exactly at multiples of 0.4 s. They
+come from a repeating timer of 0.4 s in the timed event queue: each due time is
+the one before plus 0.4 in single precision, rounded towards zero (SPEC-0004).
+From 0 this gives, exactly as read in `c-SEA-4`:
+
+| Update | Queue time | World clock read in it |
+|---|---|---|
+| 423 | 169.198181 | 169.197189 |
+| 424 | 169.598175 | 169.596359 |
+| 425 | 169.998169 | 169.995529 |
+| 426 | 170.398163 | 170.394699 |
+| 427 | 170.798157 | 170.793869 |
+
+So update 425 runs before the captains' checks of 170.000000 (queue time
+170.000519).
+
 ### Radius
 
 A unit's radius in fog cells is its sight (`sight` of

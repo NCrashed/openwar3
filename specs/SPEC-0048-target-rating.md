@@ -55,17 +55,17 @@ gives that order; the "list" column says who uses a part.
 
 | # | Part | List |
 |---|---|---|
-| 1 | the candidate is not rooted (no `BEer` buff) and not in a second state that was not identified (true for every unit seen) | B |
-| 2 | big creeps: the candidate is a hero within the rater's weapon range + 150, measured between centres (no collision sizes; `c-RZJ-1` 1307: the Paladin at 262 from the Ogre Lord, range 100, did not get it); lists D/E: damage multiplier at least 0.7, or the building rule of E | C, D |
+| 1 | the candidate is not rooted (no `BEer` buff) and not asleep (a sleeping creep) | B |
+| 2 | big creeps: the candidate is a hero within the rater's weapon range + 150, measured between centres (no collision sizes; `c-RZJ-1` 1307: the Paladin at 262 from the Ogre Lord, range 100, did not get it); list D: damage multiplier at least 0.7 (0.7 itself counts: a normal attack on a building of fortified armour); list E: the candidate is a Healing Ward or a Stasis Trap (gives 2 and 6) | C, D, E |
 | 3 | the candidate belongs to a non-neutral player (player number below 12) | B |
-| 4 | the candidate is not a "special" unit (a state not identified) | D |
+| 4 | the candidate is not a summoned unit (an illusion counts as not summoned: read, that flag is a guess) | D |
 | 5 | the candidate is not attacking an enemy of the rater: it is idle, attacks the rater, or attacks an ally of the rater | A |
 | 6 | as 2 for big creeps (the same rule gives both 2 and 6) | C |
 | 7 | constant, equal for every candidate (three parts) | - |
 | 8 | the candidate has an attack whose own disabled state is not set; a stun does not count (checked: counting stunned candidates as unable broke `c-RXD-1` and `c-RZH-1`) | A |
 | 9 | as 5, but always "no" for creeps of level 6 or below | A |
-| 10 | the candidate attacks an allied building of the rater | D |
-| 11 | the candidate has a unit state not identified (from a game-wide setting) | B |
+| 10 | the candidate attacks an ally of the rater that has fortified armour, with a siege weapon | D |
+| 11 | the candidate is a worker (peon, peasant, wisp, acolyte class) that is busy at a target: repairing, building or casting (needs a game-wide setting of 1 or more; skipped with 16) | B |
 | 12 | damage multiplier at least 2.0, the candidate cannot move | big creeps, under the condition of D |
 | 13 | damage multiplier at least 1.5, the candidate cannot move | as 12 |
 | 14 | the candidate attacks an allied hero of the rater | B |
@@ -75,7 +75,7 @@ gives that order; the "list" column says who uses a part.
 | 18 | the candidate is not ensnared (no `Bens` buff) | B |
 | 19 | damage multiplier at least 2.0, the candidate can move | as 12 |
 | 20 | damage multiplier at least 1.5, the candidate can move | as 12 |
-| 21 | life below 100 | C |
+| 21 | life below 100; never for a worker (nor 25, 26) | C |
 | 22 | damage multiplier at least 1.0 | as 12 |
 | 23 | the candidate's level, a number 0 to 15, only for candidates of the neutral players | B |
 | 24 | damage multiplier above 0.6 | as 12 |
@@ -86,16 +86,34 @@ gives that order; the "list" column says who uses a part.
 | 29 | the candidate's armour type is not "fortified" | A |
 | 30 | the candidate can move; or (for a candidate that cannot move) it is a Serpent Ward | A |
 | 31 | big creeps: the candidate is in a state not identified (not simply "is a hero": the Paladin at `c-RZJ-1` 1307 did not have it) | C |
-| 32 | the candidate can hit the rater (one of its weapons can target it) | A |
+| 32 | the candidate can hit the rater (one of its weapons can target it); never for a worker, so a worker has no part 15 either | A |
 | 33 | in range | A |
 | 34 | slower: the candidate can move and its movement speed is below the rater's; a candidate that cannot move (other than a Serpent Ward) also gets this part | B |
 | 35 | current target and in range | A |
 | 36 | the candidate attacks the rater itself | A |
 | 37 | the candidate attacks the rater, or an ally of the rater, or is busy with an ability with no target (a state not identified) | A |
 | 38 | both the rater and the candidate are in the state of part 31 | A |
-| 39 | building priorities by unit type (town halls, towers, and others), ten parts | E |
+| 39 | building priority by unit type, a number (table "Building priorities") | E |
 
 The damage multiplier parts (12, 13, 19, 20, 22, 24, 27, 28) are checked only by units of a computer player running the melee AI (see "Who rates matters"), and are skipped for creeps of level 6 or below. Parts 2 (D/E variant), 4, 10 and 39 need a game-wide setting of 2 or more (it was 1 in every game read), which counts as 2 for units of a melee-AI player.
+
+### Building priorities
+
+Part 39, read in the rule; only the Orc Burrow's 32 was seen in a key. A
+higher number ranks higher. A type that is not listed gives 0 (or 1 when it
+has one ability that was not identified).
+
+| Number | Types |
+|---|---|
+| 512 | an altar (`halt`, `oalt`, `eate`, `uaod`) whose Revive is busy (guess: a hero is being revived) |
+| 256 | another altar, when it is the current target and in range |
+| 128 | `eden`, `utom`, `ovin`, `hvit` (the codes as the game has them; the shops `ovln` and `hvlt` are not in the list) |
+| 64 | `emow` with more than 50 mana |
+| 32 | `hhou`, `otrb`, `uzig`, `uzg1`, `uzg2`, and `emow` with 50 mana or less |
+| 16 | `egol`, `ugol` |
+| 8 | `htow`, `hkee`, `hcas`, `ogre`, `ostr`, `ofrt`, `etol`, `etoa`, `etoe`, `unpl`, `unp1`, `unp2` |
+| 4 | an altar otherwise |
+| 2 | `hlum`, `hwtw`, `ofor`, `edob`, `ugrv` |
 
 ### The current target
 
@@ -125,6 +143,20 @@ the range test; a current target out of range does not get it.
   their current-target keys carry 16, 33 and 35 (and 36 for 43329,
   which 35748 attacks), so they kept it. The Crypt Lord's keys have
   part 22 in place of part 20.
+
+- `c-SEA-4` 268.442566, ghoul 42894 at its check while attacking Orc Burrow
+  41919 (search radius 250). The only other candidate is peon 42556, which
+  repairs the burrow. It takes the peon.
+
+  | | Parts that are "yes" |
+  |---|---|
+  | burrow (current target) | 1 2 3 4 5 7 8 9 14 15 16 18 22 29 32 33 34 35 37, 39 = 32 |
+  | peon | 1 2 3 4 5 7 8 9 11 18 20 29 30 34, 39 = 0 |
+
+  Parts 1 to 9 are equal, so part 11 (a worker busy repairing) decides,
+  before "attacks an allied hero" (14; the burrow shoots at the Crypt Lord)
+  and "in range" (16). The peon is not in range. Part 2 of the burrow is the
+  damage multiplier 0.7 (normal against fortified).
 
 - `c-SEA-4` 192.588547, footman 43219 (Human computer player), told by
   the call of the Blood Mage, whom murloc 36758 has just hit: 36758, out
@@ -185,10 +217,9 @@ when one is offered. Read in `c-SEA-4`, nightcrawler murloc 36720
 
 ## Open questions
 
-1. The unidentified candidate states in parts 1, 4, 11 and 37.
+1. The unidentified candidate state in part 37.
 2. The game-wide setting behind lists D and E, the AI option that
-   turns off parts 16, 21, 25 and 26, and the full building list of E
-   (unit type codes of human, orc, night elf and undead buildings).
+   turns off parts 11, 16, 21, 25 and 26.
 3. Part 2 for big creeps: the hero rule has a further condition on
    the candidate's state that was not identified.
 4. Whether a human player's units use lists B and C (expected not;

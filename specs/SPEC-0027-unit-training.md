@@ -299,8 +299,36 @@ Order at one queue time:
   the Human player here;
 - within one check the new units come first, the last found first; then
   (after a range change) the kept units, from the end of the list to
-  its start. The list keeps units in the order first found; a dropped
-  unit's place is taken by the list's last unit.
+  its start. The full rule is below.
+
+One run of a check, for all four checks of a captain and for the checks of
+units and buildings alike (read; it reproduces the unit list after every one of
+the 3202 recorded runs of `c-SEA-4` that can be compared):
+
+1. Finding. Squares of 256 x 256 world units are gone through row by row from
+   the south, each row from the west, over the box centre +- range. A unit counts
+   in every square its size touches and is found at the first of them that lies
+   in the box. In one square the unit linked to it last comes first.
+2. The unit is in range when the distance from the centre to its place is less
+   than range + size (strict). Size is the radius of its movement agent, for a
+   building too: 16 peon, 31 .. 32 most fighters, 50 gold mine, 72 Orc Burrow,
+   144 Altar, Barracks, War Mill, 176 Great Hall. The distance runs to the
+   centre of a building. A worker inside the mine is not found. Walking units
+   were found up to 4.7 beyond this limit in 11 cases, less than one update's
+   step; so the place tested is most likely the one moved on to the time of
+   the check (guess).
+3. The new units go to the end of the list in the order found.
+4. The list is gone through once from its end to its start. A unit that is
+   new is handed. A kept unit is handed only when everything is handed (the
+   range changed, every 10 s, target gone). A unit not found is taken out and
+   the unit that is last in the list at that moment takes its place.
+
+A change of the range or of the centre changes nothing in step 4: units gone
+are replaced in the same way (52 runs with a new range read). Example, Orc attack
+captain, inner check: at 212.0 the range goes from 1100 to 875, peon 42348 is
+gone, and grunt 38455, last in the list, takes its place (the fourth). The
+order of the members in both lists from 213.0 on comes from that. All lists:
+`game-data/1.27b/replays/c-SEA-4.orc-captain-lists-207-269.tsv`.
 
 The two cases:
 
@@ -418,10 +446,26 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   not every second it stays in range.
 - **What the captain does with each enemy a check hands it** (read in
   the game; the tests in this order, each one stopping the step when it
-  holds; some early tests on the enemy were not identified):
+  holds):
   0. the captain is retreating: nothing (read in the rule only);
+  00. only for an enemy handed by a check: the captain's player does not see
+     it at that moment (the fog cell of its place, SPEC-0032): nothing. So
+     `c-SEA-4` 266.000000, Orc: nmrm 36371, the unit of `AttackMoveKill`,
+     484 from the agent, is not visible to player 1 and is dropped, while
+     nmrr 36439 of the same hand-out is visible and gets as far as 0a. It is
+     in the list from then on, so it is not new when it becomes visible;
+  00a. only for an enemy handed by a check: the captain has lost its target
+     (dropped or dead) with no next one, its agent has not arrived anywhere
+     since, and the enemy walks or attack-moves without a target: nothing
+     (read, no case seen; the state was on for the Orc captain until its
+     agent arrived at 267.348206);
   0a. the enemy is a sleeping creep (its owner is player 12 or higher)
-     and is not the unit the script gave with `AttackMoveKill`: nothing.
+     and is not the unit the captain's walk goes to: nothing. That unit is
+     the enemy the AI keeps ("An enemy at the base"), and the unit given by
+     `AttackMoveKill` only when none is kept. So while the AI keeps an
+     enemy, a sleeping unit of `AttackMoveKill` is refused as well (it would
+     have stopped 36371 at 266.0, which was asleep, had it been visible).
+     Enemies owned by players below 12 never fail here.
      The check has it in its list all the same, so it is not new when it
      wakes up later: it comes to this step again only by a hand-out of
      everything (10 s, target gone) or by a member's call for help. Read
@@ -431,6 +475,9 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      refused; 39976 becomes the next target only at 240.000000. Troll
      35938, asleep too but the script's unit, became the target at
      232.500000;
+  0b. the captain has no member, the enemy is invulnerable, it is not visible
+     to the player, or no member can attack it: nothing (read). This holds
+     for an enemy of a member's call for help too;
   1. the enemy is the captain's target: nothing;
   1a. switch to a nearer attacker: when the captain has a target and
      either that target is not attacking (most likely: it has no attack
@@ -1788,8 +1835,8 @@ Members get 851988 to that point. The captain gets no target from it.
 
 #### An enemy at the base: the hero uses a Town Portal
 
-Seen once (`c-SEA-4`, Orc, 268.119232); the conditions are read and their
-path lengths were not measured. The test runs for every serious report ("An
+Seen once (`c-SEA-4`, Orc, 268.119232); the conditions are read, and the
+values of both reports measured (table below). The test runs for every serious report ("An
 enemy at the base: which captain goes"), for the attack captain when it is
 sent and for the defense captain, just before its group order.
 
@@ -1805,7 +1852,14 @@ sent and for the defense captain, just before its group order.
 5. saved = path of the hero - path from that goal to the enemy (limit 200).
    It must be at least 150 for a Town Portal and 60 for Mass Teleport.
 6. Town Portal only: saved / (walk speed of the slowest member) must be at
-   least 0.7. At speed 270 this is 189.
+   least 0.7. The speed is the one the member walks with at that moment, so
+   the lower speed of a group's leader counts (270 * (68 + 5) / 92 =
+   214.239 here). At 270 the least saving is 189, at 214.239 it is 150.
+
+| Report | 3: hero to enemy | 4: town hall 42305 to enemy | 5: saved (at least 150) | 6: speed, ratio (at least 0.7) | Portal |
+|---|---|---|---|---|---|
+| 260.873474, beetle 39552 | 175 | 38 | 137 | not reached | no, test 5 |
+| 268.119232, ghoul 43414 | 189 | 23 | 166 | 214.239, 0.7748 | yes |
 
 Then the hero gets the order to use the item on that town hall, and at the
 same moment
@@ -1821,8 +1875,7 @@ Blademaster 43647 gets order 852008 on town hall 42305. The home changes from
 (3806.3, 5313.7) to (9200, 8016). The members are far away now, so the checks
 of 269.0 drop all of them from the count and order each to the captain (851988,
 then 851986). The portal ends at 273.277649. At the report of 260.873474
-(beetle 39552) the captain only turned; which condition failed is not known,
-the last one is a guess.
+(beetle 39552) the captain only turned: the saving was 137, below 150.
 
 #### Heroes take items
 

@@ -799,6 +799,20 @@ pub(super) fn board_reach(state: &State, h: u32, building: u32) -> u32 {
     ((BOARD_RANGE + collision(state, h) + collision(state, building)) / 32.0).to_bits()
 }
 
+/// Peon `peon` goes into its burrow: those that attack it and the captains that have
+/// it as target are told as of a death (c-SEA-4: ghouls 42894 and 42460 at 271.874878,
+/// given the attack to their captain's target's place, 110192 .. 110226).
+/// PROVISIONAL: a worker going into a mine or a building site is not told of.
+fn lost_inside(state: &mut State, peon: u32) {
+    let time = state.event_time.replace(state.update_time);
+    table::captain_member_target_died(state, peon);
+    table::captain_target_died(state, peon);
+    movement::target_died(state, peon);
+    table::target_died(state, peon);
+    state.table.attack_next.retain(|_, t| *t != peon);
+    state.event_time = time;
+}
+
 /// Peon `peon` reached its burrow and goes in: it is hidden, its place's record
 /// made and its order and walk given up (c-SEA-4: 42019 at 243.707245).
 pub(super) fn entered(state: &mut State, peon: u32, h: u32, heading: u32) {
@@ -833,6 +847,11 @@ pub(super) fn entered(state: &mut State, peon: u32, h: u32, heading: u32) {
     if let Some(e) = table::place_left(state, peon) {
         old.insert(old.len().min(1), e);
     }
+    let mut old = old.into_iter();
+    if let Some(e) = old.next() {
+        state.table.defer(e, "burrow: board order");
+    }
+    lost_inside(state, peon);
     for e in old {
         state.table.defer(e, "burrow: board order");
     }

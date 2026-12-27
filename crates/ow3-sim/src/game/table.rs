@@ -15852,6 +15852,17 @@ pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
         let parts = state.table.take_n(tick, 12, "captain: attack order parts");
         super::movement::captain_attack_point(state, h, point);
         walk_made_at_order(state, h);
+        // The record of its captain's step goes first, made after its order's parts
+        // (c-SEA-4: 109872 and 109873 of 271.0 at 271.874969).
+        let made = entries(state, h)
+            .and_then(|e| Some((e.captain_cleanup.first().copied()?, e.captain_cleanup.last().copied()?)));
+        if let Some((first, last)) = made
+            && (first == last || state.table.creation_of(first) > state.table.creation_of(last))
+            && let Some(e) = entries(state, h)
+        {
+            let record = e.captain_cleanup.remove(0);
+            state.table.defer(record, "captain: own target died");
+        }
         let old = entries(state, h)
             .map(|e| {
                 let mut old: Vec<u32> = e.current.take().into_iter().collect();

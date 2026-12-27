@@ -1147,7 +1147,20 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
     // target's place (SPEC-0020; c-SEA-1: wisp 11812's search of 0.12
     // costs 3). PROVISIONAL: only the buildings at the target's place are
     // lifted.
-    let stacked = walker.building.filter(|_| fresh).and_then(|b| {
+    // So is a building chased (c-SEA-4: ghouls 42894, 43414 and 42830 to burrow
+    // 41919 at 261.975891, 2, 2 and 3 steps to its centre; its group's walk to the
+    // same place runs out the limit).
+    let chased = walker
+        .chase
+        .filter(|c| !c.corpse)
+        .and_then(|_| state.unit(Some(walker.handle))?.movement)
+        .and_then(|m| match m.order {
+            super::movement::Order::Attack { target } => {
+                state.unit(Some(target))?.footprint.as_ref().map(|_| target)
+            }
+            _ => None,
+        });
+    let stacked = walker.building.or(chased).filter(|_| fresh).and_then(|b| {
         let at = state.unit(Some(b)).map(|u| (u.x, u.y))?;
         let (mut red, mut green) = (Vec::new(), Vec::new());
         for &o in &state.units {

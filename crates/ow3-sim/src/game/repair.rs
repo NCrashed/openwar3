@@ -1,8 +1,9 @@
 //! Repair, and the workers of a computer player that start it by themselves
 //! (SPEC-0056).
 //!
-//! PROVISIONAL: the pass of the computer player's own repairer (rule 2) is not
-//! built, nor the automatic use for a user's worker (off until switched on) and
+//! PROVISIONAL: the pass of the computer player's own repairer (rule 2) knows no
+//! unit but a building as a target, nor a worker with Restore or Renew; not built
+//! is the automatic use for a user's worker (off until switched on) and
 //! for Restore and Renew, nor mechanical units and allied buildings as targets.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,6 +16,10 @@ use super::{Object, State, movement};
 const FIRST: u32 = 0.02f32.to_bits();
 /// The time to the next check when nothing was found.
 const AGAIN: u32 = 3.0f32.to_bits();
+/// The period of the repair pass of a computer player.
+const PASS: u32 = 2.0f32.to_bits();
+/// The life a unit misses at least before the pass takes it.
+const PASS_MISSING: f32 = 10.0;
 /// The least search range of a computer player's worker.
 const LEAST_RANGE: f32 = 600.0;
 
@@ -27,6 +32,9 @@ pub(super) struct Repairs {
     checks: Vec<(u32, u32)>,
     /// The workers at work on a finished building.
     works: BTreeMap<u32, Work>,
+    /// The computer players' repairers, and how many repair passes ran.
+    repairers: BTreeMap<i32, u32>,
+    passes: u32,
 }
 
 impl Repairs {
@@ -141,6 +149,83 @@ pub(super) fn checks_due(state: &mut State, before: Option<u32>) {
             }
             None => state.repairs.checks.push((add(q, AGAIN), h)),
         }
+    }
+}
+
+/// The repair passes of the computer players due before `before` (all of this tick
+/// without it), at every even second of the timer queue (SPEC-0056, "Rule 2";
+/// c-SEA-4: peon 42556, waiting at its mine, sent to burrow 41919 at 263.995483).
+pub(super) fn passes_due(state: &mut State, before: Option<u32>) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    loop {
+        let q = mul((state.repairs.passes as f32 + 1.0).to_bits(), PASS);
+        if real(q) > real(end) || before.is_some_and(|b| real(q) >= real(b)) {
+            return;
+        }
+        state.repairs.passes += 1;
+        let players: Vec<i32> = state
+            .setup
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.controller == super::players::CONTROL_COMPUTER)
+            .map(|(p, _)| p as i32)
+            .collect();
+        for player in players {
+            pass(state, player, q);
+        }
+    }
+}
+
+/// The repair pass of computer player `player` at queue time `q`.
+/// PROVISIONAL: what it does when the player cannot pay, and with a repairer in
+/// its mine, is not read; neither gets an order here.
+fn pass(state: &mut State, player: i32, q: u32) {
+    let kept = state.repairs.repairers.get(&player).copied();
+    if kept.is_some_and(|h| movement::repaired_by(state, h).is_some()) {
+        return;
+    }
+    let ready = |state: &State, h: u32| {
+        ability_of(state, h).is_some()
+            && state.unit(Some(h)).is_some_and(|u| u.owner == player)
+            && (has_no_order(state, h) || super::harvest::gathers(state, h))
+    };
+    let repairer = kept
+        .filter(|&h| ready(state, h))
+        .or_else(|| state.units.iter().copied().find(|&h| ready(state, h)));
+    let Some(h) = repairer else {
+        state.repairs.repairers.remove(&player);
+        return;
+    };
+    state.repairs.repairers.insert(player, h);
+    let mut best: Option<(f32, u32)> = None;
+    for &b in &state.units {
+        let Some(t) = state.unit(Some(b)).filter(|t| {
+            t.alive && t.owner == player && t.construction.is_none()
+        }) else {
+            continue;
+        };
+        let repairs = state
+            .data
+            .units
+            .get(&t.type_id)
+            .is_some_and(|k| k.building && real(k.repair_time) > 0.0);
+        let life = real(t.life.value());
+        if repairs
+            && real(t.life.max) - life > PASS_MISSING
+            && best.is_none_or(|(l, _)| life < l)
+        {
+            best = Some((life, b));
+        }
+    }
+    if let Some((_, building)) = best
+        && state.unit(Some(h)).is_some_and(|u| !u.hidden)
+    {
+        state.table_at(q);
+        movement::repair_order_by_ai(state, h, building);
+        state.table.now = state.ticks;
+        state.repairs.idle.remove(&h);
+        state.repairs.checks.retain(|c| c.1 != h);
     }
 }
 

@@ -516,6 +516,22 @@ pub(super) fn work_again(state: &mut State, h: u32, mut left: Option<Harvest>) {
     set(state, h, left);
 }
 
+/// Whether worker `h` gathers: on its way to its mine or tree, at work or waiting
+/// there. One that brings its load home does not (c-SEA-4: at 258.0 the Orc
+/// peons 42348, 42416 and 42486 bring theirs, and 42556, next in the list and on
+/// its way to the mine, is the repairer from then on).
+pub(super) fn gathers(state: &State, h: u32) -> bool {
+    use super::movement::Order;
+    get(state, h).is_some()
+        && state.unit(Some(h)).is_some_and(|u| {
+            u.alive
+                && (paid_working(state, h)
+                    || u.movement.is_some_and(|m| {
+                        m.ordered() && matches!(m.order, Order::Gather { .. } | Order::Work { .. })
+                    }))
+        })
+}
+
 /// Whether `h` is still on its automatic game-start computer harvest before
 /// the common melee-AI placement boundary.
 pub(super) fn starting_computer_harvest(state: &State, h: u32) -> bool {

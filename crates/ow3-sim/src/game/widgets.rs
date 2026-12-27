@@ -308,7 +308,10 @@ const NIGHT_FADE: f32 = 2.5;
 const IDLE_CHECK: u64 = 2;
 /// Those from an order to the end of the 0.5 s its 0.01 s event starts.
 const ORDER_CHECK: u64 = 102;
-const IDLE_FADE: u64 = 300;
+/// Read on 14 fades, 1.49858 s each: in the 301st tick, after its updates when
+/// it has them (c-SEA-4: 106805 .. 106812 at 262.007019, after the walks freed
+/// at the update of 262.005737).
+const IDLE_FADE: u64 = 301;
 /// The same length as the bits of a time.
 pub(super) const FADE_TIME: u32 = 1.5_f32.to_bits();
 
@@ -331,6 +334,8 @@ pub(super) struct IdleFade {
     end: u64,
     /// Its fade part and done alarm, once started.
     parts: Vec<u32>,
+    /// Whether an order cut it short.
+    cut: bool,
 }
 
 /// Whether unit `h`, with Shadowmeld, has nothing to do; `None` for any other
@@ -378,26 +383,30 @@ pub(super) fn idle_fades_seen(state: &mut State) {
         }
         if idle && state.night {
             let start = (tick + IDLE_CHECK).max(at + ORDER_CHECK);
-            state.idle_fades.insert(h, IdleFade { start, end: start + IDLE_FADE, parts: Vec::new() });
+            state.idle_fades.insert(h, IdleFade { start, end: start + IDLE_FADE, parts: Vec::new(), cut: false });
         } else if !idle && let Some(f) = state.idle_fades.get_mut(&h) {
-            f.end = f.end.min(tick + IDLE_CHECK);
+            if tick + IDLE_CHECK < f.end {
+                f.end = tick + IDLE_CHECK;
+                f.cut = true;
+            }
         }
     }
     state.idle_hiders = seen;
 }
 
-/// The fades starting or ending in this tick (`idle_fades_seen`).
-pub(super) fn idle_fades_due(state: &mut State) {
+/// The fades starting or cut short in this tick (`idle_fades_seen`), or at its
+/// end (`over`) those that ran their whole length.
+pub(super) fn idle_fades_due(state: &mut State, over: bool) {
     let tick = state.ticks;
     let mut fades = std::mem::take(&mut state.idle_fades);
     fades.retain(|_, f| {
-        if f.end <= tick {
+        if f.end <= tick && f.cut != over {
             for e in std::mem::take(&mut f.parts) {
                 state.table.defer(e, "Shadowmeld: fade");
             }
             return false;
         }
-        if f.start == tick {
+        if f.start == tick && !over {
             f.parts = state.table.take_n(state.table.now, 2, "Shadowmeld: fade");
         }
         true

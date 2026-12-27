@@ -3302,6 +3302,7 @@ impl<'a> Game<'a> {
             cast::beetle_checks_due(&mut self.state.borrow_mut(), Some(at));
             cast::cannibalize_checks_due(&mut self.state.borrow_mut(), Some(at));
             repair::checks_due(&mut self.state.borrow_mut(), Some(at));
+            repair::passes_due(&mut self.state.borrow_mut(), Some(at));
             graveyard::corpses_before(&mut self.state.borrow_mut(), Some(at));
             defend::ends_before(&mut self.state.borrow_mut(), Some(at));
             // So do the blight checks (c-SEA-4: those of ghouls 33702 and 43414 at q
@@ -3439,7 +3440,7 @@ impl<'a> Game<'a> {
             widgets::critters_before(&mut self.state.borrow_mut(), first_step);
         }
         captain_targets_checked(&mut self.state.borrow_mut(), None);
-        widgets::idle_fades_due(&mut self.state.borrow_mut());
+        widgets::idle_fades_due(&mut self.state.borrow_mut(), false);
         // The after-swing walks due before a building's first alarm check
         // come first (c-SEA-4: troll 40034's at q 222.561478 before the
         // Voodoo Lounge's check).
@@ -3450,6 +3451,7 @@ impl<'a> Game<'a> {
         cast::beetle_checks_due(&mut self.state.borrow_mut(), None);
         cast::cannibalize_checks_due(&mut self.state.borrow_mut(), None);
         repair::checks_due(&mut self.state.borrow_mut(), None);
+        repair::passes_due(&mut self.state.borrow_mut(), None);
         repair::paid(&mut self.state.borrow_mut());
         repair::watch_all(&mut self.state.borrow_mut());
         graveyard::corpses_before(&mut self.state.borrow_mut(), None);
@@ -3674,6 +3676,7 @@ impl<'a> Game<'a> {
             table::slow_ends(&mut s, limit);
         }
         table::stuns(&mut self.state.borrow_mut());
+        widgets::idle_fades_due(&mut self.state.borrow_mut(), true);
         self.state.borrow_mut().objects_due();
         self.park();
         self.state.borrow_mut().in_tick = false;

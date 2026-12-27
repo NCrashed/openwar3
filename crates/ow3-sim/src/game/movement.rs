@@ -2804,6 +2804,24 @@ pub(super) fn repair_order(state: &mut State, h: u32, building: u32) {
     }
 }
 
+/// Worker `h` is sent to repair `building` by its computer player: it leaves its
+/// gathering, placed again off ground another unit holds (SPEC-0056; c-SEA-4: peon
+/// 42556 at 263.995483).
+pub(super) fn repair_order_by_ai(state: &mut State, h: u32, building: u32) {
+    let Some(at) = position_of(state, building) else {
+        return;
+    };
+    if super::harvest::gathers(state, h) {
+        super::harvest::work_left(state, h);
+        let clock = order_clock(state);
+        halt_at(state, h, clock);
+        super::harvest::replace(state, h);
+    }
+    if order(state, h, Order::Resume { building }, ORDER_REPAIR, at) {
+        super::table::repair_ordered_by_ai(state, h, building);
+    }
+}
+
 /// The finished building worker `h` repairs or is on its way to repair.
 pub(super) fn repaired_by(state: &State, h: u32) -> Option<u32> {
     let m = state.unit(Some(h)).filter(|u| u.alive)?.movement?;
@@ -7041,6 +7059,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     } else if state.critters.contains_key(&h) {
                         super::table::critter_wander_ended(state, h);
                     } else {
+                        // At a defense captain's home too (c-SEA-4: footman
+                        // 43219's 108147 before 107647 at 265.094910).
+                        if state.unit(Some(h)).is_some_and(|u| {
+                            u.entries.home_record.is_some()
+                                && u.entries.home_record == u.entries.order.first().copied()
+                        }) {
+                            super::table::order_let_go(state, h);
+                        }
                         super::table::order_ended(state, h);
                     }
                     // The critter draws its wait to the next wander in this

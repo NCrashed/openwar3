@@ -10980,10 +10980,29 @@ pub(super) fn repair_ordered(state: &mut super::State, h: u32) {
 /// of the order, the building's ability target for the first worker sent to it,
 /// five more and the walk. The notice and the five go 0.0001 s later.
 pub(super) fn repair_ordered_itself(state: &mut super::State, h: u32, building: u32) {
+    repair_order_records(state, h, building, false);
+}
+
+/// Worker `h` is sent to repair `building` by its computer player (c-SEA-4: peon
+/// 42556 at 263.995483, 107824 .. 107841): as above with one transient part more and
+/// a record at the end that goes with the order. The mine's mark of one that waited
+/// goes first, its harvest order's records after the notice.
+pub(super) fn repair_ordered_by_ai(state: &mut super::State, h: u32, building: u32) {
+    repair_order_records(state, h, building, true);
+}
+
+fn repair_order_records(state: &mut super::State, h: u32, building: u32, by_ai: bool) {
     let tick = state.table.now;
     let order = state.table.take(tick, "repair order");
     let notice = state.table.take(tick, "order record");
+    harvest_waited(state, h);
     state.table.defer(notice, "order record");
+    if by_ai {
+        let arrive = entries(state, h).map(|e| std::mem::take(&mut e.harvest_arrive));
+        for e in arrive.into_iter().flatten().rev() {
+            state.table.defer(e, "harvest: order given up");
+        }
+    }
     order_ended(state, h);
     let parts = state.table.take_n(tick, 5, "repair order: order start");
     if entries(state, building).is_some_and(|e| e.repair_target.is_none()) {
@@ -10992,14 +11011,16 @@ pub(super) fn repair_ordered_itself(state: &mut super::State, h: u32, building: 
             e.repair_target = Some(target);
         }
     }
-    let more = state.table.take_n(tick, 5, "repair order: order start");
+    let more = state.table.take_n(tick, 5 + usize::from(by_ai), "repair order: order start");
     for &e in more.iter().rev() {
         state.table.defer(e, "repair order: order start");
     }
     walk_made_at_order(state, h);
+    let last = by_ai.then(|| state.table.take(tick, "repair order: last"));
     if let Some(e) = entries(state, h) {
         let mut kept = vec![order];
         kept.extend(&parts[..4]);
+        kept.extend(last);
         e.work = kept;
         e.repair_part = Some(parts[4]);
     }
@@ -11015,7 +11036,12 @@ pub(super) fn repair_given_up(state: &mut super::State, h: u32) -> (Vec<u32>, Ve
         return (Vec::new(), Vec::new());
     };
     let mut kept = std::mem::take(&mut e.work);
-    let rate: Vec<u32> = working.then(|| kept.pop()).flatten().into_iter().collect();
+    let mut rate: Vec<u32> = working.then(|| kept.pop()).flatten().into_iter().collect();
+    // The last record of one sent by its computer player goes before the rate
+    // (c-SEA-4: 107841, 108899 of peon 42556 at 271.845123).
+    if kept.len() > 5 {
+        rate.insert(0, kept.remove(5));
+    }
     kept.reverse();
     // PROVISIONAL: of one on its way its fifth part is not freed there (106259's
     // like of 42019, 106275, is among the kept ones).
@@ -14446,7 +14472,30 @@ fn captain_order_left(state: &mut super::State, h: u32) {
     let Some(walk) = held(state, h) else {
         return;
     };
-    captain_walk_given_up(state, h);
+    // The walk goes at the next update among those the visits free, the newest
+    // first (c-SEA-4: 104001, 104000 after nsea 41006's 106556, 106555 at
+    // 261.916199).
+    let gone = entries(state, h)
+        .map(|e| {
+            e.group_walk = false;
+            std::mem::take(&mut e.captain_walk)
+        })
+        .unwrap_or_default();
+    // Before the update of its own tick that one is the next (ghoul 42894's
+    // 104474, 104473 at 261.975891).
+    let coming = super::movement::coming_update_time(state).is_some();
+    let next = super::movement::next_update_tick(state);
+    state.table.cluster_walks.extend(&gone);
+    for e in gone {
+        if coming {
+            state.late_due.push(e);
+        } else {
+            state.table.late_frees.push((next, e));
+        }
+    }
+    if coming {
+        late_due_sorted(state);
+    }
     if state.table.formed_walks.contains(&walk) {
         return;
     }
@@ -15095,10 +15144,23 @@ pub(super) fn cannibalize_order_ended(state: &mut super::State, h: u32) {
 }
 
 /// Unit `h`'s order ends with nothing after it: its kept records go, in the
-/// order they are stored.
+/// order they are stored. A home order given to the group in full has one more
+/// record for the arrival, given up at once before the order's own (c-SEA-4:
+/// footman 38346's 107598 .. 107593, 107591, 107818, 107607 at 263.836395).
 pub(super) fn order_let_go(state: &mut super::State, h: u32) {
-    let order = entries(state, h).map(|e| std::mem::take(&mut e.order));
-    for e in order.unwrap_or_default() {
+    let tick = state.table.now;
+    let (mut order, own) = entries(state, h)
+        .map(|e| {
+            let own = e.home_record.take().filter(|&o| e.order.first() == Some(&o));
+            (std::mem::take(&mut e.order), own)
+        })
+        .unwrap_or_default();
+    if own.is_some() {
+        order.remove(0);
+        order.push(state.table.take(tick, "captain: at home"));
+        order.extend(own);
+    }
+    for e in order {
         state.table.defer(e, "order let go");
     }
 }

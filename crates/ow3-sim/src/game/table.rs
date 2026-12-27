@@ -11445,7 +11445,10 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
     for (key, h) in std::mem::take(&mut state.table.summon_joins) {
         captain_member_joins(state, key, h, second.to_bits());
     }
-    let owners: Vec<i32> = state.table.captain_members.keys().copied().collect();
+    let mut owners: Vec<i32> = state.table.captain_members.keys().copied().collect();
+    // Player by player, the attack captain before the defense captain (c-SEA-4: the
+    // Human ones at 263.000000).
+    owners.sort_by_key(|&k| (k % ATTACK_CAPTAIN, k < ATTACK_CAPTAIN));
     for owner in owners {
         let Some(point) = state.ai_captains.get(&owner).copied() else {
             continue;
@@ -11573,6 +11576,16 @@ fn on_home_move(state: &super::State, h: u32) -> bool {
     }) && !state.captain_walkers.contains_key(&h)
 }
 
+/// Whether member `h` stands at the end of its `move` to its captain's home, that
+/// order its last.
+fn at_home_place(state: &super::State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        u.movement.is_none()
+            && u.entries.home_record.is_some()
+            && u.entries.home_record == u.entries.order.first().copied()
+    })
+}
+
 /// The outer check of defense captain `key`, at home: whether a member left the
 /// outer range with more than a tenth of the members outside the inner one
 /// (SPEC-0027, "While the group walks home"; c-SEA-4: footman 38799 at 256.000000).
@@ -11642,7 +11655,11 @@ fn home_group_order(state: &mut super::State, key: i32, ready: bool, members: Ve
     let kept: Vec<u32> = members
         .iter()
         .copied()
-        .filter(|&h| ready && on_home_move(state, h) && home_order_near(state, h, home))
+        .filter(|&h| {
+            ready
+                && (on_home_move(state, h) || at_home_place(state, h))
+                && home_order_near(state, h, home)
+        })
         .collect();
     let kept = if kept.len() == members.len() { Vec::new() } else { kept };
     let all = members;
@@ -12530,6 +12547,18 @@ fn captain_home_repeated(state: &mut super::State, key: i32) {
     // PROVISIONAL: decided for the whole group by any such member.
     if key >= ATTACK_CAPTAIN && members.iter().any(|&h| home_order_far(state, h, home)) {
         home_group_order(state, key, true, members);
+        return;
+    }
+    // So do the members that joined since, on their way to the captain (c-SEA-4:
+    // footmen 38799 and 38346 at 263.000000, the three others one record each).
+    let joined = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    if key >= ATTACK_CAPTAIN
+        && joined
+            .iter()
+            .any(|h| !members.contains(h) && state.captain_walkers.contains_key(h))
+    {
+        state.table.attack_members.insert(key, joined.clone());
+        home_group_order(state, key, true, joined);
         return;
     }
     let tick = state.table.now;

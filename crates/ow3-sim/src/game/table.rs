@@ -1266,6 +1266,8 @@ pub struct UnitEntries {
     pub home_waiting: Option<u32>,
     /// The record of its captain's home order given again (`captain_home_repeated`).
     pub home_record: Option<u32>,
+    /// A burning building's stage and its record (`burrow::fires_due`).
+    pub fire: Option<(usize, u32)>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
     /// let go when it faces it (`turned_to_work`).

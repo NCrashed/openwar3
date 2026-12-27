@@ -854,6 +854,7 @@ pub(super) fn create_unit(
     }
     if let Some(at) = step {
         state.building_steps.push((at, h));
+        super::burrow::fire_started(state, h);
     }
     if let Some(at) = wander {
         state.critters.insert(h, (at, false));

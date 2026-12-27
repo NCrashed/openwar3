@@ -1256,6 +1256,9 @@ pub struct State {
     /// The next alarm check of each computer player's building: world time and
     /// building (`burrow::alarms_due`).
     alarms: Vec<(u32, u32)>,
+    /// The queue times of the buildings' next fire checks: the time and the building
+    /// (`burrow::fires_due`).
+    fire_checks: Vec<(u32, u32)>,
     /// Per computer player, what its AI knows of its base (SPEC-0027, "An enemy at
     /// the base: which captain goes").
     bases: base::Bases,
@@ -1860,6 +1863,7 @@ impl State {
             board_stands: BTreeSet::new(),
             boarded: Vec::new(),
             alarms: Vec::new(),
+            fire_checks: Vec::new(),
             bases: BTreeMap::new(),
             engine_clock: None,
             defend_timers: BTreeMap::new(),

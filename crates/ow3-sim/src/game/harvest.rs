@@ -1343,6 +1343,7 @@ pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
     super::burrow::stand_downs_before(state, before);
     if before.is_none() {
         super::burrow::alarms_due(state);
+        super::burrow::fires_due(state);
     }
     super::burrow::battles_before(state, before);
     let now = add(state.move_clock, crate::timers::TICK);

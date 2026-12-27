@@ -14,6 +14,10 @@ const ORDER_BOARD: i32 = 852_043;
 /// `Aalr`: the period and range of a building's alarm.
 const ALARM_PERIOD: f32 = 3.0;
 const ALARM_RANGE: f32 = 800.0;
+/// The period of a building's fire check and the parts of its life below which it
+/// burns in the first, second and third stage.
+const FIRE_PERIOD: f32 = 1.8;
+const FIRE_STAGES: [f32; 3] = [0.75, 0.5, 0.25];
 /// The range within which an attacked unit's call for help reaches the burrow.
 const CALL_RANGE: f32 = 900.0;
 /// `Abun`: the places.
@@ -311,6 +315,61 @@ fn in_range(state: &State, h: u32, enemy: u32) -> bool {
 /// every 3.0 s on the clock of the world, from the tick's own time.
 pub(super) fn alarm_started(state: &mut State, h: u32) {
     state.alarms.push((add(state.move_clock, ALARM_PERIOD.to_bits()), h));
+}
+
+/// Building `h` was made: its fire checks come every 1.8 s from then on.
+pub(super) fn fire_started(state: &mut State, h: u32) {
+    let at = add(state.timers.time(), FIRE_PERIOD.to_bits());
+    state.fire_checks.push((at, h));
+}
+
+/// The fire checks due in this tick ("On Fire", SPEC-0024): a building whose stage
+/// changed takes a record, the one of the stage before going at the end of the tick
+/// (c-SEA-4: burrow 41919, made at 35.8185, below three quarters of its life from
+/// 266.27 and burning from 268.014771, 108870; below a half from 269.42 and in the
+/// second stage from 269.815491, 109390 for it; the third from 275.217651).
+/// PROVISIONAL: the limits and the end of a fire by repair are concluded from these;
+/// a building under construction does not burn.
+pub(super) fn fires_due(state: &mut State) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    let mut due = Vec::new();
+    for (at, h) in &mut state.fire_checks {
+        if real(*at) <= real(end) {
+            due.push((*at, *h));
+            *at = add(*at, FIRE_PERIOD.to_bits());
+        }
+    }
+    if due.is_empty() {
+        return;
+    }
+    due.sort_by(|a, b| real(a.0).total_cmp(&real(b.0)));
+    let mut gone = Vec::new();
+    for (_, h) in due {
+        let Some(u) = state.unit(Some(h)).filter(|u| u.alive) else {
+            gone.push(h);
+            continue;
+        };
+        let (life, max) = (real(u.life.value()), real(u.life.max));
+        let stage = if u.construction.is_some() {
+            0
+        } else {
+            FIRE_STAGES.iter().filter(|&&part| life < part * max).count()
+        };
+        let before = u.entries.fire.map_or(0, |(stage, _)| stage);
+        if stage == before {
+            continue;
+        }
+        let tick = state.table.now;
+        let made = (stage > 0).then(|| (stage, state.table.take(tick, "building: fire")));
+        let old = match state.objects.get_mut(&h) {
+            Some(Object::Unit(u)) => std::mem::replace(&mut u.entries.fire, made),
+            _ => None,
+        };
+        if let Some((_, e)) = old {
+            state.table.defer(e, "building: fire");
+        }
+    }
+    state.fire_checks.retain(|(_, h)| !gone.contains(h));
 }
 
 /// The alarm checks due in this tick, in the order of their times, after its

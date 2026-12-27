@@ -6576,6 +6576,9 @@ fn register_ai_natives(
                 .filter(|h| !gold_workers.borrow().contains(h))
                 // Nor one called into a burrow (SPEC-0055).
                 .filter(|h| !state.boarding.contains_key(h))
+                // Nor one that repairs (SPEC-0029; c-SEA-4: peon 42556 at
+                // 266.099640, 43277 alone taken).
+                .filter(|&h| movement::repaired_by(&state, h).is_none())
                 .filter(|&h| {
                     state.unit(Some(h)).is_some_and(|u| {
                         // A repeated pass may replace a moving worker's
@@ -6833,6 +6836,7 @@ fn register_ai_natives(
                 .copied()
                 .filter(|h| !wood_workers.borrow().contains(h))
                 .filter(|h| !state.boarding.contains_key(h))
+                .filter(|&h| movement::repaired_by(&state, h).is_none())
                 .filter(|&h| {
                     // A ghoul carrying lumber counts without the mark (SPEC-0029;
                     // c-SEA-4: 41748 at 225.095947).

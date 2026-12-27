@@ -13070,6 +13070,13 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
     {
         return false;
     }
+    // Nor with a creep while its AI knows an enemy at its base (c-SEA-4: the Orc
+    // captain with nmrm 36371, its script's unit, at 266.000000, beetle 39552
+    // known since 260.873474).
+    // PROVISIONAL: the test is concluded from this case.
+    if creep && super::base::keeps_enemy(state, key.rem_euclid(ATTACK_CAPTAIN)) {
+        return false;
+    }
     let target = state.table.attack_targets.get(&key).copied();
     let next = state.table.attack_next.get(&key).copied();
     if target == Some(enemy) && alive(state, target) {

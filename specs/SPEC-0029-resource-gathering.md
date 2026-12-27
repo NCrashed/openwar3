@@ -1522,7 +1522,12 @@ of its workers the job it gave or counted in the previous pass.
   can gather wood and is marked as on wood in the latest pass, the AI gives
   it `smart` (851971) on the tree at the list's cursor, as for a new worker.
   A worker marked as on gold gets the gold order in the same way (rule
-  read, no case seen). Without a mark nothing happens until the next pass.
+  read, no case seen). Without a mark a ghoul waits for the next pass.
+  A peon differs: with a load it gets 852660, and without a load and without
+  the wood mark it gets 852018 on the town's gold mine at once, whether or
+  not it is marked as on gold (four peons put out of a burrow, `c-SEA-4`
+  270.875031, SPEC-0055). Peasants most likely behave the same (not seen).
+  The mine is the first one of the town, else the second (rule read).
   - `c-SEA-4`: `AddAssault(6, ugho)` of 254.429947 gives 852660 to three
     ghouls with lumber. The latest Undead pass was before 254.13, the next
     one is at 257.096039, `HarvestWood(0, 2)`:

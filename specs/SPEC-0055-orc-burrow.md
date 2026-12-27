@@ -65,14 +65,23 @@ the burrow calls its peons before anything has hit it.
 - For each, the high-level path cost to the burrow (the measure of
   SPEC-0029, 2 per square of 64, with a search limit of 384). A peon
   without a path is dropped.
-- Order: idle peons first, then by lower path cost, then by higher
-  creation number. Busy peons are taken as well (`DataB1` = 1).
+- Order: idle peons first, then by lower path cost, then by higher unit
+  number. Busy peons are taken as well (`DataB1` = 1).
 - As many are called as there are free places.
 - Each gets the order 851972 (`stop`), then 852043 (`board`) on the burrow.
+  The order it had (tree, repair) is dropped and does not come back.
 
 `c-SEA-4`, 242.873489: 12 candidates, costs 10 (42019), 15 (41863), 27
 (42416), 28 (42626, 42556, 42486), 38, 41, 42, 48, 48, 56. The first four
 were called; 42626 won the tie at 28.
+
+271.845032, second call: ghoul 42830 hits peon 42626, whose call for help
+reaches the empty burrow (no timer runs). Costs: 4 (42626, 42556), 6
+(42416, 41863), 7 (42019), 26, 27, 28, 30, 44, 47, 49. The first four are
+called in the order 42626, 42556, 42416, 41863. All were busy: 42556 was repairing the
+burrow, the others walked to trees. 42019 is the fifth and goes on to its
+tree. 41863 was created after 42416 but has the lower unit number, so the
+tie goes by unit number.
 
 ### Boarding
 
@@ -90,10 +99,40 @@ carries.
   `c-SEA-4`: last renewal 246.536850 with 3 inside; the fourth entered at
   247.219940; alarms and a real hit at 254.87 .. 255.65 changed nothing;
   stand down at 256.538910.
-- Each peon appears at a free point next to the burrow, searched from the
-  burrow's centre. All four came out at the same point (9232, 8048).
-- A peon that carries something gets the order 852017 and brings it to the
-  nearest building that takes it: 42019 (7 lumber) and 41863 (10 lumber) to
+- Each peon appears at a free point next to the burrow: the ring search of
+  SPEC-0029 ("Where a worker comes out") from the burrow's cell (675, 639).
+  The burrow closes cells 672 .. 677 x 636 .. 641, so the first free one is
+  in ring 4, bottom row, which starts at (672, 635).
+  - 256.538910: (672, 635) is free. All four came out there, (9232, 8048).
+  - 270.875031: the Orc captain's own agent (SPEC-0027, a mover without a
+    unit, one cell) stands at (9200, 8016), cell (671, 634), which is in the
+    footprint of (672, 635). The next cell (673, 635) is free. All four
+    came out there, (9264, 8048).
+  - A peon put out earlier in the same event does not close the cell for the
+    next one.
+- Each peon keeps the facing it had when it went in.
+- Each peon gets these orders in the same event, before the next one is put
+  out:
+  1. 851972 (`stop`) from the burrow;
+  2. only for a computer player: 851974, which ends at once. The peon now
+     has no order, and the computer player gives it work (SPEC-0029, "A
+     marked worker that becomes idle"): with a load 852660, without a load
+     and with the wood mark a tree, else 852018 on the town's gold mine;
+  3. 852017 from the burrow, for every peon, loaded or not. It replaces the
+     order of step 2, but keeps the target that step 2 set.
+- 852017 without a load sends the peon to the target it remembers. After
+  step 2 that is the mine. A user's peon skips step 2, so it would go to its
+  own old mine or tree (rule read, not seen). If the target is no longer
+  valid, another one is searched; if there is none, nothing happens (rule
+  read, not seen).
+- A repair the peon left does not come back.
+- `c-SEA-4`, 270.875031 (last renewal 260.873474, no loads, order 42416,
+  41863, 42019, 42626): no peon had a wood mark, as all were in the burrow
+  at the latest pass. All four got 852018 on mine 31997 and 852017, though
+  41863 and 42019 had worked on trees before. At 271.098877 the hand-out of
+  SPEC-0029 gave each a tree.
+- A peon that carries something brings it with 852017 to the nearest
+  building that takes it: 42019 (7 lumber) and 41863 (10 lumber) to
   the War Mill, 42416 and 42626 (10 gold each) to the Great Hall.
 - The melee AI's next hand-out of work (SPEC-0029) gives them new orders on
   the way as to any worker.
@@ -112,12 +151,13 @@ carries.
 
 ## Open questions
 
-- A peon with an empty load, an idle candidate and a burrow of a
-  user-controlled player were not seen. The idle-first rule was only read.
+- An idle candidate and a burrow of a user-controlled player were not
+  seen. The idle-first rule was only read.
 - A new call within the 10 s (test 4 with less than 5.0 s left and a free
   place) was not seen.
-- Whether the peons share the exit point because gathering workers do not
-  block each other is a guess.
+- Why the peons do not close the exit point for each other is a guess: with
+  852017 they count as workers of the gathering cycle, which block no local
+  search (SPEC-0029).
 
 ## Sources
 
@@ -131,4 +171,8 @@ Vectors in `game-data/1.27b/replays/`:
 - `c-SEA-4.burrow41919-events-242.87-259.21.tsv`: every event of the burrow
   and its peons, with candidates, costs, timers, hits and loads;
 - `c-SEA-4.burrow41919-records-242.87-259.21.tsv`: the records by kind;
-- `c-SEA-4.burrow41919-peons-tracks-242.63-260.29.tsv`: the walks.
+- `c-SEA-4.burrow41919-peons-tracks-242.63-260.29.tsv`: the walks;
+- `c-SEA-4.standdown-burrow41919-events-270.87-273.60.tsv`,
+  `c-SEA-4.standdown-burrow41919-records-270.87-271.85.tsv`,
+  `c-SEA-4.standdown-peons-tracks-270.87-273.60.tsv`: the second stand down,
+  without loads, the hand-out and the second call.

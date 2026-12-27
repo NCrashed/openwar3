@@ -477,12 +477,15 @@ fn put_out(state: &mut State, peon: u32, record: u32) {
 
 /// The enemies the alarm of building `h` finds: visible units of players with
 /// a working attack, within the range and the unit's collision size (c-SEA-4: a
-/// ghoul of 31 found at 830.67, not at 832.8).
+/// ghoul of 31 found at 830.67, not at 832.8). The nearest comes first (c-SEA-4:
+/// ghoul 33702 at 624 before 42894 at 824 at 245.873489, beetle 39552 at 625
+/// before the Crypt Lord at 794 at 260.873474).
+/// PROVISIONAL: read from these two; both are also the ones farther up the map.
 fn enemies_near(state: &State, h: u32) -> Vec<u32> {
     let Some(owner) = state.unit(Some(h)).map(|u| u.owner) else {
         return Vec::new();
     };
-    state
+    let mut found: Vec<u32> = state
         .units
         .iter()
         .copied()
@@ -501,7 +504,9 @@ fn enemies_near(state: &State, h: u32) -> Vec<u32> {
             }) && distance(state, h, o) <= ALARM_RANGE + collision(state, o)
                 && super::fog::unit_visible(state, o, owner)
         })
-        .collect()
+        .collect();
+    found.sort_by(|&a, &b| distance(state, h, a).total_cmp(&distance(state, h, b)));
+    found
 }
 
 /// Unit `attacked` was attacked by `enemy`, or its building's alarm found it:

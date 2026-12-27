@@ -4015,6 +4015,22 @@ pub(super) fn stop_at(state: &mut State, h: u32, at: u32) {
     }
 }
 
+/// Standing unit `h`, its footprint taken, goes to the first free cell of the rings
+/// round its own (SPEC-0021, "A unit whose cells are taken is moved at the start of
+/// its walk").
+fn put_on_free_cells(state: &mut State, h: u32) {
+    let Some(at) = super::harvest::walk_place(state, h) else {
+        return;
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        [u.x, u.y] = at;
+        if let Some(m) = u.movement.as_mut() {
+            m.origin = relative(at, min);
+        }
+    }
+}
+
 /// A melee-AI worker whose assignment is replaced at a script timer commits
 /// its old motion at that timer. A worker that was only turning may propel
 /// after its next turn; one that was walking keeps the ordinary restart
@@ -4048,6 +4064,9 @@ pub(super) fn ai_reassigned(state: &mut State, h: u32, repeated: bool) {
         state.move_clock
     };
     stop_at(state, h, at);
+    // Its cells taken, it starts from free ones (c-SEA-4: the four peons at
+    // 271.098877, back from (9240.87, 8049.18) to (9264, 8048)).
+    put_on_free_cells(state, h);
     // Only the AI's first reassignment of a worker still on its game-start
     // harvest stands a whole update (c-SEA-1: peon 11229 at 0.12; peon
     // 10461's order of 47.097332 steps at once, 47.127315).
@@ -12292,17 +12311,9 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // cell of the rings round its own before the walk (SPEC-0021, "A unit
     // whose cells are taken is moved at the start of its walk"; c-SEA-4:
     // ghoul 43329 to (10736, 6032) at 178.023834).
-    // PROVISIONAL: tested at this order only; its old cells' entries are
-    // left out.
-    if let Some(at) = super::harvest::exit_place(state, h, false, true) {
-        let min = [state.world_bounds[0], state.world_bounds[1]];
-        if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
-            [u.x, u.y] = at;
-            if let Some(m) = u.movement.as_mut() {
-                m.origin = relative(at, min);
-            }
-        }
-    }
+    // PROVISIONAL: tested at this order and the AI's to a worker (`ai_reassigned`)
+    // only; its old cells' entries are left out.
+    put_on_free_cells(state, h);
     if order(state, h, Order::Point, ORDER_MOVE, point) {
         set_attack_move(state, h, None);
         super::table::ai_flee_walk(state, h);

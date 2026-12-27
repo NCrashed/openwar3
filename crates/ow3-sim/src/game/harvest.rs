@@ -140,6 +140,7 @@ pub struct Harvest {
     /// Its order came from its release by a finished building, and no AI
     /// pass has given it one since: the AI does not count it as a gold
     /// worker (c-SEA-1: peon 11299, released at 61.5, reassigned at 62.1).
+    /// So is the order of a peon put out of a burrow with no load.
     released: bool,
     /// Re-ordered by its AI's gold call as a new worker while carrying a
     /// load it was not given gold for: it walks to its drop-off and stands
@@ -535,6 +536,11 @@ pub(super) fn sent_to_mine(state: &mut State, h: u32, mine: u32, resume: bool) -
     g.retries = 0;
     g.at_tree = false;
     g.ready = false;
+    // No AI pass gave it this work: not on gold for the next one, a new worker of
+    // its wood call (c-SEA-4: the four at 271.098877).
+    g.released = true;
+    // It passes the others on their way (SPEC-0055).
+    g.ai_gathering = true;
     set(state, h, Some(g));
     let Some(at) = position(state, mine) else {
         return false;
@@ -572,6 +578,23 @@ pub(super) fn starting_computer_harvest(state: &State, h: u32) -> bool {
 /// units that count (`push`: a unit pushed aside by a worker that starts
 /// to wait), at their last commits.
 pub(super) fn exit_place(state: &State, h: u32, push: bool, ordinary: bool) -> Option<[u32; 2]> {
+    place_among(state, h, push, ordinary, false)
+}
+
+/// The same for a unit at the start of its walk (SPEC-0021): the workers its AI sent
+/// to gather are in the cycle too (c-SEA-4: the four peons of 271.098877 put at one
+/// place, one after the other).
+pub(super) fn walk_place(state: &State, h: u32) -> Option<[u32; 2]> {
+    place_among(state, h, false, true, true)
+}
+
+fn place_among(
+    state: &State,
+    h: u32,
+    push: bool,
+    ordinary: bool,
+    sent: bool,
+) -> Option<[u32; 2]> {
     let grid = state.grid.as_ref()?;
     let u = state.unit(Some(h))?;
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -614,7 +637,7 @@ pub(super) fn exit_place(state: &State, h: u32, push: bool, ordinary: bool) -> O
         // So it does on its walk back after its standby (c-SEA-4: peon 42486 in
         // (669, 666) at peon 42556's coming out of 223.169952, from (669, 667)
         // to (669, 668)).
-        let cycling = w.harvest.is_some_and(|g| g.cycling)
+        let cycling = w.harvest.is_some_and(|g| g.cycling || sent && g.ai_gathering)
             && !waits
             && !off_work
             && !standby_walk(state, o);

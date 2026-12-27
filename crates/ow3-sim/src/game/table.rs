@@ -14173,6 +14173,28 @@ fn formation_starts(state: &super::State, key: i32, members: &[u32]) -> Vec<u32>
 /// (`captain_agent_arrivals`; `follow::agent_arrivals_due`).
 pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
     let tick = state.table.now;
+    // Without a target of its own the captain goes to the enemy its AI keeps: a
+    // group order to its place, the agent's walk first (SPEC-0027, "The target is
+    // gone while the captain is at its home" and "The group step: walk first or
+    // members first"; c-SEA-4: the Orc captain on beetle 39552 at 267.348206,
+    // 108791 .. 108794).
+    // PROVISIONAL: the case of an agent already near that enemy is not built.
+    let targeted = state
+        .table
+        .attack_targets
+        .get(&key)
+        .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+    if key >= ATTACK_CAPTAIN
+        && !targeted
+        && !state.captains_retreating.contains(&key)
+        && let Some(at) = super::base::kept_by(state, key % ATTACK_CAPTAIN)
+            .and_then(|h| state.unit(Some(h)))
+            .filter(|u| u.alive)
+            .map(|u| [u.x, u.y])
+    {
+        super::attack_group_ordered(state, key, at, None);
+        return;
+    }
     super::follow::agent_group_walk(state, key);
     {
         let members = state

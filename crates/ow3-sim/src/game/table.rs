@@ -151,6 +151,9 @@ pub struct ObjectTable {
     /// and counted (`ai_captain_checks`).
     pub captain_clock: u32,
     pub captain_in_range: std::collections::BTreeSet<u32>,
+    /// The members found by the inner (false) and the outer check of each captain, in
+    /// the order of its reports (`captain_listed`).
+    pub captain_lists: std::collections::BTreeMap<(i32, bool), Vec<u32>>,
     pub captain_counted: std::collections::BTreeSet<u32>,
     /// The search record a worker pushed off its mine holds to its wait
     /// there (`harvest::pushed_off_walks`).
@@ -441,6 +444,7 @@ impl ObjectTable {
             ai_captain_moves: Vec::new(),
             captain_clock: 0,
             captain_in_range: Default::default(),
+            captain_lists: Default::default(),
             captain_counted: Default::default(),
             captain_members: Default::default(),
             captain_group_late: Default::default(),
@@ -3823,6 +3827,25 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                         || on_target && c.order_id == super::portal::ORDER
                 })
         });
+        // That hero's walk of the order before goes with the others' (c-SEA-4: 105393 and
+        // 105392 at 268.517181).
+        for &(_, h) in eaters.iter().filter(|_| on_target) {
+            let ports = state
+                .unit(Some(h))
+                .and_then(|u| u.casting)
+                .is_some_and(|c| c.order_id == super::portal::ORDER);
+            if !ports {
+                continue;
+            }
+            let walk = entries(state, h)
+                .map(|e| std::mem::take(&mut e.captain_walk))
+                .unwrap_or_default();
+            let next = super::movement::next_update_tick(state);
+            for e in walk {
+                state.table.late_frees.push((next, e));
+                state.table.cluster_walks.push(e);
+            }
+        }
         if (key >= ATTACK_CAPTAIN || sent.is_some()) && group.is_empty() && !same.is_empty() {
             captain_group_walk(state, key);
         }
@@ -11506,10 +11529,31 @@ fn captain_offer_taken(state: &super::State, h: u32) -> bool {
 }
 
 /// Member `h` of attack captain `key`, whatever it does, is called to the
-/// captain: its attack or move away ends.
-fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32) {
+/// captain, by `move` when it `left` the outer range: its attack or move away ends.
+/// A hero on its Town Portal keeps the order waiting, as one record in the old one's
+/// place (c-SEA-4: 109190 for 108901, 109241 for 109190 at 269.000092).
+fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32, left: bool) {
+    let ports = state
+        .unit(Some(h))
+        .and_then(|u| u.casting)
+        .is_some_and(|c| c.order_id == super::portal::ORDER);
+    if ports {
+        let tick = state.table.now;
+        let record = state.table.take(tick, "captain: member record");
+        let old = entries(state, h).and_then(|e| match e.captain_cleanup.first_mut() {
+            Some(first) => Some(std::mem::replace(first, record)),
+            None => {
+                e.captain_cleanup.push(record);
+                None
+            }
+        });
+        if let Some(e) = old {
+            state.table.defer(e, "captain: member record");
+        }
+        return;
+    }
     super::movement::attack_given_up(state, h);
-    captain_member_called(state, key, h, at);
+    captain_member_called(state, key, h, at, left);
 }
 
 /// Idle member `h` of attack captain `key` is called to the captain by the
@@ -11518,9 +11562,10 @@ fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32) 
 /// agent, with the order target and five records kept, a task action and
 /// six transients freed at the end of the tick (the six from the last),
 /// and a walk.
+/// With `left` it is a `move` (851986), of one kept record more.
 /// PROVISIONAL: the kept records go with the captain's next group order
 /// (183.108353), not built.
-fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32) {
+fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32, left: bool) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     // Its agent's place at the call (c-SEA-4: (2822.268, -8172.485) at
     // 197.0).
@@ -11534,7 +11579,7 @@ fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32) {
     let tick = state.table.now;
     let order_target = state.table.take(tick, "captain call: order target");
     let first = state.table.take(tick, "captain call: task action");
-    let kept = state.table.take_n(tick, 5, "captain call: kept");
+    let kept = state.table.take_n(tick, 5 + usize::from(left), "captain call: kept");
     let transient = state.table.take_n(tick, 6, "captain call");
     // What it did before: a move away's record goes first, the rest from the
     // last after the call's task action (c-SEA-4: 85558, 86310, 85548 ..
@@ -11544,6 +11589,10 @@ fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32) {
             let mut old = std::mem::take(&mut e.order);
             let record = if std::mem::take(&mut e.flee_order) {
                 old.pop()
+            } else if old.is_empty() && !e.captain_cleanup.is_empty() {
+                // Its group order's own record (c-SEA-4: 109006, then 109159 and 108963
+                // .. 108957 at 269.000092).
+                Some(e.captain_cleanup.remove(0))
             } else {
                 None
             };
@@ -11559,6 +11608,9 @@ fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32) {
     let mut old = old;
     old.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
     super::movement::captain_reordered(state, h, at, place);
+    if left && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.shown_order = Some((super::movement::ORDER_MOVE, state.ticks));
+    }
     // It walks to the captain's agent as a chase does (SPEC-0027, "The walk to
     // the captain unit").
     if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
@@ -11652,6 +11704,8 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             // 38346 entering).
             all &= state.table.captain_counted.contains(&h) || reports.contains(&(h, false));
         }
+        let listed = captain_listed(state, owner, false, point, range);
+        reports.sort_by_key(|&(h, _)| listed.iter().position(|&l| l == h));
         // The count stays after the group order: a later check orders the
         // group again only when it counts a member newly (c-SEA-4: the
         // Undead group at 155.0 for the Crypt Lord, the ghoul counted since
@@ -11671,7 +11725,7 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
                 let at = second.to_bits();
                 if !entered {
                     if attack_target_of(state, h) != target {
-                        captain_member_recalled(state, owner, h, at);
+                        captain_member_recalled(state, owner, h, at, false);
                     }
                 } else if captain_offer_taken(state, h) && !walks_in_formation(state, owner, h) {
                     // (Not one on the group's order onto that target: c-SEA-4,
@@ -11681,6 +11735,9 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
                     // at 199.0 and 201.0, footman 42667 at 200.0).
                     captain_member_joins(state, owner, h, at);
                 }
+            }
+            if owner >= ATTACK_CAPTAIN {
+                captain_outer_called(state, owner, point, range, second.to_bits());
             }
         }
         let homeward = owner >= ATTACK_CAPTAIN
@@ -11718,6 +11775,60 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
     }
 }
 
+/// The inner or the `outer` check of captain `key` within `range` of `at`: every unit
+/// found stands in its list, the last taking the place of one gone, what is new coming
+/// at its end, the northernmost last. Its reports go from the end of the list, those
+/// that left still in it: the captain's members so (SPEC-0027, "Which units are
+/// handed"; c-SEA-4: the Orc one's 43593, 43590, 43647, 38455 inside and 43593, 38455,
+/// 43647, 43590 outside, at 257.000000 and 269.000000).
+/// PROVISIONAL: the order of those found together is not read.
+fn captain_listed(
+    state: &mut super::State,
+    key: i32,
+    outer: bool,
+    at: [u32; 2],
+    range: f32,
+) -> Vec<u32> {
+    let at = at.map(f32::from_bits);
+    let found: std::collections::BTreeSet<u32> = state
+        .units
+        .iter()
+        .copied()
+        .filter(|&h| {
+            state.unit(Some(h)).is_some_and(|u| {
+                let (dx, dy) = (f32::from_bits(u.x) - at[0], f32::from_bits(u.y) - at[1]);
+                let size = state
+                    .data
+                    .units
+                    .get(&u.type_id)
+                    .map_or(0.0, |t| f32::from_bits(t.collision));
+                let reach = range + size;
+                u.alive && !u.hidden && dx * dx + dy * dy <= reach * reach
+            })
+        })
+        .collect();
+    let mut list = state.table.captain_lists.remove(&(key, outer)).unwrap_or_default();
+    let mut new: Vec<u32> = found.iter().copied().filter(|h| !list.contains(h)).collect();
+    new.sort_by(|&a, &b| {
+        let y = |h: u32| state.unit(Some(h)).map_or(0.0, |u| f32::from_bits(u.y));
+        y(a).total_cmp(&y(b))
+    });
+    let mut reports: Vec<u32> = list.iter().chain(&new).rev().copied().collect();
+    let mut i = 0;
+    while i < list.len() {
+        if found.contains(&list[i]) {
+            i += 1;
+        } else {
+            list.swap_remove(i);
+        }
+    }
+    list.extend(new);
+    state.table.captain_lists.insert((key, outer), list);
+    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    reports.retain(|h| members.contains(h));
+    reports
+}
+
 /// Whether member `h` is on its `move` to its captain's home.
 fn on_home_move(state: &super::State, h: u32) -> bool {
     state.unit(Some(h)).is_some_and(|u| {
@@ -11750,6 +11861,7 @@ fn defense_outer_left(state: &mut super::State, key: i32, second: u32) -> bool {
     let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
     let range = 1000.0 + 25.0 * members.len() as f32;
     let near = members_within(state, key, point, range);
+    captain_listed(state, key, true, point, range);
     let seen = state.captain_outer_seen.insert(key, near.clone()).unwrap_or_default();
     let outside = members
         .iter()
@@ -11985,6 +12097,36 @@ fn late_due_sorted(state: &mut super::State) {
     state.late_due = due;
 }
 
+/// The same list with the outer range of a captain of inner range `inner`.
+fn captain_outer_listed(state: &mut super::State, key: i32, inner: f32) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let at = state.captain_agents.get(&key).map(|agent| match state.captain_second {
+        Some(second) => agent.place_at(second),
+        None => agent.origin,
+    });
+    if let Some(at) = at {
+        captain_listed(state, key, true, super::movement::absolute(at, min), inner + 200.0);
+    }
+}
+
+/// The outer check of attack captain `key`, `at` its place, with a target: each member
+/// that left the outer range gets `move` to the captain unit, unless it attacks that
+/// target (SPEC-0027; c-SEA-4: the Orc members at 269.000000, 109207 .. 109258).
+fn captain_outer_called(state: &mut super::State, key: i32, at: [u32; 2], inner: f32, second: u32) {
+    let range = inner + 200.0;
+    let before = state.captain_second.replace(second);
+    let near = members_within(state, key, at, range);
+    state.captain_second = before;
+    let listed = captain_listed(state, key, true, at, range);
+    let seen = state.captain_outer_seen.insert(key, near.clone()).unwrap_or_default();
+    let target = captain_target(state, key);
+    for h in listed {
+        if seen.contains(&h) && !near.contains(&h) && attack_target_of(state, h) != target {
+            captain_member_recalled(state, key, h, second, true);
+        }
+    }
+}
+
 /// The outer check of attack captain `owner` at the whole second `second`: a
 /// member that left the outer range of one on its way without a target is called
 /// back: the order it has already moves the agent's walk alone (c-SEA-4:
@@ -12013,17 +12155,22 @@ fn captain_outer_left(state: &mut super::State, owner: i32, second: u32) {
         .attack_targets
         .get(&owner)
         .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+    // (`captain_outer_called`.)
+    if targeted {
+        return;
+    }
     let range = 800.0 + 25.0 * members.len() as f32 + 200.0;
     let before = state.captain_second.replace(second);
     let near = members_within(state, owner, point, range);
     state.captain_second = before;
+    captain_listed(state, owner, true, point, range);
     let seen = state.captain_outer_seen.insert(owner, near.clone()).unwrap_or_default();
     for &h in &members {
         let left = seen.contains(&h) && !near.contains(&h);
         let on_it = state
             .unit(Some(h))
             .is_some_and(|u| u.alive && u.attack.is_none() && u.movement.is_some());
-        if left && on_it && !targeted {
+        if left && on_it {
             captain_order_repeated(state, owner);
         }
     }
@@ -12683,7 +12830,7 @@ pub(super) fn captain_idle_called(state: &mut super::State, second: u32) {
                     && f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(second)
             }) && super::harvest::target_of(state, h).is_none();
             if idle {
-                captain_member_called(state, key, h, second);
+                captain_member_called(state, key, h, second, false);
                 if super::movement::coming_update_time(state).is_some() {
                     super::movement::ordered_before_update(state, h);
                 }
@@ -12833,6 +12980,7 @@ fn captain_strays(state: &mut super::State) {
     for key in going {
         let inner = captain_inner(state, key);
         let near = captain_outer(state, key, inner);
+        captain_outer_listed(state, key, inner);
         let seen = state.captain_outer_seen.insert(key, near.clone()).unwrap_or_default();
         let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
         let outside = members.len() - captain_within(state, key, inner).len();
@@ -15903,6 +16051,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 let inner = 800.0 + 25.0 * members.len().min(7) as f32;
                 state.captains_retreating.insert(key);
                 let near = captain_outer(state, key, inner);
+                captain_outer_listed(state, key, inner);
                 state.captain_outer_seen.insert(key, near);
                 captain_retreats_end(state, Some(key));
             }

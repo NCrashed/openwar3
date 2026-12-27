@@ -8695,7 +8695,7 @@ fn late_records_freed(state: &mut State, before: bool) {
     let newest = if before && movement::cluster_arrives_at_once(state) {
         Some(u32::MAX)
     } else {
-        table::newest_visited_walk(state)
+        table::newest_visited_walk(state).max(burrow::newest_boarding_walk(state))
     };
     // One held keeps those after it in their order (c-SEA-4: 77226, 75783 after
     // the pairs at 170.030457).

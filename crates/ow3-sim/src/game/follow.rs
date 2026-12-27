@@ -3524,10 +3524,19 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             // To its goal itself at the last W (c-SEA-4: the Human agent at
             // 194.180237, heading 403417ed).
             let w_world = to_world(w);
-            let dir = super::movement::angle(
-                sub(w_world[0], agent.origin[0]),
-                sub(w_world[1], agent.origin[1]),
-            );
+            // A rounding step away counts as there, its direction 0 (c-SEA-4: the
+            // Human agent ordered at 261.000000 to (9036.332, -9230.8857) from
+            // (9036.332, -9230.8855), there at 261.015839, its heading 0).
+            // PROVISIONAL: the limit, a hundredth of a unit, is not read.
+            let near = real(add(mul(dx, dx), mul(dy, dy))) < 1e-7;
+            let dir = if near {
+                0
+            } else {
+                super::movement::angle(
+                    sub(w_world[0], agent.origin[0]),
+                    sub(w_world[1], agent.origin[1]),
+                )
+            };
             let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
             let velocity = std::mem::take(&mut agent.velocity);
             // Its arrival event came before this step (`agent_arrivals_due`).

@@ -654,6 +654,34 @@ fn boards(state: &mut State, peon: u32, h: u32, called: u32) {
     }
 }
 
+/// The newest walk of the peons that reach their burrows in this update, by creation
+/// number: they go in before the older walks go (c-SEA-4: 106943, 106944 at
+/// 260.896454 before 106563, 106562).
+/// PROVISIONAL: the turn a peon may still need is not looked at.
+pub(super) fn newest_boarding_walk(state: &State) -> Option<u32> {
+    if !state.update_now {
+        return None;
+    }
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    state
+        .boarding
+        .iter()
+        .filter(|&(&peon, &(h, _))| {
+            let Some(m) = state.unit(Some(peon)).and_then(|u| u.movement) else {
+                return false;
+            };
+            state.unit(Some(h)).is_some_and(|b| {
+                movement::in_range(
+                    m.position(state.move_clock),
+                    movement::relative([b.x, b.y], min),
+                    mul(board_reach(state, peon, h), 32f32.to_bits()),
+                )
+            })
+        })
+        .map(|(&peon, _)| table::walk_creation(state, peon))
+        .max()
+}
+
 /// The range within which peon `h` enters `building`, in cells.
 pub(super) fn board_reach(state: &State, h: u32, building: u32) -> u32 {
     ((BOARD_RANGE + collision(state, h) + collision(state, building)) / 32.0).to_bits()
@@ -697,6 +725,7 @@ pub(super) fn entered(state: &mut State, peon: u32, h: u32, heading: u32) {
         state.table.defer(e, "burrow: board order");
     }
     table::walk_dropped_at_update(state, peon);
+    table::stale_at_next_update(state, peon);
     state.drop_path(peon);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&peon) {
         u.movement = None;

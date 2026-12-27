@@ -6534,6 +6534,17 @@ pub(super) fn walk_dropped(state: &mut super::State, h: u32) {
     }
 }
 
+/// The walk unit `h` gave up at its update in this tick goes an update later, its
+/// movement gone or not (c-SEA-4: peon 42416's 106894, 106893 at 260.926300).
+pub(super) fn stale_at_next_update(state: &mut super::State, h: u32) {
+    let next = state.ticks + 6;
+    if let Some(e) = entries(state, h)
+        && !e.stale.is_empty()
+    {
+        e.stale_update.get_or_insert(next);
+    }
+}
+
 /// Unit `h`'s walk given up in this tick stays its own (`harvest::wisp_turning`).
 pub(super) fn walk_taken_back(state: &mut super::State, h: u32) {
     let tick = state.table.now;

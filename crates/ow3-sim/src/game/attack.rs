@@ -882,9 +882,10 @@ fn strike(
         super::movement::killed(&mut s, h, tick, backswing);
     }
 }
-/// Burrow `h` launches at `target` at queue time `at` (SPEC-0055): the sight at
-/// the target, 3.0 s from the last launch, then the missile (c-SEA-4: 101502 and
-/// 101503 .. 101507 at 243.966705).
+/// Burrow `h` launches at `target` at queue time `at` (SPEC-0055): the timed sight
+/// of it for the target's player, made while that one does not see the burrow and
+/// kept 3.0 s from the last launch, then the missile (c-SEA-4: 101502 and 101503 ..
+/// 101507 at 243.966705; none at 261.553070, the Crypt Lord 611 away).
 pub(super) fn burrow_launch(s: &mut State, h: u32, target: u32, at: u32) {
     let Some((type_id, owner)) = s.unit(Some(h)).map(|u| (u.type_id, u.owner)) else {
         return;
@@ -895,7 +896,11 @@ pub(super) fn burrow_launch(s: &mut State, h: u32, target: u32, at: u32) {
     weapon.dice += upgrade_dice(s, owner, type_id);
     let amount = hit_amount(&weapon, 0, &mut s.game_random[ATTACK_DICE]);
     s.game_random[ATTACK_DICE].fraction();
-    super::table::fog_pass(s, h, at, true);
+    let unseen = s
+        .unit(Some(target))
+        .map(|t| t.owner)
+        .is_some_and(|p| !super::fog::unit_visible(s, h, p));
+    super::table::fog_pass(s, h, at, unseen);
     let clock = s.move_clock;
     let artillery = weapon.kind == WeaponKind::Artillery;
     if let Some(mut missile) = launch(

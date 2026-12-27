@@ -1262,6 +1262,8 @@ pub struct UnitEntries {
     /// 42460's 74735 of 159.432495 to 190.098816).
     pub assault_kept: Vec<u32>,
     pub captain_late: Option<u32>,
+    /// The record of a home order that waits behind its Cannibalize.
+    pub home_waiting: Option<u32>,
     /// The record of its captain's home order given again (`captain_home_repeated`).
     pub home_record: Option<u32>,
     pub first_helper: Option<u32>,
@@ -1906,6 +1908,10 @@ fn read_body(state: &super::State, type_id: i32) -> Option<usize> {
             continue;
         }
         n += 1 + usize::from(L_ABILITIES.contains(&id));
+        // Web takes an L and its limit watch, both kept (c-SEA-4: crypt fiend
+        // 39515 at 265.429443, 108249 .. 108271).
+        // PROVISIONAL: which of its abilities takes the two is not read.
+        n += 2 * usize::from(id == *b"Aweb");
     }
     n += usize::from(inventory);
     n += 2 * usize::from(is_worker);
@@ -12792,6 +12798,7 @@ fn captain_strays(state: &mut super::State) {
                 let record = state.table.take(tick, "captain: home order");
                 let old = entries(state, h).and_then(|e| {
                     let old = e.order.pop();
+                    e.home_waiting = Some(record);
                     e.order.push(record);
                     old
                 });
@@ -15105,6 +15112,11 @@ pub(super) fn cannibalize_order_ended(state: &mut super::State, h: u32) {
         .unwrap_or_default();
     let waiting = if old.len() > 1 { old.pop() } else { None };
     walk_dropped(state, h);
+    // A home order that waited starts in full, with its own record as the first,
+    // and the ability's 851974 takes its place: the captain calls once (c-SEA-4:
+    // ghoul 42460 at 265.532562, 108329 .. 108362, its record 102159).
+    let home = entries(state, h).and_then(|e| e.home_waiting.take());
+    let home = waiting.filter(|&w| home == Some(w));
     let captain_move = |state: &mut super::State| -> Vec<u32> {
         let Some(place) = place else {
             return Vec::new();
@@ -15118,12 +15130,22 @@ pub(super) fn cannibalize_order_ended(state: &mut super::State, h: u32) {
         walk_made_at_order(state, h);
         parts
     };
-    let idle = state.table.take(tick, "cannibalize: idle");
-    let first = captain_move(state);
+    let (idle, waiting, first) = if let Some(record) = home {
+        let parts = state.table.take_n(tick, 12, "cannibalize: home order");
+        let at = captain_key(state, h).and_then(|k| captain_home(state, k)).or(place);
+        if let Some(at) = at {
+            super::movement::captain_home_move(state, h, at);
+            walk_made_at_order(state, h);
+        }
+        (None, None, std::iter::once(record).chain(parts).collect())
+    } else {
+        let idle = state.table.take(tick, "cannibalize: idle");
+        (Some(idle), waiting, captain_move(state))
+    };
     walk_dropped(state, h);
     let again = state.table.take_n(tick, 3, "cannibalize: second order");
     let second = captain_move(state);
-    let mut ended: Vec<u32> = old.into_iter().rev().chain([idle]).chain(waiting).collect();
+    let mut ended: Vec<u32> = old.into_iter().rev().chain(idle).chain(waiting).collect();
     if first.is_empty() {
         ended.extend([again[1], again[2], again[0]]);
     } else {
@@ -15684,6 +15706,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 if cannibalizes(state, h) {
                     let waiting = state.table.take(tick, "captain: home order waiting");
                     if let Some(e) = entries(state, h) {
+                        e.home_waiting = Some(waiting);
                         frees.extend(e.order.pop());
                         e.order.push(waiting);
                     }

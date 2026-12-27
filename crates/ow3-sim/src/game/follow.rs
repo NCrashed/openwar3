@@ -2450,7 +2450,7 @@ fn decide(
         }
         let fresh = follow.patience == 0;
         count_block(follow, shared, walker, order, at);
-        if fresh && follow.patience == 2 {
+        if fresh && follow.patience > 1 {
             follow.patience -= 1;
         }
     }

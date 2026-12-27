@@ -154,8 +154,6 @@ pub struct ObjectTable {
     /// The members found by the inner (false) and the outer check of each captain, in
     /// the order of its reports (`captain_listed`).
     pub captain_lists: std::collections::BTreeMap<(i32, bool), Vec<u32>>,
-    /// The range of the last run of each of them.
-    pub captain_list_ranges: std::collections::BTreeMap<(i32, bool), u32>,
     /// The squares of 256 each unit touches, with the count at which it came to each
     /// (`squares_kept`), and that count.
     pub unit_squares: std::collections::BTreeMap<u32, UnitSquares>,
@@ -451,7 +449,6 @@ impl ObjectTable {
             captain_clock: 0,
             captain_in_range: Default::default(),
             captain_lists: Default::default(),
-            captain_list_ranges: Default::default(),
             unit_squares: Default::default(),
             square_entries: 0,
             captain_counted: Default::default(),
@@ -11875,20 +11872,22 @@ fn squares_kept(state: &mut super::State) {
 
 /// The units `found` by a captain's range check that are not in its `list`, in the
 /// order it finds them: by squares of 256, row by row from the south, each row from
-/// the west, a unit at the first square it touches with its size; in one square the
-/// one that came to it last goes first (c-SEA-4: 157 of the runs recorded from 211.0 to
-/// 268.0 for the four players, 42 of them with three units or more, follow from these
-/// rules; the small check of 268.500000 has the Crypt Lord first by the edge of its
-/// size).
-/// PROVISIONAL: fitted to the orders of the reports, not read.
+/// the west, over the box `at` +- `range`, a unit at the first square of it that it
+/// touches with its size; in one square the one that came to it last goes first
+/// (SPEC-0027, "Which units are handed").
 fn newly_found(
     state: &super::State,
+    at: [f32; 2],
+    range: f32,
     list: &[u32],
     found: &std::collections::BTreeSet<u32>,
 ) -> Vec<u32> {
+    let first = [1, 0].map(|i| {
+        ((at[i] - range - f32::from_bits(state.world_bounds[i])) / 256.0).floor() as i32
+    });
     let mut new: Vec<u32> = found.iter().copied().filter(|h| !list.contains(h)).collect();
     new.sort_by_key(|&h| {
-        let square = squares_of(state, h).map(|s| s[0]);
+        let square = squares_of(state, h).map(|s| [0, 1].map(|i| s[0][i].max(first[i])));
         let since = state
             .table
             .unit_squares
@@ -11903,7 +11902,6 @@ fn newly_found(
 /// Whether unit `h` is found by a range check of `range` around `at`: its size counts
 /// (c-SEA-4: 40672 at 501 from the Undead centre in a check of 487.5, 36788 at 458 in
 /// one of 450, barracks 41593 at 535 in one of 437.5 at 214.000000).
-/// PROVISIONAL: the test is not read.
 fn in_check(state: &super::State, h: u32, at: [f32; 2], range: f32) -> bool {
     state.unit(Some(h)).is_some_and(|u| {
         let (dx, dy) = (f32::from_bits(u.x) - at[0], f32::from_bits(u.y) - at[1]);
@@ -11913,27 +11911,15 @@ fn in_check(state: &super::State, h: u32, at: [f32; 2], range: f32) -> bool {
             .get(&u.type_id)
             .map_or(0.0, |t| f32::from_bits(t.collision));
         let reach = range + size;
-        u.alive && !u.hidden && dx * dx + dy * dy <= reach * reach
+        u.alive && !u.hidden && dx * dx + dy * dy < reach * reach
     })
 }
 
 /// A range check's `list` after a run that finds `found`: the `new` ones come at its
-/// end, then each one gone, from the end back, gives its place to the last one. When
-/// the range has `changed`, the others keep their order instead (SPEC-0027, "Which
-/// units are handed"; c-SEA-4: the Orc attack captain's at 212.000000).
-/// PROVISIONAL: fitted as in `newly_found`; the three members of the Orc attack captain
-/// come out in another order than the game's from 222.0 on.
-fn list_updated(
-    list: &mut Vec<u32>,
-    new: &[u32],
-    found: &std::collections::BTreeSet<u32>,
-    changed: bool,
-) {
+/// end, then each one gone, from the end back, gives its place to the last one, also
+/// when the range has changed (SPEC-0027, "Which units are handed").
+fn list_updated(list: &mut Vec<u32>, new: &[u32], found: &std::collections::BTreeSet<u32>) {
     list.extend(new);
-    if changed {
-        list.retain(|h| found.contains(h));
-        return;
-    }
     for i in (0..list.len()).rev() {
         if !found.contains(&list[i]) {
             list.swap_remove(i);
@@ -11961,10 +11947,9 @@ fn captain_listed(
         .copied()
         .filter(|&h| in_check(state, h, at, range))
         .collect();
-    let new = newly_found(state, &list, &found);
+    let new = newly_found(state, at, range, &list, &found);
     let mut reports: Vec<u32> = list.iter().chain(&new).rev().copied().collect();
-    let ranged = state.table.captain_list_ranges.insert((key, outer), range.to_bits());
-    list_updated(&mut list, &new, &found, ranged.is_some_and(|r| r != range.to_bits()));
+    list_updated(&mut list, &new, &found);
     state.table.captain_lists.insert((key, outer), list);
     let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
     reports.retain(|h| members.contains(h));
@@ -13237,8 +13222,8 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
         let all = gone || f32::from_bits(second) % 10.0 == 0.0;
         // Its list is kept as those of the other checks (c-SEA-4: 36818 before 36788 at
         // 180.5, 35748 before 40672 at 170.0).
-        let new = newly_found(state, &list, &found);
-        list_updated(&mut list, &new, &found, false);
+        let new = newly_found(state, centre.map(f32::from_bits), small, &list, &found);
+        list_updated(&mut list, &new, &found);
         // Handed from the end of the list back, or the new ones alone, the last first.
         let handed: Vec<u32> = if all { &list } else { &new }.iter().rev().copied().collect();
         state.captain_small_seen.insert(key, list);
@@ -13291,6 +13276,9 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
                 captain_meets_hall(state, key, centre);
                 continue;
             }
+            // Not built: the test 00 of SPEC-0027, an enemy its player does not see. The
+            // game takes 40672 as the Undead captain's next target at 170.000000, which
+            // no unit of that player sees here before 170.23.
             if all {
                 state.table.attack_offered.remove(&(key, enemy));
             }
@@ -13376,23 +13364,16 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
         t.is_some_and(|t| state.unit(Some(t)).is_some_and(|u| u.alive))
     };
     // 0: a captain on its way home does nothing; 0a: nor does one with a creep
-    // asleep that its script did not name (c-SEA-4: trolls 39976 and 39946 at
-    // 234.000000).
+    // asleep that its walk does not go to: the enemy its AI keeps, else the unit its
+    // script named (c-SEA-4: trolls 39976 and 39946 at 234.000000, nmrr 36439 at
+    // 266.000000, beetle 39552 kept since 260.873474).
     if state.captains_retreating.contains(&key) {
         return false;
     }
     let creep = state.unit(Some(enemy)).is_some_and(|u| u.owner >= 12);
-    if creep
-        && super::creeps::sleeping(state, enemy)
-        && state.ai_attack_targets.get(&key) != Some(&Some(enemy))
-    {
-        return false;
-    }
-    // Nor with a creep while its AI knows an enemy at its base (c-SEA-4: the Orc
-    // captain with nmrm 36371, its script's unit, at 266.000000, beetle 39552
-    // known since 260.873474).
-    // PROVISIONAL: the test is concluded from this case.
-    if creep && super::base::keeps_enemy(state, key.rem_euclid(ATTACK_CAPTAIN)) {
+    let goes_to = super::base::kept_by(state, key.rem_euclid(ATTACK_CAPTAIN))
+        .or_else(|| state.ai_attack_targets.get(&key).copied().flatten());
+    if creep && super::creeps::sleeping(state, enemy) && goes_to != Some(enemy) {
         return false;
     }
     let target = state.table.attack_targets.get(&key).copied();

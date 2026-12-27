@@ -14290,6 +14290,10 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                 for &e in &away_walk {
                     state.table.late_frees.push((state.ticks + 6, e));
                 }
+                if to_captain {
+                    // Among the walks freed there, after the group.
+                    state.table.cluster_walks.extend(walk.iter().chain(&away_walk));
+                }
                 if let Some(e) = entries(state, h) {
                     e.captain_cleanup = std::iter::once(record).chain([target]).chain(kept).collect();
                 }

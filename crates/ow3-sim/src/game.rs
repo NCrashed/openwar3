@@ -1248,6 +1248,11 @@ pub struct State {
     graveyards: graveyard::Graveyards,
     /// The Orc Burrows that called their peons (SPEC-0055).
     burrows: burrow::Burrows,
+    /// The orders that wait behind the Town Portals of the heroes: the captain's key and
+    /// whether it is a `move` (SPEC-0057, "The channel").
+    portal_waiting: BTreeMap<u32, (i32, bool)>,
+    /// The hero arriving, its attack still off.
+    arriving: Option<u32>,
     /// When the units were last told of an enemy: the queue time the 3.0 s started
     /// (SPEC-0025, "Alerted").
     alerted: BTreeMap<u32, u32>,
@@ -1864,6 +1869,8 @@ impl State {
             graveyards: BTreeMap::new(),
             burrows: BTreeMap::new(),
             alerted: BTreeMap::new(),
+            portal_waiting: BTreeMap::new(),
+            arriving: None,
             boarding: BTreeMap::new(),
             board_stands: BTreeSet::new(),
             boarded: Vec::new(),

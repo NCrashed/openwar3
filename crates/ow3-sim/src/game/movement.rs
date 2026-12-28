@@ -8896,6 +8896,49 @@ pub(super) fn notice_takes(state: &State, h: u32, current: u32, other: u32) -> b
     (!super::attack::held(state, h) || reaches(state, h, other)) && prefers(state, h, current, other)
 }
 
+/// How far a unit that can be attacked again announces itself.
+const ANNOUNCED: f32 = 1100.0;
+
+/// Unit `h`, which can be attacked again, announces itself at queue time `at`
+/// (SPEC-0019, "A unit that can be attacked again"; c-SEA-4: Blademaster 43647 at
+/// 273.277649, taken by ghoul 42894, not by the five others on burrow 41919).
+/// PROVISIONAL: built for the arrival of a Town Portal, and only the members of an
+/// attack captain with a target take it; the order of the receivers is not read.
+pub(super) fn announced(state: &mut State, h: u32, at: u32) {
+    let Some((owner, x, y, type_id)) = state.unit(Some(h)).map(|u| (u.owner, u.x, u.y, u.type_id))
+    else {
+        return;
+    };
+    let size = |state: &State, t: i32| state.data.units.get(&t).map_or(0.0, |d| real_of(d.collision));
+    let own = size(state, type_id);
+    for r in state.units.clone() {
+        let told = state.unit(Some(r)).is_some_and(|u| {
+            let Some(d) = state.data.units.get(&u.type_id) else {
+                return false;
+            };
+            let (dx, dy) = (real_of(u.x) - real_of(x), real_of(u.y) - real_of(y));
+            let far = dx * dx + dy * dy;
+            let reach = real_of(d.acquire) + own + real_of(d.collision);
+            u.alive
+                && !u.hidden
+                && !d.worker
+                && !u.attack_removed
+                && enemies(state, u.owner, owner)
+                && far <= ANNOUNCED * ANNOUNCED
+                && far <= reach * reach
+                && attack_target(state, r) != Some(h)
+                && super::attack::weapon_for(state, u.type_id, Some(h)).is_some()
+        });
+        if !told {
+            continue;
+        }
+        alert(state, r, at);
+        if super::table::captain_member_call_takes(state, r, h) {
+            super::table::captain_member_call_answered(state, r, h);
+        }
+    }
+}
+
 /// [`prefers`] with the threat rating `threat`.
 fn prefers_by(
     state: &State,
@@ -8967,11 +9010,13 @@ fn rating(
     };
     // An illusion is no hero here (c-SAK-1, SPEC-0040).
     let hero = crate::data::is_hero(o.type_id) && o.illusion.is_none();
-    // A big creep and a hero within its range + 150 between centres (part
-    // 2; c-RZJ-1: the Ogre Lord, range 100, kept no hero at 262 from the
-    // Paladin at 1307).
+    // A big creep and a hero within its range + 150 (part 2; c-RZJ-1: the Ogre
+    // Lord, range 100, kept no hero at 262 from the Paladin at 1307); for a computer
+    // player's unit both sizes are added (part 6; c-SEA-4: ghoul 42894 at 273.277649).
+    // PROVISIONAL: the switch `SetTargetHeroes` is taken to be on for the players;
+    // creeps, for which it may be off, keep the limit without the sizes.
     let near_hero = big && hero && {
-        let r = range + 150.0;
+        let r = if u.owner < super::creeps::CREEPS { reach } else { range } + 150.0;
         distance <= r * r
     };
     // Whom `other` attacks: its attack, else the target of its attack
@@ -9002,7 +9047,8 @@ fn rating(
         && super::attack::weapon_for(state, o.type_id, Some(h)).is_some();
     // A stunned unit still counts as one that can attack (c-RXD-1,
     // c-RZH-1).
-    let can_attack = !disarmed && od.is_some_and(|d| d.weapon.is_some());
+    // Nor does a hero arriving by its Town Portal, its order not over yet.
+    let can_attack = !disarmed && state.arriving != Some(other) && od.is_some_and(|d| d.weapon.is_some());
     // Part 17: an attacker that poisons prefers one without its poison
     // (SPEC-0048, "Poison attackers"; c-SEA-4: murloc 36720 taking footman
     // 43219 over 42667 at 191.979813).

@@ -97,7 +97,7 @@ pub struct Casting {
     pub(super) effect_at: Option<u64>,
     end_at: u64,
     /// The queue time of the effect: the start's time plus the cast point.
-    effect_q: u32,
+    pub(super) effect_q: u32,
     /// It ends with its channel, by a timer of that, not by its backswing.
     channels: bool,
     /// The point of a point spell.
@@ -721,6 +721,16 @@ pub(super) fn start(state: &mut State, h: u32, tick: u64) {
     let exact = f64::from(f32::from_bits(point)) * 200.0;
     let effect = if knives {
         tick
+    } else if portal.is_some() {
+        // The tick that holds its queue time, the drift of the clock counted
+        // (c-SEA-4: 273.277649).
+        let end = add(state.event_time.unwrap_or_else(|| state.timers.time()), point);
+        let (mut at, mut clock) = (tick, add(state.move_clock, crate::timers::TICK));
+        while f32::from_bits(clock) < f32::from_bits(end) {
+            at += 1;
+            clock = add(clock, crate::timers::TICK);
+        }
+        at
     } else if exact - exact.floor() > 0.01 {
         tick + exact.ceil() as u64
     } else {
@@ -1269,6 +1279,11 @@ pub(super) fn invulnerable(state: &State, h: u32) -> bool {
         .and_then(|u| u.invulnerable_until)
         .is_some_and(|t| tick < t)
         || state.unit(Some(h)).is_some_and(|u| u.script_invulnerable)
+        // A hero in the channel of its Town Portal (SPEC-0057).
+        || state
+            .unit(Some(h))
+            .and_then(|u| u.casting)
+            .is_some_and(|c| c.order_id == super::portal::ORDER && c.effect_at.is_some())
 }
 
 /// The base code of `ability`.
@@ -1500,6 +1515,11 @@ pub(super) fn tick(vm: &mut Vm, state: &Rc<RefCell<State>>) {
                 // ended at the effect time 3227 and he acquired at 3229).
                 if !effect(s, h, &c, &mut deferred) {
                     fizzled(s, h, &c);
+                    continue;
+                }
+                // The arrival ends its order itself.
+                if c.order_id == super::portal::ORDER {
+                    effect_frees(s, tick);
                     continue;
                 }
                 // An effect may end its cast at once (`beetles_effect`).

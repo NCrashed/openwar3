@@ -1561,6 +1561,8 @@ pub struct UnitEntries {
     /// Watches on its mana, one per ability with a cost: the cost, the
     /// entry, and whether the mana is at or above it.
     pub mana_watches: Vec<(i32, u32, bool)>,
+    /// Their costs while it is on its Town Portal, without them.
+    pub portal_costs: Vec<i32>,
     /// The next check of each watch below its cost, by its entry
     /// (`watches_checked`).
     pub watch_checks: Vec<(u32, u32)>,
@@ -7150,8 +7152,9 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
         // 66299 and 66326 at 268.278503).
         // PROVISIONAL: read on this one; why they go is not read.
         let gone = entries(state, h).map(|e| {
-            let mut gone: Vec<u32> =
-                std::mem::take(&mut e.mana_watches).into_iter().map(|w| w.1).collect();
+            let watches = std::mem::take(&mut e.mana_watches);
+            e.portal_costs = watches.iter().map(|w| w.0).collect();
+            let mut gone: Vec<u32> = watches.into_iter().map(|w| w.1).collect();
             gone.extend(e.made_kept.take());
             gone
         });
@@ -11570,6 +11573,7 @@ fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32, 
         .is_some_and(|c| c.order_id == super::portal::ORDER);
     if ports {
         let tick = state.table.now;
+        state.portal_waiting.insert(h, (key, left));
         let record = state.table.take(tick, "captain: member record");
         let old = entries(state, h).and_then(|e| match e.captain_cleanup.first_mut() {
             Some(first) => Some(std::mem::replace(first, record)),
@@ -15044,8 +15048,88 @@ pub(super) fn portal_ordered(state: &mut super::State, h: u32) {
     }
 }
 
-/// A used-up scroll goes: its watch on the hero, then the hero's ability and its four
-/// objects (c-SEA-4: 66334, then 66333, 66331, 66332, 66330, 66329 at 273.277740).
+/// Hero `h` arrives by its Town Portal: its order's first record goes; gives the rest,
+/// which go after the enemies' records and the scroll's watch (c-SEA-4: 108885, then
+/// 108883 .. 108880, 108878 at 273.277740).
+pub(super) fn portal_order_over(state: &mut super::State, h: u32) -> Vec<u32> {
+    let mut order = entries(state, h)
+        .map(|e| std::mem::take(&mut e.order))
+        .unwrap_or_default()
+        .into_iter();
+    if let Some(e) = order.next() {
+        state.table.defer(e, "portal: order end");
+    }
+    order.collect()
+}
+
+/// The watches of hero `h` that went at its cast's start are made again (c-SEA-4:
+/// 110522, 110523 at 273.277649).
+pub(super) fn portal_watches(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let mana = state.unit(Some(h)).map_or(0.0, |u| f32::from_bits(u.mana.value()));
+    let costs = entries(state, h)
+        .map(|e| std::mem::take(&mut e.portal_costs))
+        .unwrap_or_default();
+    for cost in costs {
+        let watch = state.table.take(tick, "portal: watch");
+        let above = mana >= cost as f32;
+        if let Some(e) = entries(state, h) {
+            e.mana_watches.push((cost, watch, above));
+        }
+        if !above {
+            watch_scheduled(state, h, watch);
+        }
+    }
+    let kept = state.table.take(tick, "portal: watch");
+    if let Some(e) = entries(state, h) {
+        e.made_kept = Some(kept);
+    }
+}
+
+/// The order that waited behind hero `h`'s Town Portal starts, a walk to its captain
+/// (`captain_member_called`), its own record made when it was given (c-SEA-4: 110524 ..
+/// 110538 at 273.277649).
+/// PROVISIONAL: the order 851988 is taken to be the same with one record less.
+pub(super) fn portal_order_starts(state: &mut super::State, h: u32) {
+    let Some((key, left)) = state.portal_waiting.remove(&h) else {
+        return;
+    };
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let clock = state.move_clock;
+    let Some(place) = state
+        .captain_agents
+        .get(&key)
+        .map(|a| super::movement::absolute(a.place_at(clock), min))
+    else {
+        return;
+    };
+    let tick = state.table.now;
+    let kept = state.table.take_n(tick, 5 + usize::from(left), "captain call: kept");
+    let transient = state.table.take_n(tick, 6, "captain call");
+    super::movement::captain_reordered(state, h, clock, place);
+    if left && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.shown_order = Some((super::movement::ORDER_MOVE, state.ticks));
+    }
+    if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+        let reach = super::training::captain_reach(state, type_id);
+        state.captain_walkers.insert(h, reach);
+    }
+    walk_made_at_order(state, h);
+    if let Some(e) = entries(state, h) {
+        e.captain_attack = false;
+        e.captain_point = false;
+        e.group_point = None;
+        e.group_walk = false;
+        e.order = kept;
+    }
+    for &e in transient.iter().rev() {
+        state.table.defer(e, "captain call");
+    }
+}
+
+/// A used-up scroll goes: the hero's ability and its four objects, its watch on the hero
+/// before (`portal::arrived`; c-SEA-4: 66334, later 66333, 66331, 66332, 66330, 66329 at
+/// 273.277740).
 pub(super) fn scroll_used(state: &mut super::State, held: Vec<u32>, objects: Vec<u32>) {
     for o in held.into_iter().rev() {
         state.table.defer(o, "item ability");

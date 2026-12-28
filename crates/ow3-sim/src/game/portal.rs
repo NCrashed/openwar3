@@ -1,9 +1,8 @@
 //! The Town Portal scroll of a computer player's hero (SPEC-0027, "An enemy at the
 //! base: the hero uses a Town Portal").
 //!
-//! PROVISIONAL: the order, the turn and the channel are concluded from the records of
-//! one use (c-SEA-4: Blademaster 43647 from 268.119232 to 273.277649); who else goes
-//! with the hero and the places at the arrival are not read.
+//! PROVISIONAL: built from one use (c-SEA-4: Blademaster 43647 from 268.119232 to
+//! 273.277649, SPEC-0057); the units that go with the hero are not built.
 
 use super::movement::{self, CELL};
 use super::{Object, State, table};
@@ -146,38 +145,62 @@ pub(super) fn ordered(state: &mut State, u: Use) {
     table::portal_ordered(state, hero);
 }
 
-/// The scroll's time is over: the hero stands by the hall and the scroll is used up.
-/// PROVISIONAL: the free place nearest to the hall's centre; the units round the hero
-/// stay behind.
+/// The scroll's time is over (SPEC-0057, "The arrival"): the hero stands at the first free
+/// place round the hall, its enemies near are told of it, its order ends, the scroll is
+/// used up and the order that waited starts.
+/// PROVISIONAL: the units round the hero stay behind.
 pub(super) fn arrived(state: &mut State, hero: u32, hall: u32) {
     let Some(at) = movement::position_of(state, hall) else {
         return;
     };
-    let place = super::widgets::agent_place(state, at);
-    let min = [state.world_bounds[0], state.world_bounds[1]];
-    if let Some(Object::Unit(u)) = state.objects.get_mut(&hero) {
-        [u.x, u.y] = place;
-        u.rel = Some(movement::relative(place, min));
-        if let Some(m) = u.movement.as_mut() {
-            m.origin = movement::relative(place, min);
-            m.velocity = [0, 0];
-        }
-    }
-    let Some(item) = scroll_of(state, hero) else {
+    let Some((type_id, heading, now)) = state.unit(Some(hero)).map(|u| {
+        (
+            u.type_id,
+            u.movement.map_or(u.facing, |m| m.heading),
+            u.casting.map_or(state.move_clock, |c| c.effect_q),
+        )
+    }) else {
         return;
     };
-    let used_up = match state.objects.get_mut(&item) {
-        Some(Object::Item(i)) => {
-            i.charges -= 1;
-            i.charges <= 0
-        }
-        _ => false,
-    };
-    if used_up {
-        state.items.retain(|&i| i != item);
-        if let Some(Object::Item(i)) = state.objects.remove(&item) {
-            table::scroll_used(state, i.held, i.objects);
-        }
+    let (x, y) = super::widgets::off_other_units(state, type_id, at);
+    movement::end_cast_at(state, hero, now);
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&hero) {
+        [u.x, u.y] = [x, y];
+        u.rel = Some(movement::relative([x, y], min));
+        u.facing = heading;
+        u.movement = None;
     }
+    let order = table::portal_order_over(state, hero);
+    state.arriving = Some(hero);
+    movement::announced(state, hero, now);
+    state.arriving = None;
+    table::portal_watches(state, hero);
+    let (mut held, objects) = scroll_used_up(state, hero).unwrap_or_default();
+    if let Some(watch) = held.pop() {
+        state.table.defer(watch, "item ability");
+    }
+    for e in order {
+        state.table.defer(e, "portal: order end");
+    }
+    table::portal_order_starts(state, hero);
+    table::scroll_used(state, held, objects);
 }
 
+/// One charge of the scroll of `hero` is used; with the last it goes: the records on the
+/// hero and its own.
+fn scroll_used_up(state: &mut State, hero: u32) -> Option<(Vec<u32>, Vec<u32>)> {
+    let item = scroll_of(state, hero)?;
+    let Some(Object::Item(i)) = state.objects.get_mut(&item) else {
+        return None;
+    };
+    i.charges -= 1;
+    if i.charges > 0 {
+        return None;
+    }
+    state.items.retain(|&i| i != item);
+    match state.objects.remove(&item) {
+        Some(Object::Item(i)) => Some((i.held, i.objects)),
+        _ => None,
+    }
+}

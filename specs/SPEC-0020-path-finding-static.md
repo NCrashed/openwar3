@@ -423,7 +423,14 @@ the high-level search from its position to the order point. Then:
      no; at 5215 (416.1200, 400.9616) = (208.0600, 200.4808), 0.1686:
      the segment ended, local search from there to the next segment
      goal (399.5, 401.5) in the same update, and the step of 5215 went
-     on (read in the game).
+     on (read in the game). When the first point of the new local path is
+     too far off the unit's heading, it stands and turns in that same
+     update, by the usual turn rule: `c-SEA-4` headhunter 38423, local
+     path ending at the waypoint (642.5, 640.5) cells, tested position
+     1.2619 cells from it at 279.769196 (no) and 0.9681 at 279.799042:
+     new segment goal (658.5, 642.5), local search from (641.705,
+     639.948), first point (642.5, 639.5), 1.12 rad off its heading 0.6074:
+     it stands at 279.799042 and walks from 279.828888.
    - **End of a walk within its reach distance** (read in one case,
      see below): each update also compares the tested position with
      the segment goal against the unit's reach distance for its walk,
@@ -440,6 +447,13 @@ the high-level search from its position to the order point. Then:
        - 20.457567: tested position (662.8264, 86.7512), 3.052 <= 3.125:
          it stands.
        - 20.487562: the new searches, to the site.
+     - `c-SEA-4` headhunter 38423, chasing ghoul 42894, reach 16.03125
+       cells (513): segment goal W = (658.5, 642.5), a waypoint. At
+       279.978119 its tested position (642.891, 639.590) is 15.88 cells
+       from W (about 16.12 before), but W is 0.331 rad off its heading: it
+       stands and turns to 0.1843, the direction of W. At 280.007965
+       distance and angle (at most 0.2) both pass; at 280.037811 the new
+       searches, to the target's place of the walk's start.
      - Other walks read with this stop at a waypoint: a cast walk with
        its cast range (`c-SEA-4` murloc 36758, 17.5625 cells, SPEC-0050)
        and a captain's agent (SPEC-0027, "The captain's own agent",

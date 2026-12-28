@@ -138,6 +138,13 @@ and cluster at the worker's next update, which searches again. A wisp
 already harvesting took only three objects in the same pass, freed in
 the next tick.
 
+The time between two harvest passes is random: at its end each pass
+draws `GetRandomInt(1, 3)` from the script generator and sleeps that
+many seconds, so the next pass of that computer player comes 1, 2 or 3 s
+later. All draws of the four computer players in `c-SEA-4` 270 .. 285 fit
+(vector `c-SEA-4.script-draws-270.00-285.00.tsv`). Example, the Undead
+player: 281.097351 (= 1), 282.097198 (= 2), 284.096893.
+
 **A hero trained by a computer player (`c-SEA-1`, the Blademaster
 `Obla` 2041/27154 at the Orc Altar of Storms, world 124.265144,
 55 s after its start at queue 69.266663).** 63 objects in this order:

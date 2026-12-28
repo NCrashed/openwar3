@@ -398,6 +398,14 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
   dies at 241.117630; the small and the large check hand everything at
   241.500000, the inner one at 242.000000. When only the next target is
   gone, only the small check does so (read in the rule, no case seen).
+- **Which checks run the enemy step.** The small check does, for every unit
+  it hands. The large, inner and outer checks do not: with a living target
+  their enemies change nothing, however near they are. One exception: a mark
+  left by the loss of a target lets the first unit handed by the large check
+  through once (the mark was read, its setting was not followed). `c-SEA-4`
+  277.000000: target 43647 at 401.93; the large check hands peon 43261
+  first, which runs the step without effect; the peons at 127 .. 135, handed
+  later by the large, inner and outer checks, do not run it.
 - The ready counting above was idle here: all 7 members were counted
   ready before 168.0, and the inner check handed only the camp's creeps
   (non-members, skipped).
@@ -482,13 +490,23 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      to the player as in 00 (again without the fog), or no member can attack it: nothing (read). This holds
      for an enemy of a member's call for help too;
   1. the enemy is the captain's target: nothing;
-  1a. switch to a nearer attacker: when the captain has a target and
-     either that target is not attacking (most likely: it has no attack
-     target of its own)
-     or the enemy is attacking and is nearer to the captain's point
-     than the target, the enemy becomes the target and the captain does
+  1a. switch to a nearer enemy. A unit "can attack" when it has a weapon
+     that is switched on and its attack is not disabled (part 8 of
+     SPEC-0048). Its order, its target, a running swing and the cooldown
+     play no part, so an idle or walking peon can attack; an altar and a
+     burrow without peons cannot. With a target, in this order:
+     - the target cannot attack: switch, whatever the distance and whether
+       the enemy can attack or not;
+     - the enemy cannot attack: no switch;
+     - both can: switch only if the enemy is nearer to the captain's point
+       than the target. At equal distance no switch.
+     The point is the place of the captain's own agent. All three places are
+     moved on by the velocity to the time of the check, and the distances go
+     from centre to centre. After a switch the
+     captain does
      the group step without a new order (its agent's walk to the new target's place, a cluster
-     group, one record per member holding its current order). Read at
+     group, one record per member holding its current order). Vector
+     `c-SEA-4.captain-nearer-enemy-tests.tsv`. Read at
      181.102432: murloc 36818 attacked footman 41519; target was 36720
      (654 from the point, 36818 413), so 36818 became the target
      (vector `c-SEA-4.human-captain-181.10-records.tsv`). The same
@@ -499,9 +517,15 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      player calls at most once in 0.5 s). Read in `c-SEA-4` 170 .. 200 for all 41 calls of both attack
      groups' members: every call ran the step; none of the 22 hits inside a
      member's 0.5 s timer did (vector `c-SEA-4.member-calls-170-200.tsv`);
+     `c-SEA-4` 277.000000, the Undead small check hands everything, point
+     (9355.82, 8083.94), target hero 43647 at 401.93. Altar 33612 cannot
+     attack: nothing. Peon 42626 (134.66) becomes the target, then 42416
+     (131.61), then 42556 (127.20). 41863 (130.49) is farther: nothing.
+     43647 is handed next and is farther: it comes back by step 5.
   1b. the enemy is the next target: nothing;
   2. the captain has no member: nothing;
-  3. no target, or the target can no longer be attacked: the enemy
+  3. no target (a target without an attack of its own counts as none, but
+     step 1a has switched from it already): the enemy
      becomes the target and the group gets the attack on it (the
      re-order of 170.0 and 180.5 below);
   4. a target and no next target: the enemy becomes the next target
@@ -512,12 +536,15 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      notice's tests: alliance, owner, able to attack the enemy). The
      attack decides itself whether to take the enemy as its target at
      once by the rating rule of "The group step" below (no record
-     otherwise): at 181.000000
+     otherwise). "Attacking" here is another test than in 1a: the enemy must
+     have an attack target at that moment (43647 at 277.000000 has 42894,
+     during its cooldown). At 181.000000
      footman 41519 (attacked by nmrm 36720 since 180.194321, its target
      then murloc 36818) took 36720 and the other three kept theirs; at
      181.501602 nmrr 36758, new and attacking 41519 (whose target was
      36720), was offered to all four and none took it, so the hand made
-     no record. Then, when a hero member's attack
+     no record. Right after the notice to a hero member (not an illusion),
+     when its attack
      target differs from the captain's target, the hero's target becomes
      the captain's target and the captain gives the group step without a
      new order: its agent's walk to the new target's place, a cluster group, one record per member
@@ -540,7 +567,7 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
      39552 keep 35710. Then the enemy step runs with 39916. The target is
      35710, the next target 40034. Step 1a does not switch: 39916 is 305
      from the captain's point and 35710 is 192, and 35710, which is
-     casting Ensnare then, most likely counts as attacking. Step 5 offers
+     casting Ensnare then, can attack all the same. Step 5 offers
      39916 to all seven (nobody changes), finds the Crypt Lord on 39916,
      and makes 39916 the target and 35710 the next target. The group step
      follows without a new order, walk first (305 > 232).
@@ -576,8 +603,8 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
     and none did.
     - 271.884827: ghouls 42894 and 42460 lost their target 0.01 s before.
       The check of 42894 runs first: it takes burrow 41919 and tells the
-      captain. Its target, peon 41863, attacks nothing, so step 1a makes
-      the burrow the target and 41863 the next target, and the group step
+      captain. The burrow (167.6) is nearer than its target, peon 41863
+      (328.9), so step 1a makes the burrow the target and 41863 the next target, and the group step
       offers the burrow to all six. Then comes the check of 42460. It has
       the burrow from the offer by now, keeps it and tells nothing.
     - 276.575653, 0.01 s after the burrow's death: the same with ghoul

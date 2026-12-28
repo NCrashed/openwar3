@@ -315,17 +315,56 @@ Measured:
 
 The checks after the first take nothing that has been seen.
 
-**The later alarm checks.** For a computer player's building the check
-repeats every 3.0 s from the first one, with range 800 (`Aalr`: `Dur1` 3,
-`Rng1` 800). Burrow 41919 of `c-SEA-4` reported at 242.873489, 245.873489
-and 254.873489, War Mill 43266 at 246.536850 and 255.536850. For each enemy
-found, the building is treated as attacked by it, without damage: it calls
-for help (radius 900), and the AI's captains and an Orc Burrow (SPEC-0055)
-react as to a real hit. An enemy counts only if (read, the refusals were not
-seen) it is visible to the owner, belongs to a player (not neutral) that is
-no ally, and has a working attack. Open: the exact distance test. At
-245.873489 ghouls 624.3 and 823.9 from the centre were reported, one at
-832.8 was not.
+**The later alarm checks.** The first check only sets up the watch and
+looks for nobody. From it on, a search with range 800 runs every 3.0 s
+(`Aalr`: `Dur1` 3, `Rng1` 800), the first one 3.0 s after the first check, also
+while the building is still being built: Burrow 38496 of `c-SEA-4`, first
+check 282.370789, first search 285.370789.
+
+A search is one run of a range check with the rules of SPEC-0027 ("One run of
+a check": finding by squares, distance to the centre less than 800 + the
+unit's size, the list kept from one run to the next). **Only units that
+are new in the list are handled.** An enemy that was in the list after the
+search before does nothing, however near it is; it counts again only after a
+search that did not find it. The new units are handled in the reverse of the
+order in which they were found. They are not sorted by distance.
+
+For each new enemy the building is treated as attacked by it, without damage:
+it calls for help (radius 900), and the AI's captains and an Orc Burrow
+(SPEC-0055) react as to a real hit. With several new enemies the first makes
+the report, and the calls of the others fall into the 0.5 s of the first
+(SPEC-0019). A new unit is passed over when (read; only the own units and
+the dead building were seen) the building is dead, or the unit is not visible
+to the building's owner, does not belong to a player (neutral), is the owner's
+or an ally's, or has no working attack. It is in the list all the same, so an
+enemy that is not visible when it comes into range is not looked at later.
+
+Checked on all 41 searches of the Orc buildings of `c-SEA-4` 273.35 .. 288.2
+(vector `c-SEA-4.orc-alarm-checks-273.35-288.20.tsv`):
+
+| time | building | enemies found | new, in the order handled |
+|---|---|---|---|
+| 276.536835 | War Mill 43266 | all six | none |
+| 276.561218 | Voodoo Lounge 42397 | 43414, 42894 | 42894, 43414 |
+| 276.654999 | Great Hall 42305 | 43213, 43414, 42894, 42460 | 43213 |
+| 279.536835 | War Mill 43266 | all six | none |
+| 279.561218 | Voodoo Lounge 42397 | 43414, 43213, 39552, 42894 | 39552, 43213 |
+| 279.654999 | Great Hall 42305 | all six | 39552, 42830 |
+| 281.464966 | Altar 33612 | 42830, 39552, 42894, 42460 | none |
+| 282.536835 | War Mill 43266 | all six | none |
+| 282.561218 | Voodoo Lounge 42397 | all six | 42460, 42830 |
+| 285.370789 | Burrow 38496 | 42894, 42830, 42460, 39552 | 39552, 42460, 42830, 42894 |
+
+The War Mill had all six in its list before 273.536835, so it stays silent
+until one leaves its range and comes back. A dead building goes on searching
+for a while and reports nobody: Burrow 41919, dead since 276.565704, still at
+287.873474 (ghoul 42894 new).
+
+Besides the searches, a unit that comes out near the building (a unit that was
+hidden and is there again) is handled at once, without the list. Seen only for
+own units, which do nothing: Blademaster 43647 at 275.187805 after its Mirror
+Image, peon 43046 at 282.431488. For an enemy the same tests would apply (read,
+not seen).
 
 Not tested: a building of a user-controlled player in a network game
 seen from another computer.

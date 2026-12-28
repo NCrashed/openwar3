@@ -8438,6 +8438,9 @@ pub(super) fn mirror_hero_stops(state: &mut super::State, h: u32) {
         e.formation_attack = false;
         e.order_check = false;
         e.group_walk = false;
+        // The first record it gets without an order stays through the next group order
+        // (c-SEA-4: 111423 of 275.197754, freed at 278.247131).
+        e.captain_no_record = true;
     }
     let last = state.table.take(tick, "Mirror Image: hero placed");
     let record2 = state.table.take(tick, "order record");

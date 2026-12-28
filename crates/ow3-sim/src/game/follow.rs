@@ -3131,7 +3131,11 @@ pub(super) fn agent_arrivals_due(state: &mut State, keys: &[i32]) -> Vec<(i32, u
         if agent.goal.is_none() || agent.done || agent.arrived || agent.wait > 0 {
             continue;
         }
-        let Some(&w) = agent.walk.get(agent.w) else {
+        // Ordered with its goal in reach it has no walk yet and arrives at its
+        // first update (c-SEA-4: the Human defense agent at 276.018524, its
+        // 111667, 111666 of 276.0 gone at 276.048370).
+        let ordered = agent.walk.is_empty().then_some(agent.goal).flatten().map(to_cells);
+        let Some(w) = ordered.or_else(|| agent.walk.get(agent.w).copied()) else {
             continue;
         };
         if agent.w + 1 < agent.walk.len() {

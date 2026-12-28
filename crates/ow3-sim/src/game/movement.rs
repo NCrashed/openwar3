@@ -2904,8 +2904,6 @@ pub(super) fn worked(state: &State) -> std::collections::BTreeSet<u32> {
 /// ticks were also seen and the rule is not known). Without the move work
 /// begins in the tick of the start.
 const WORK_DELAY_MOVED: u64 = 12;
-/// Ticks an acolyte keeps its build order after the start (SPEC-0026).
-pub(super) const RELEASE_TICKS: u64 = 200;
 
 /// Worker `h` starts a building of `type_id` at `site` (SPEC-0026): the
 /// building appears there with a tenth of its life, its alarm draws game
@@ -3008,7 +3006,8 @@ fn start_construction(state: &mut State, h: u32, type_id: i32, site: [u32; 2]) -
     construction.inside = goes_in.then_some(h);
     if race == "undead" {
         // It keeps its build order 1 s, then stands idle (c-SDD-1: 201 ticks).
-        state.released.push((h, state.ticks + RELEASE_TICKS));
+        let start = if state.update_now { state.update_time } else { order_time(state) };
+        state.released.push((h, add(start, ONE)));
     }
     // The rest of its start after the start event's triggers, if its owner
     // has any (`widgets::constructions`; c-SCA-1, hub #14).
@@ -7560,6 +7559,9 @@ fn ends_before(state: &mut State, until: Option<u32>, first: bool, check: Option
         .collect();
     ending.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     for (at, _, h) in ending {
+        if at.is_finite() {
+            super::builders_released(state, Some(at.to_bits()));
+        }
         // After the updates, the cooldowns that expire before this end come
         // first (c-RZJ-1: footman 7's at 36.149391 before footman 4's
         // reaction end at 36.152317 in 7232).

@@ -494,16 +494,17 @@ impl Construction {
 /// `PLAYER_STATE_RESOURCE_FOOD_CAP`.
 const PLAYER_STATE_RESOURCE_FOOD_CAP: i32 = 4;
 
-/// The life of the buildings under construction in this tick (SPEC-0026,
-/// "Construction progress"): from the tick `ks` work begins, `Tb` is its
-/// clock (plus 0.0001 when work began at the start, set then) and the life
-/// `base + rate (T - Tb)` with `T` the clock of the tick, at least `base`.
-fn construction(state: &mut State, tick: u64) {
-    let clock = state.move_clock;
-    // Acolytes whose build order runs out stand idle (SPEC-0026).
-    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.released)
-        .into_iter()
-        .partition(|&(_, at)| at <= tick);
+/// Acolytes whose build order runs out in this tick stand idle, those before queue time
+/// `until`, all of the tick without one (SPEC-0026): a timer of 1.0 s from the start's own
+/// time (c-SEA-4: 33563, its Tomb of Relics started at 274.337189, released at 275.337189
+/// after the Blademaster's reaction delay, over at 275.337154).
+pub(crate) fn builders_released(state: &mut State, until: Option<u32>) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    let (due, later): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut state.released).into_iter().partition(|&(_, at)| {
+            f32::from_bits(at) <= f32::from_bits(end)
+                && until.is_none_or(|u| f32::from_bits(at) < f32::from_bits(u))
+        });
     state.released = later;
     for (h, _) in due {
         movement::stop(state, h);
@@ -531,6 +532,16 @@ fn construction(state: &mut State, tick: u64) {
             state.table.defer(release[last], "AI build: released plan");
         }
     }
+}
+
+/// The life of the buildings under construction in this tick (SPEC-0026,
+/// "Construction progress"): from the tick `ks` work begins, `Tb` is its
+/// clock (plus 0.0001 when work began at the start, set then) and the life
+/// `base + rate (T - Tb)` with `T` the clock of the tick, at least `base`.
+fn construction(state: &mut State, tick: u64) {
+    let clock = state.move_clock;
+    // Those that run out after the tick's first reaction delay come there.
+    builders_released(state, movement::next_reaction_end(state));
     movement::entangling(state);
     // The buildings a worker builds now.
     let worked = movement::worked(state);
@@ -1756,8 +1767,8 @@ pub struct State {
     /// Attack captains whose own agent leads their group's walk (the members'
     /// speed cap), set by `ai_attack_move_kill` for a group not gathered.
     pub(super) agent_leads: BTreeSet<i32>,
-    /// Acolytes that leave their buildings' orders at a tick (SPEC-0026).
-    released: Vec<(u32, u64)>,
+    /// Acolytes that leave their buildings' orders at a queue time (SPEC-0026).
+    released: Vec<(u32, u32)>,
     /// Trees of life on their way to entangle a gold mine (SPEC-0029).
     entangling: Vec<movement::Entangling>,
     harvest_reached: Vec<(u32, u32, bool)>,
@@ -3628,6 +3639,7 @@ impl<'a> Game<'a> {
             harvest::trees_hit_before(&mut self.vm, &self.state, None, true);
             harvest::mines_left_before(&mut self.vm, &self.state, None);
         }
+        builders_released(&mut self.state.borrow_mut(), None);
         // The creep spells decided at the checks' calls are ordered by
         // their timer after them (SPEC-0047; c-RZJ-1: the Ogre Lord's
         // Shockwave at 3.177711, after the camp's acquisitions).

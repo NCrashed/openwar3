@@ -38,6 +38,10 @@ transitively (a connected component).
   limit means "not joined" (read, no case). For units without
   hierarchical paths: the integer part of the straight distance in cells
   (read, no case).
+- **Granularity of that search.** When the two units differ in size
+  class, the larger granularity (SPEC-0020) is used: a footman (class 1)
+  towards a hero with collision 32 (class 2) is searched with granularity
+  2 (read in `c-SEA-4` at 261.0, path found, and at 281.0 below, none). A search that finds no path means "not joined".
 - **Limit.** 40, with at most 60 iterations. For the ready members of an
   AI captain's group order (below): 90, with at most 150 iterations.
 - **Order of the tests.** The first unit of the request starts a cluster.
@@ -76,6 +80,17 @@ segment, (6224, 7376) plus its offset. These searches make no records.
 All three were alerted by the offer of the target, so the hold rule holds
 none and they walk in that update. The walk stays for the next group order
 (275.625549), which they get in short form.
+
+A split by a missing path, the Human group order of 281.000000 to
+(9036.332, -9230.886), one request of six ready members in the order
+41603, 38799, 38346, 42456, 41519, 42608 (limit 90). Costs: 41603-38799
+18, 38799-38346 6, 38346-42456 8, 42456-41519 14: one cluster. From each
+of the five to the Blood Mage 42608 there is no path: she stands in the
+gap of two blocks (x 333, 334) between two farms (blocks x 331..332 and
+335..336, y 48..49), at block (334, 48), and granularity 2 needs block
+(335, 48) as well. So she is the second cluster, alone. Each cluster has
+its own walk and path (four records); the cluster group is one for both.
+At 261.000000 she stood in the open and was joined at cost 18.
 
 Each cluster gets the order point as its goal `T`.
 
@@ -242,6 +257,15 @@ in world units; the exact order of the operation was not read.) A member
 stops when it is within its arrival radius of that point (SPEC-0018),
 so a group comes to rest roughly in the formation's shape around the
 order point.
+
+**A place that is not free or far by path.** For a cluster of two or
+more, the place is checked by a high-level search from `W` with a limit
+of 30 iterations. Cost at most 20: the place is kept. Cost above 20: `W`
+is used. No path: the centre of the closest block reached is used. `c-SEA-4`
+281.027710, `W` = (666.385, 95.535) cells: 38799 has (671.080, 99.958),
+in a farm, and gets (669, 99), the centre of block (334, 49); 38346 has
+(664.743, 96.209), in the other farm, and gets (667, 97), block (333, 48).
+At 263.025482 38346 has (663.611, 96.500), in a farm, and gets (663, 95).
 
 **When a member searches again.** A member's place is recomputed at
 every cluster update, but the member does not search a new path each

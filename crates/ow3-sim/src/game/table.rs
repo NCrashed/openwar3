@@ -13622,16 +13622,16 @@ pub(super) fn captain_home_checks(state: &mut super::State, second: u32) {
 /// 40672 new in range).
 /// PROVISIONAL: read for one captain out with its group.
 pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
-    // The defense captains with members make them too (SPEC-0027, "An enemy at the
-    // base"; c-SEA-4: the Human one meeting troll 39976 at 255.000000).
+    // The defense captains make them too (SPEC-0027, "An enemy at the base"; c-SEA-4:
+    // the Human one meeting troll 39976 at 255.000000), without members too, so what
+    // they saw then is not new after one joins (the Orc one handed ghoul 42460 at
+    // 279.000000, headhunter 40122 joining at 279.265167).
     // PROVISIONAL: what one finds without members is not used.
     let defense = state
-        .table
-        .captain_members
-        .iter()
-        .filter(|(k, m)| **k < ATTACK_CAPTAIN && !m.is_empty())
-        .map(|(&k, _)| k)
-        .filter(|k| state.bases.contains_key(k));
+        .captain_agents
+        .keys()
+        .copied()
+        .filter(|k| *k < ATTACK_CAPTAIN && state.bases.contains_key(k));
     let keys: std::collections::BTreeSet<i32> =
         state.ai_attack_points.keys().copied().chain(defense).collect();
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -13660,7 +13660,7 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
         // PROVISIONAL: what sets the small range is not read; 487.5 without
         // members.
         let n = state.table.captain_members.get(&key).map_or(0, |m| m.len());
-        let small = if n == 0 { 487.5 } else { (800.0 + 25.0 * n as f32) * 0.5 };
+        let small = if n == 0 && key >= ATTACK_CAPTAIN { 487.5 } else { (800.0 + 25.0 * n as f32) * 0.5 };
         let Some(agent) = state.captain_agents.get(&key) else {
             continue;
         };
@@ -13710,6 +13710,9 @@ pub(super) fn captain_small_checks(state: &mut super::State, second: u32) {
             .copied()
             .filter(|i| all || !old_items.contains(i))
             .collect();
+        if n == 0 && key < ATTACK_CAPTAIN {
+            continue;
+        }
         // PROVISIONAL: not by a defense captain.
         if key >= ATTACK_CAPTAIN {
             for &item in &fresh_items {
@@ -13967,7 +13970,14 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
     if creep && super::creeps::sleeping(state, enemy) && goes_to != Some(enemy) {
         return false;
     }
-    let target = state.table.attack_targets.get(&key).copied();
+    // A defense captain's may be the one it took from its AI (c-SEA-4: the Orc one on
+    // beetle 39552 from 260.873474 on).
+    let target = state
+        .table
+        .attack_targets
+        .get(&key)
+        .copied()
+        .or_else(|| super::base::target_of(state, key));
     let next = state.table.attack_next.get(&key).copied();
     if target == Some(enemy) && alive(state, target) {
         return false;
@@ -14005,6 +14015,7 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
         };
         if !can(state, t) || can(state, enemy) && far(state, enemy) < far(state, t) {
             state.table.attack_targets.insert(key, enemy);
+            super::base::target_changed(state, key);
             // The old target becomes the next one (SPEC-0027; c-SEA-4: 36720
             // next at 181.102432).
             state.table.attack_next.insert(key, t);

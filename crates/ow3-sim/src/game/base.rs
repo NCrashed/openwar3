@@ -19,6 +19,10 @@ const HOME_RANGE: f32 = 500.0;
 const FREE_SPEED: f32 = 522.6667;
 /// The range of a call for help, before the collision size of the reached unit.
 const CALL_RANGE: f32 = 900.0;
+/// The Siege attack type.
+const SIEGE: i32 = 3;
+/// The iterations of the path search that compares two enemies.
+const PATH_LIMIT: u32 = 5000;
 /// The runs of the defense captain's timer after which it drops its target.
 const DROP_RUNS: u32 = 3;
 
@@ -72,6 +76,13 @@ pub(super) fn kept_by(state: &State, player: i32) -> Option<u32> {
 /// The target the defense captain of `player` took from what the AI knows.
 pub(super) fn target_of(state: &State, player: i32) -> Option<u32> {
     state.bases.get(&player)?.target
+}
+
+/// The defense captain of `player` took another target by its own checks.
+pub(super) fn target_changed(state: &mut State, player: i32) {
+    if let Some(base) = state.bases.get_mut(&player) {
+        base.target = None;
+    }
 }
 
 /// The AI's own pass at each even whole second, before the captains' timers: it
@@ -248,8 +259,7 @@ pub(super) fn alarmed(state: &mut State, building: u32, enemy: u32) {
 /// it to the AI. Of the reports of one period the first alone counts; an enemy
 /// nearer to the defense captain than the kept one is kept, and the captains are
 /// sent to its place.
-/// PROVISIONAL: with one kept the nearer takes its place unless a hero is kept
-/// and it is none; the attack captain's target set by an alliance and the reports
+/// PROVISIONAL: the attack captain's target set by an alliance and the reports
 /// to allies are not built.
 pub(super) fn reported(state: &mut State, owner: i32, enemy: u32, reached: &[u32]) {
     let Some(&first) = reached.iter().find(|&&h| {
@@ -273,14 +283,9 @@ pub(super) fn reported(state: &mut State, owner: i32, enemy: u32, reached: &[u32
     let (Some(at), Some(captain)) = (place(state, enemy), agent_place(state, owner)) else {
         return;
     };
-    let hero = |h: u32| {
-        state
-            .unit(Some(h))
-            .is_some_and(|u| crate::data::is_hero(u.type_id))
-    };
     let taken = match kept.and_then(|k| place(state, k).map(|p| (k, p))) {
         Some((_, p)) if distance(at, captain) >= distance(p, captain) => return,
-        Some((k, p)) if hero(k) && !hero(enemy) => (k, p),
+        Some((k, p)) if !better(state, captain, (k, p), (enemy, at)) => (k, p),
         _ => (enemy, at),
     };
     if let Some(base) = state.bases.get_mut(&owner) {
@@ -307,6 +312,42 @@ pub(super) fn reported(state: &mut State, owner: i32, enemy: u32, reached: &[u32
         if let Some(portal) = portal {
             super::portal::ordered(state, portal);
         }
+    }
+}
+
+/// Whether the AI whose defense captain's agent stands at `captain` keeps enemy `new`
+/// for the farther `kept`: the higher rank, else the shorter path (c-SEA-4: ghoul
+/// 42460, 31, for 42894, 41, at 284.116791).
+fn better(state: &State, captain: [u32; 2], kept: (u32, [u32; 2]), new: (u32, [u32; 2])) -> bool {
+    let rank = |h: u32| {
+        state.unit(Some(h)).map_or(0, |u| {
+            if crate::data::is_hero(u.type_id) && u.illusion.is_none() {
+                2
+            } else {
+                let siege = |t: &crate::data::UnitType| {
+                    [&t.weapon, &t.weapon2]
+                        .into_iter()
+                        .flatten()
+                        .any(|w| w.attack_type == SIEGE)
+                };
+                u32::from(state.data.units.get(&u.type_id).is_some_and(siege))
+            }
+        })
+    };
+    let (old, now) = (rank(kept.0), rank(new.0));
+    if old != now {
+        return now > old;
+    }
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let cells = |p: [u32; 2]| follow::to_cells(movement::relative(p, min));
+    let cost = |to: [u32; 2]| {
+        let grid = state.grid.as_ref()?;
+        crate::path::high_level_path_cost(grid, cells(captain), cells(to), 0, PATH_LIMIT).map(|(_, c)| c)
+    };
+    match (cost(kept.1), cost(new.1)) {
+        (Some(old), Some(now)) => now < old,
+        (None, Some(_)) => true,
+        (_, None) => false,
     }
 }
 

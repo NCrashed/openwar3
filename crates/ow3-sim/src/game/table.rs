@@ -11970,9 +11970,10 @@ fn captain_member_sent(
             let mut old = std::mem::take(&mut e.order);
             let record = if std::mem::take(&mut e.flee_order) {
                 old.pop()
-            } else if old.is_empty() && !e.captain_cleanup.is_empty() {
+            } else if !e.captain_cleanup.is_empty() {
                 // Its group order's own record (c-SEA-4: 109006, then 109159 and 108963
-                // .. 108957 at 269.000092).
+                // .. 108957 at 269.000092), also with an order of its own (112666, then
+                // 113156 and 111660 .. 104446 at 279.605042).
                 Some(e.captain_cleanup.remove(0))
             } else {
                 None

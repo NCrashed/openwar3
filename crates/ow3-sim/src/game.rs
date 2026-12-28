@@ -1289,6 +1289,11 @@ pub struct State {
     /// The timer checks of Cannibalize of the computer players' ghouls, by
     /// ghoul: the queue time of the next (`cast::cannibalize_checks_due`).
     cannibalize_checks: BTreeMap<u32, u32>,
+    /// The 1.0 s checks for enemies of the computer players' ghouls on wood, by ghoul
+    /// (`harvest::ghoul_checks_due`).
+    ghoul_checks: BTreeMap<u32, harvest::GhoulCheck>,
+    /// The number of the next sleep of an AI thread (`AiRuntime::resume_due`).
+    ai_sleeps_given: u64,
     /// Repairs that workers start by themselves (SPEC-0056).
     repairs: repair::Repairs,
     /// The units healing on a corpse (`cast::cannibalize_heals`).
@@ -1895,6 +1900,8 @@ impl State {
             engine_clock: None,
             defend_timers: BTreeMap::new(),
             cannibalize_checks: BTreeMap::new(),
+            ghoul_checks: BTreeMap::new(),
+            ai_sleeps_given: 0,
             repairs: repair::Repairs::default(),
             eating: BTreeMap::new(),
             poisoned: BTreeMap::new(),
@@ -2623,7 +2630,12 @@ impl AiEngine {
         }
         due.sort_by_key(|&(expiry, order, ..)| (expiry, order));
         let mut next_sleep = self.next_sleep;
-        for (time, _, context, mut thread) in due {
+        for (time, order, context, mut thread) in due {
+            state.borrow_mut().ai_sleeps_given = next_sleep;
+            // The ghouls' checks for enemies run in one queue with the threads (c-SEA-4:
+            // those of 282.097198 before the harvest pass, those of 283.097046 after
+            // the Orc one).
+            harvest::ghoul_checks_due(&mut state.borrow_mut(), Some((time, order)), due_at);
             // The critters' wanders due before it come first (c-SEA-1: nsea
             // 9516 at q 111.098152 before the AI wake at q 111.099998).
             widgets::critters_before(&mut state.borrow_mut(), Some(time));
@@ -2653,6 +2665,8 @@ impl AiEngine {
             }
             state.borrow_mut().timers.enter(outer);
         }
+        state.borrow_mut().ai_sleeps_given = next_sleep;
+        harvest::ghoul_checks_due(&mut state.borrow_mut(), None, due_at);
         self.next_sleep = next_sleep;
     }
 }

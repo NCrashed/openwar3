@@ -15831,6 +15831,22 @@ pub(super) fn portal_order_starts(state: &mut super::State, h: u32) {
     }
 }
 
+/// A computer player's ghoul on wood stops at the sight of an enemy (SPEC-0029; c-SEA-4:
+/// 114063 .. 114069 of 42460 at 282.097198): the order, a task action, four tasks and a
+/// task action, freed at the end of the tick round the records of its wood order.
+pub(super) fn ghoul_stopped(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "ghoul stop: order");
+    let first = state.table.take(tick, "ghoul stop: task action");
+    let rest = state.table.take_n(tick, 5, "ghoul stop: tasks");
+    state.table.defer(first, "ghoul stop: task action");
+    order_ended(state, h);
+    for &e in rest.iter().rev() {
+        state.table.defer(e, "ghoul stop: tasks");
+    }
+    state.table.defer(order, "ghoul stop: order");
+}
+
 /// A used-up scroll goes: the hero's ability and its four objects, its watch on the hero
 /// before (`portal::arrived`; c-SEA-4: 66334, later 66333, 66331, 66332, 66330, 66329 at
 /// 273.277740).

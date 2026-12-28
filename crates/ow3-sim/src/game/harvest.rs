@@ -828,7 +828,103 @@ fn walk_to_work(state: &mut State, h: u32) -> bool {
     if !mine && !g.at_tree {
         place_from_world(state, h);
     }
-    movement::harvest_order(state, h, Order::Gather { target }, ORDER_HARVEST, at)
+    let taken = movement::harvest_order(state, h, Order::Gather { target }, ORDER_HARVEST, at);
+    if taken && !mine {
+        ghoul_check_started(state, h);
+    }
+    taken
+}
+
+/// The timer of a computer player's ghoul on wood (SPEC-0029, "A computer player's ghoul
+/// looks for enemies while it is on wood").
+#[derive(Clone, Copy)]
+pub(super) struct GhoulCheck {
+    /// The queue time of the next check.
+    at: u32,
+    /// Its place among the sleeps of the AI threads, and among the ghouls' timers.
+    start: (u64, u64),
+}
+
+fn ghoul_check_started(state: &mut State, h: u32) {
+    if !ghoul_lumber(state, h) || !of_computer(state, h) {
+        return;
+    }
+    let now = state.event_time.unwrap_or_else(|| state.timers.time());
+    ghoul_check_set(state, h, now);
+}
+
+/// Ghoul `h`'s next check comes 1.0 s after `now`, its timer the newest.
+fn ghoul_check_set(state: &mut State, h: u32, now: u32) {
+    let last = state.ghoul_checks.values().map(|c| c.start.1).max().unwrap_or(0);
+    let start = (state.ai_sleeps_given, last + 1);
+    let at = add(now, 1.0f32.to_bits());
+    state.ghoul_checks.insert(h, GhoulCheck { at, start });
+}
+
+/// The ghouls' checks whose time satisfies `due_at`, those before the AI thread that wakes
+/// at `thread`'s time with its number when given.
+pub(super) fn ghoul_checks_due(
+    state: &mut State,
+    thread: Option<(u32, u64)>,
+    due_at: impl Fn(u32) -> bool,
+) {
+    let mut due: Vec<(GhoulCheck, u32)> = state
+        .ghoul_checks
+        .iter()
+        .map(|(&h, &c)| (c, h))
+        .filter(|(c, _)| {
+            due_at(c.at)
+                && thread.is_none_or(|(time, order)| {
+                    let (at, time) = (f32::from_bits(c.at), f32::from_bits(time));
+                    at < time || at == time && c.start.0 <= order
+                })
+        })
+        .collect();
+    due.sort_by(|(a, _), (b, _)| {
+        f32::from_bits(a.at).total_cmp(&f32::from_bits(b.at)).then(a.start.cmp(&b.start))
+    });
+    for (check, h) in due {
+        // An attack or a move ends it, whatever tree it had (c-SEA-4: the Undead group on
+        // the camp from 170.0).
+        let on_wood = state.unit(Some(h)).is_some_and(|u| {
+            u.attack.is_none()
+                && u.casting.is_none()
+                && u.movement.map_or(at_tree(state, h), |m| {
+                    matches!(m.order, Order::Gather { target } | Order::Work { target }
+                        if is_tree(state, target))
+                })
+        });
+        if !on_wood || !state.unit(Some(h)).is_some_and(|u| u.alive) {
+            state.ghoul_checks.remove(&h);
+            continue;
+        }
+        if !movement::finds_enemy(state, h) {
+            ghoul_check_set(state, h, check.at);
+            continue;
+        }
+        // It stops, and its own check comes 0.01 s later.
+        state.ghoul_checks.remove(&h);
+        super::widgets::critters_before(state, Some(check.at));
+        super::attack::after_swing_walks(state, Some(check.at));
+        state.table.queue_before(check.at);
+        let outer = state.timers.enter(check.at);
+        movement::stopped_at(state, h, state.move_clock);
+        super::table::ghoul_stopped(state, h);
+        super::table::walk_dropped(state, h);
+        state.drop_path(h);
+        if let Some(mut g) = get(state, h) {
+            g.at_tree = false;
+            g.ready = false;
+            g.next_hit = None;
+            g.back_at = None;
+            g.swing_end = None;
+            g.pause_end = None;
+            g.switch_at = None;
+            set(state, h, Some(g));
+        }
+        movement::idle_check_after(state, h, check.at);
+        state.timers.enter(outer);
+    }
 }
 
 /// Whether worker `h` carries its load back.
@@ -2888,6 +2984,7 @@ fn take_tree(state: &mut State, h: u32, tree: u32) {
     }
     if let Some(at) = position(state, tree) {
         movement::harvest_order(state, h, Order::Gather { target: tree }, ORDER_HARVEST, at);
+        ghoul_check_started(state, h);
     }
 }
 

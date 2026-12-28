@@ -3318,6 +3318,29 @@ pub(super) fn end_cast_at(state: &mut State, h: u32, now: u32) {
     halt(state, h);
 }
 
+/// Whether unit `h`'s own check for enemies would find one.
+pub(super) fn finds_enemy(state: &State, h: u32) -> bool {
+    Targets::new(state).nearest_enemy(state, h).is_some()
+}
+
+/// Unit `h`, stopped at queue time `now`, stands without an order and checks for enemies
+/// 0.01 s later.
+pub(super) fn idle_check_after(state: &mut State, h: u32, now: u32) {
+    state.acquire_starts += 1;
+    let seq = state.acquire_starts;
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        if let Some(m) = u.movement.take() {
+            u.facing = m.heading;
+        }
+        u.shown_order = None;
+        if u.acquire_phase != super::NO_PHASE {
+            u.next_acquire = add(now, AFTER_DEATH);
+            u.acquire_seq = seq;
+            u.entries.skip_check = false;
+        }
+    }
+}
+
 /// Unit `h` stops where it is, its order over.
 pub(super) fn stop(state: &mut State, h: u32) {
     halt(state, h);

@@ -110,6 +110,12 @@ raters of the Undead computer player:
   342) are too far for part 6. The burrow then wins by part 8: the hero's
   attack is still off at that moment, because its portal order has not ended.
 
+`c-SEA-4` at 276.000000, the Undead captain offers hero 43647 at (9000, 8271)
+to its members, which attack the burrow. Ghoul 43414 is 281.4 away and takes
+the hero; its running swing at the burrow gives no hit. At its own check of
+275.441498 the hero was still about 329 away and it kept the burrow. 42830,
+42460, 39552 and 43213 (400 and more away) keep the burrow.
+
 In `c-RZJ-1` 1307 the Paladin at 262 from the Ogre Lord (range 100) did not get
 the part, although 262 is within 330. Most likely the switch is off for the
 creeps' player (a guess).

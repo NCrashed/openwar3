@@ -90,7 +90,7 @@ Later passes of the same player (vector
   the load stays.
 - 43345 never arrived. The burrow died at 276.565704, 615 away from it. The
   end of its order gave it work as in SPEC-0055 ("Standing down"): 852660
-  with its lumber.
+  with its lumber ("The building dies" below).
 
 ### The walk
 
@@ -124,6 +124,24 @@ With `DataA` 0.35 (cost ratio) and `DataB` 1.5 (time ratio) of `Arep`, and
   (the timer was seen, what it does was read);
 - when the work ends the worker's rate is taken away at once. Damage to the
   target does not stop it.
+
+### The building dies
+
+`c-SEA-4` 276.565704, peon 43345 on its way to burrow 41919, with 10 lumber.
+In the event of the death:
+
+1. The repair order ends with 851974, which ends at once. The peon stops at
+   its place of that moment, (8701.85, 8239.98).
+2. It has no order, so the computer player gives it work: 852660, here to War
+   Mill 43266, with a walk.
+3. The repair order on the dead burrow is put behind it as a waiting order.
+
+It is already in reach of the mill (160 to the point (8672, 8096), distance
+147), so it only turns, 0.6 per update, and delivers at 276.675140. With the
+end of 852660 the waiting repair order goes too, as its target is dead (the
+reason is a guess). The peon stands without an order. Its check 0.02 s later
+finds nothing to repair, and the hand-out of 277.097961 gives it a tree.
+A user's peon would skip step 2 (not seen).
 
 ## Edge cases
 
@@ -159,6 +177,9 @@ game.
   at and the test that stops it.
 - `c-SEA-4.peon43345-track-273.99-277.30.tsv`: the walk and the orders of the
   new repairer.
+- `c-SEA-4.burrow41919-death-records-276.56-276.71.tsv`,
+  `c-SEA-4.burrow41919-death-tracks-276.52-277.10.tsv`: the death of the
+  burrow while the repairer walks to it.
 - Range test: of the 24 pairs of the four peons and six buildings, the
   17 with an edge distance up to 590.3 were looked at, the 7 from 619.8 on
   were not.

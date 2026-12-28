@@ -162,6 +162,43 @@ carries.
   was damaged (591.96 of 600), so all four went back to it with order
   852024.
 
+### The burrow dies with peons inside
+
+Read in `c-SEA-4` at 276.565704: Crypt Lord 43213 kills burrow 41919 with
+42556, 42416, 41863 and 42626 inside.
+
+- The peons live. They are put out as at a stand down: in the order of their
+  places in the hold, by the same ring search from the burrow's cell, each
+  with the facing and the life it had inside. The death does no damage to
+  them.
+- The burrow's cells still count as closed in these searches. So the first
+  candidate is again (672, 635), and all four come out at (9232, 8048). A
+  peon put out earlier does not close the cell for the next one.
+- Orders of each peon, before the next one is put out: 851972 (`stop`);
+  then, for a computer player, 851974, which ends at once; then the work the
+  computer player gives an idle worker. Here all four are without a load and
+  without a wood mark: 852018 on the town's mine 31997, with a walk. The
+  order 852017 of the stand down is not given.
+- No enemy is offered a peon at that moment: a peon put out does not
+  announce itself (SPEC-0019, "A unit that can be attacked again").
+- The next hand-out of work (277.097961) gives them trees.
+
+What happens in the event of the death, in this order:
+
+1. The Undead attack captain, whose target the burrow was, and its members
+   (SPEC-0027, "The target dies"), with the whole group step on the next
+   target.
+2. Peon 43345, on its way to repair the burrow (SPEC-0056, "The building
+   dies").
+3. The peons come out.
+4. The computer player of the burrow is told of the loss.
+5. The burrow's own orders end and its death begins (9 records).
+
+**Cells.** All searches of that event still see the burrow. The next
+searches, at the movement update of 276.585602, find paths through
+its cells, outer and inner ones: peons, ghoul 42830, beetle 39552 and the
+captain's agent.
+
 ## Edge cases
 
 - An alarm from another building renews the timer too, if the call for
@@ -198,4 +235,7 @@ Vectors in `game-data/1.27b/replays/`:
 - `c-SEA-4.standdown-burrow41919-events-270.87-273.60.tsv`,
   `c-SEA-4.standdown-burrow41919-records-270.87-271.85.tsv`,
   `c-SEA-4.standdown-peons-tracks-270.87-273.60.tsv`: the second stand down,
-  without loads, the hand-out and the second call.
+  without loads, the hand-out and the second call;
+- `c-SEA-4.burrow41919-death-records-276.56-276.71.tsv`,
+  `c-SEA-4.burrow41919-death-tracks-276.52-277.10.tsv`: the death with four
+  peons inside, the repairer and the attackers.

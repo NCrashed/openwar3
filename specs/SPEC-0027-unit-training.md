@@ -1262,6 +1262,26 @@ the group step. The step is walk first there (368.5 from the target,
 limit 232) and members first at 232.360840 (216.4). Vector:
 `c-SEA-4.troll39916-death-232.360-records.tsv`.
 
+The same steps at the death of a building, `c-SEA-4` 276.565704 (Orc Burrow
+41919, next target peon 42019 at (8262, 7858)):
+
+- 42830, 42460 and Crypt Lord 43213, whose hit it was, attacked the burrow:
+  stop, then the attack order to (9312, 8160). In the group step they keep it.
+- Beetle 39552 (life 78.8) attacked it too: stop only, then the full order of
+  the group step to the place of 42019.
+- 43414 and 42894 had hero 43647 as target: not visited, record only.
+- All six are offered 42019 and nobody takes it, though it is only 870 to
+  1250 away. Most likely it is not visible to the Undead player (SPEC-0019;
+  the fog cell was not read).
+- At 276.575653 the own checks come (0.01 s after the target was lost).
+  42830 is first, finds hero 43647 and reports it. The captain takes the hero
+  as target, 42019 becomes the next one, and the group step offers the hero to
+  all: 42460, 39552 and 43213 take it. Their own checks run after that in the
+  same tick and keep it.
+
+Vectors: `c-SEA-4.burrow41919-death-records-276.56-276.71.tsv`,
+`c-SEA-4.burrow41919-death-tracks-276.52-277.10.tsv`.
+
 **Which unit the agent goes to.** The dead unit is compared with the
 captain's goal unit: the enemy the AI keeps ("An enemy at the base", only
 with a melee AI), and without one the unit of `AttackMoveKill`.

@@ -1117,7 +1117,9 @@ vectors
     the goal it is the new goal. Neither a stop at the target nor a start
     makes a new walk: the walk of 191.630539 was the same one up to
     199.788574.
-  - Its reach is 200 plus the target's collision size (231 here),
+  - Its reach is 200 plus the target's collision size (231 here) for a
+    walk that only keeps watch, 200 for one that ends with an arrival
+    ("The group step" below),
     measured to the goal and not to the target's present place. A new
     goal within reach: it only turns (192.648422, 194.180237,
     195.712051). A new goal out of reach: both searches in that update
@@ -1147,6 +1149,15 @@ captain 180.45 .. 191.65 (vector
 - **Outside:** the captain's walk (helper, cluster, path) comes first,
   then the cluster group and the members. This walk ends with an
   arrival event, unless a later step replaces it.
+  Its reach is 200 without the target's collision size, and its arrival
+  is the reach test of SPEC-0020: at an update whose next place is within
+  200 of the goal the agent takes that place and stops; the arrival event
+  comes at the first update at which it is also turned to the goal (0.2).
+  `c-SEA-4` Undead, walk of 277.0 on Blademaster 43647, goal (9000.14,
+  8271.11): 278.207245 201.4 away, walks; 278.237091 195.3 away at
+  (9176.76, 8187.77), stops, 0.72 off, turns 0.4 per update; 278.296783
+  arrival. The walk the step then starts (within) has reach 232 (vector
+  `c-SEA-4.undead-captain-agent-277.06-278.33.tsv`).
 - **Within:** the cluster group and the members come first, then the
   captain's walk records. This walk only keeps watch on the target: it
   has no arrival event. When the target gets out of range the captain

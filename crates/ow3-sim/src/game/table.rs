@@ -13513,6 +13513,7 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
             // The old target becomes the next one (SPEC-0027; c-SEA-4: 36720
             // next at 181.102432).
             state.table.attack_next.insert(key, t);
+            members_told(state, key, second);
             if captain_near(state, key) {
                 captain_retargeted(state, key);
             } else {
@@ -13544,14 +13545,27 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
         } else {
             attack_formation(state, key, enemy, second);
         }
+        if !(creep && super::creeps::sleeping(state, enemy)) {
+            members_told(state, key, second);
+        }
     } else if !alive(state, next) {
         // The next target (SPEC-0027, "The next target"; c-SEA-4: 40672 at
         // 170.0, 36788 at 180.5).
         state.table.attack_next.insert(key, enemy);
     } else {
+        members_told(state, key, second);
         captain_offers_enemy(state, key, enemy);
     }
     false
+}
+
+/// Attack captain `key` tells its members of an enemy at queue time `at`, taken or
+/// not (SPEC-0025, "Alerted"; c-SEA-4: the Orc group at 268.5, told of 39552, 43414,
+/// 42894 and 43213).
+fn members_told(state: &mut super::State, key: i32, at: u32) {
+    for h in state.table.attack_members.get(&key).cloned().unwrap_or_default() {
+        super::movement::alert(state, h, at);
+    }
 }
 
 /// Whether captain `key`'s agent stands within 200 of its target, with the

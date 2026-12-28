@@ -430,6 +430,7 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                     } else {
                         amount
                     };
+                    super::movement::alert(s, h, a.swing_q);
                     let point = slowed(s, h, hero_cooldown(s, h, weapon.damage_point));
                     s.cooldown_starts += 1;
                     let seq = s.cooldown_starts;

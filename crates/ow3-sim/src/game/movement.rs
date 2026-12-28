@@ -1206,6 +1206,31 @@ pub(super) fn form_clusters_of(
     }
 }
 
+/// How long a unit told of an enemy is alerted, and the time after a start in which
+/// another event changes nothing.
+const ALERTED: f32 = 3.0;
+const ALERTED_AGAIN: f32 = 0.5;
+
+/// Unit `h` is told of an enemy at queue time `at`, whether it takes it or not, or
+/// starts a swing (SPEC-0025, "Alerted").
+pub(super) fn alert(state: &mut State, h: u32, at: u32) {
+    let start = state.alerted.entry(h).or_insert(at);
+    if real_of(sub(at, *start)) >= ALERTED_AGAIN {
+        *start = at;
+    }
+}
+
+/// Whether unit `h` is alerted at this update.
+fn alerted(state: &State, h: u32) -> bool {
+    let now = real_of(state.move_clock);
+    let lasts = |start: u32| real_of(start) <= now && now < real_of(start) + ALERTED;
+    state.alerted.get(&h).is_some_and(|&s| real_of(s) + ALERTED > now)
+        || state
+            .unit(Some(h))
+            .and_then(|u| u.attack)
+            .is_some_and(|a| lasts(a.swing_q))
+}
+
 /// The clusters updating at `tick` (SPEC-0025).
 ///
 /// At the first update the leader is the member nearest to the goal, the
@@ -1439,11 +1464,14 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         cluster.countdown = cluster.countdown.saturating_sub(1);
         let suspended = if cluster.countdown > 0 {
             true
-        } else if cluster.updates > 0
-            && cluster.members.iter().any(|&h| {
-                follow::partial_path(state, h)
-                    || (!went_on && state.members_replaced.contains(&h))
-            })
+        } else if cluster.members.iter().any(|&h| {
+            // An alerted member counts from the first update on (c-SEA-4: headhunter
+            // 43593 not held at 268.517181, all three told of beetle 39552 at 268.5).
+            alerted(state, h)
+                || cluster.updates > 0
+                    && (follow::partial_path(state, h)
+                        || (!went_on && state.members_replaced.contains(&h)))
+        })
         {
             cluster.countdown = 66;
             true
@@ -8631,6 +8659,7 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             // PROVISIONAL: an attack-move's check is taken to expire at the
             // end of its tick.
             let from = expiry.unwrap_or(add(state.move_clock, crate::timers::TICK));
+            alert(state, h, from);
             if !engaged {
                 react_until(state, h, add(from, delay));
             }
@@ -9449,6 +9478,8 @@ pub(super) fn retaliate(
     if hostile(state, victim, attacker) {
         let at = state.event_time.unwrap_or_else(|| state.timers.time());
         super::burrow::told(state, victim, attacker, at, at);
+        super::burrow::hit(state, victim, attacker, at);
+        alert(state, victim, at);
     }
     retaliate_hit(state, victim, attacker, impact);
     // The creeps the hit wakes round its victim, each after the one before:
@@ -9914,6 +9945,10 @@ fn retaliate_hit(
     // and 42894 onto troll 39916 at 220.575348).
     // PROVISIONAL: before the other units' answers, no case of both read.
     let called = call_order(state, called);
+    let told_at = state.event_time.unwrap_or_else(|| state.timers.time());
+    for &h in &called {
+        alert(state, h, told_at);
+    }
     for &h in &called {
         if !responders.contains(&h) && super::table::captain_member_call_takes(state, h, attacker) {
             super::table::captain_member_call_answered(state, h, attacker);

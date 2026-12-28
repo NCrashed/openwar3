@@ -1248,6 +1248,9 @@ pub struct State {
     graveyards: graveyard::Graveyards,
     /// The Orc Burrows that called their peons (SPEC-0055).
     burrows: burrow::Burrows,
+    /// When the units were last told of an enemy: the queue time the 3.0 s started
+    /// (SPEC-0025, "Alerted").
+    alerted: BTreeMap<u32, u32>,
     /// The peons on their way into a burrow, with it and the work they left.
     boarding: BTreeMap<u32, (u32, Option<harvest::Harvest>)>,
     /// Those of them that stand in reach of it and go in at their next update.
@@ -1860,6 +1863,7 @@ impl State {
             beetle_checks: BTreeMap::new(),
             graveyards: BTreeMap::new(),
             burrows: BTreeMap::new(),
+            alerted: BTreeMap::new(),
             boarding: BTreeMap::new(),
             board_stands: BTreeSet::new(),
             boarded: Vec::new(),

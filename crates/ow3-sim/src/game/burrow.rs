@@ -47,7 +47,7 @@ const CALL_KEPT: f32 = 0.51;
 pub(super) struct Burrow {
     pub(super) inside: Vec<u32>,
     stand_down: Option<u32>,
-    /// The queue time its Battle Stations order ends; no acquisition check comes before.
+    /// The queue time its Battle Stations order ends; it takes no target before.
     order_end: Option<u32>,
     /// The passengers' records.
     passengers: Vec<u32>,
@@ -232,10 +232,45 @@ fn checked(state: &mut State, h: u32, at: u32) {
     let old = std::mem::replace(&mut battle.aim, aim);
     if current.is_none() {
         battle.order = order;
+    }
+    // A change before the first swing starts its time anew (c-SEA-4: 43213 for
+    // 43414 at 272.367340, the swing at 272.466827).
+    if current.is_none() || battle.swing.is_some() {
         battle.swing = Some(add(at, SWING_AFTER.to_bits()));
     }
     for e in old.into_iter().rev() {
         state.table.defer(e, "burrow: target");
+    }
+}
+
+/// Burrow `h`, hit by `attacker` at `at`, takes it at once when it has peons inside,
+/// no target and no order running; its next check stays (SPEC-0055; c-SEA-4: ghoul
+/// 43414 at 272.357391, 110340 .. 110349).
+pub(super) fn hit(state: &mut State, h: u32, attacker: u32, at: u32) {
+    let end = add(state.move_clock, crate::timers::TICK);
+    let free = state.burrows.get(&h).is_some_and(|b| {
+        !b.inside.is_empty()
+            && b.battle.target.is_none()
+            && b.order_end.is_none_or(|t| real(t) <= real(end))
+    });
+    let seen = state
+        .unit(Some(h))
+        .filter(|u| u.alive)
+        .is_some_and(|u| super::fog::unit_visible(state, attacker, u.owner));
+    if !free || !seen || !in_range(state, h, attacker) {
+        return;
+    }
+    let tick = state.table.now;
+    let mut order = state.table.take_n(tick, 10, "burrow: attack");
+    if let Some(e) = order.pop() {
+        state.table.defer(e, "burrow: attack");
+    }
+    let aim = order.split_off(6);
+    if let Some(b) = state.burrows.get_mut(&h) {
+        b.battle.target = Some(attacker);
+        b.battle.order = order;
+        b.battle.aim = aim;
+        b.battle.swing = Some(add(at, SWING_AFTER.to_bits()));
     }
 }
 
@@ -810,12 +845,24 @@ pub(super) fn board_reach(state: &State, h: u32, building: u32) -> u32 {
 /// PROVISIONAL: a worker going into a mine or a building site is not told of.
 fn lost_inside(state: &mut State, peon: u32) {
     let time = state.event_time.replace(state.update_time);
+    let given = state.orders_given;
     table::captain_member_target_died(state, peon);
     table::captain_target_died(state, peon);
     movement::target_died(state, peon);
     table::target_died(state, peon);
     state.table.attack_next.retain(|_, t| *t != peon);
     state.event_time = time;
+    // An order given here acts from the next update (SPEC-0018; c-SEA-4: 42894,
+    // ordered at 271.874878, not turned in that update).
+    for h in state.units.clone() {
+        if state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .is_some_and(|m| m.given > given)
+        {
+            movement::rest_this_update(state, h);
+        }
+    }
 }
 
 /// Peon `peon` reached its burrow and goes in: it is hidden, its place's record
@@ -843,7 +890,7 @@ pub(super) fn entered(state: &mut State, peon: u32, h: u32, heading: u32) {
         // A burrow still on its Battle Stations order looks for no target (c-SEA-4:
         // two peons in at 260.896454, the first acquisition at 261.393890, 0.01 s after
         // that order's end).
-        let from = b.order_end.take().filter(|&t| real(t) > real(now)).unwrap_or(now);
+        let from = b.order_end.filter(|&t| real(t) > real(now)).unwrap_or(now);
         b.battle.check = Some(add(from, CHECK_AFTER.to_bits()));
     }
     // Its place part goes after the first of its order's (c-SEA-4: 101075, 57007,

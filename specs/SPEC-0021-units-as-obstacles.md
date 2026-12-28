@@ -259,6 +259,11 @@ matter in `c-SEA-1`:
 - cell (648, 182) shifts where the Tree of Life places wisp 2219;
 - cell (659, 197) shapes wisp 10114's search from the mine.
 
+In `c-SEA-4` the Undead mine marker, cell (663, 523), still stands at
+276.108063 and shapes acolyte 33563's search from (8784, 5168) to its
+mine: together with crypt fiend 39515 beside it, it shuts the straight
+way down x 8944 and x 8976, and the path goes down x 9008.
+
 ### Blocked by a unit
 
 When the look-ahead check of a unit `A` fails, the units occupying the

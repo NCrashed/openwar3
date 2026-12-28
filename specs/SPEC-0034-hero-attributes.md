@@ -184,6 +184,20 @@ Circlet of Nobility (`cnob`, ability `AIx2`: +2 / +2 / +2).
   0.0001 s later. The records after them belong to the hero's next
   order.
 
+### Items with an armor bonus (`AIde`)
+
+An item with an ability of code `AIde` adds its `DataA` to the armor
+while it is in the inventory (Ring of Protection +2: `rde1`, ability
+`AId2`, 2). It is a plain addition beside the armor from agility and
+from Spiked Carapace (SPEC-0041). `c-SEA-4`: Crypt Lord 43213 (`def` 0)
+picks up `rde1` at 178.038803. Its armor is 4.2 at level 1 (agility 14:
+2.2, + 2), 7.5 at level 2 with Spiked Carapace 1, and 8.1 with the
+circlet: 0 - 2 + 0.3 * 17 + 3 + 2. The 18 hits of Orc Burrow 41919
+from 261.975891 to 276.719910 (pierce, 35 .. 41 rolled) each take
+`rolled / (1 + 0.06 * 8.1) * 0.5` of its life (vector
+`c-SEA-4.cryptlord43213-life-253-277.tsv`). The pick-up takes one
+record, the item's ability. The loss of such an item was not read.
+
 ## Edge cases
 
 - `GetHeroStr(h, false)` and `GetHeroStr(h, true)` gave the same values

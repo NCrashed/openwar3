@@ -2498,6 +2498,13 @@ fn deliver(state: &mut State, h: u32) {
         // at 2.879976).
         let mut kept = state.no_deliver_kept.remove(&h).unwrap_or_default();
         kept.sort_unstable_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+        // The repair order that waited behind it goes before the order's first
+        // (c-SEA-4: 111936 .. 111930, 111945, 111929 at 276.675232).
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+            && let Some(e) = u.entries.repair_waiting.take()
+        {
+            kept.insert(kept.len().saturating_sub(1), e);
+        }
         for &e in &kept {
             state.table.defer(e, "harvest: order ended at its drop-off");
         }

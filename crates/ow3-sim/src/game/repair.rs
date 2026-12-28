@@ -287,6 +287,36 @@ fn target_for(state: &State, h: u32, ability: i32) -> Option<u32> {
     best.map(|(_, b)| b)
 }
 
+/// The finished `building` dies: a worker on its way to repair it stops there, and
+/// that of a computer player with a load is sent to bring it back, its repair order
+/// waiting behind (SPEC-0056, "The building dies"; c-SEA-4: peon 43345 at
+/// 276.565704, 111925 .. 111945).
+/// PROVISIONAL: one at work on it or without a load is not read.
+pub(super) fn building_died(state: &mut State, building: u32) {
+    let workers: Vec<u32> = state
+        .units
+        .iter()
+        .copied()
+        .filter(|&h| movement::repaired_by(state, h) == Some(building))
+        .collect();
+    for h in workers {
+        let clock = movement::order_clock(state);
+        movement::halt_at(state, h, clock);
+        movement::stop(state, h);
+        super::table::repair_target_died(state, h, building);
+        let computer = state.unit(Some(h)).is_some_and(|u| {
+            state
+                .setup
+                .slots
+                .get(u.owner as usize)
+                .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER)
+        });
+        if computer && super::harvest::carried(state, h).is_some() {
+            super::table::repair_load_back(state, h);
+        }
+    }
+}
+
 /// Whether `building` is a finished one of worker `h`'s player that misses life.
 pub(super) fn hurt_of_own(state: &State, h: u32, building: u32) -> bool {
     let (Some(w), Some(b)) = (state.unit(Some(h)), state.unit(Some(building))) else {

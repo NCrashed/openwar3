@@ -1304,6 +1304,10 @@ pub struct UnitEntries {
     pub home_record: Option<u32>,
     /// A burning building's stage and its record (`burrow::fires_due`).
     pub fire: Option<(usize, u32)>,
+    /// A building's own records from its finish, kept to its death.
+    pub supply: Vec<u32>,
+    /// The repair order on a building that died, waiting behind the return of its load.
+    pub repair_waiting: Option<u32>,
     pub first_helper: Option<u32>,
     /// A builder turning to its building: the fifth part of its work order,
     /// let go when it faces it (`turned_to_work`).
@@ -9131,6 +9135,15 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         return;
     };
     super::cast::stream_target_died(state, h);
+    // PROVISIONAL: read on a computer player's Orc Burrow alone.
+    if state
+        .unit(Some(h))
+        .is_some_and(|u| super::burrow::is_burrow(u.type_id) && u.construction.is_none())
+        && entries(state, h).is_some_and(|e| !e.made.is_empty())
+    {
+        building_died(state, h);
+        return;
+    }
     // A stunned unit's order comes back first; that object goes 2 ticks
     // on (c-SAK-1: gnoll 13 at 3509, freed at 3511).
     // Also one whose stun came with the hit that kills it (c-SAK-1: gnoll
@@ -11139,7 +11152,10 @@ pub(super) fn construction_finished(
                 (false, _) => Vec::new(),
                 (true, true) => state.table.take_n(tick, 3, "AI construction: supply"),
                 (true, false) => {
-                    state.table.take_n(tick, 2, "AI construction: supply");
+                    let two = state.table.take_n(tick, 2, "AI construction: supply");
+                    if let Some(e) = entries(state, building) {
+                        e.supply = two;
+                    }
                     Vec::new()
                 }
             };
@@ -11374,6 +11390,99 @@ pub(super) fn repair_given_up(state: &mut super::State, h: u32) -> (Vec<u32>, Ve
     // like of 42019, 106275, is among the kept ones).
     let part = e.repair_part.take();
     (rate, part.into_iter().chain(kept).collect())
+}
+
+/// Worker `h`, stopped, loses the `building` it was to repair, dead: its stop's four
+/// go with the repair order's records (c-SEA-4: peon 43345's 111925 .. 111928, freed
+/// as 110730, 111927, 110731, 111926, 111925, 110729 .. 110726, 110724, 111928,
+/// 110741 at 276.565796).
+pub(super) fn repair_target_died(state: &mut super::State, h: u32, building: u32) {
+    let tick = state.table.now;
+    let stop = state.table.take_n(tick, 4, "repair order: target died");
+    let (last, kept) = repair_given_up(state, h);
+    let target = repair_target_gone(state, building);
+    let mut kept = kept.into_iter();
+    let frees: Vec<u32> = kept
+        .next()
+        .into_iter()
+        .chain([stop[2]])
+        .chain(target)
+        .chain([stop[1], stop[0]])
+        .chain(kept)
+        .chain([stop[3]])
+        .chain(last)
+        .collect();
+    for e in frees {
+        state.table.defer(e, "repair order: target died");
+    }
+}
+
+/// Worker `h` of a computer player, its repair order over, brings its load back (order
+/// 852660), the repair order behind it: 13 records, the walk and that order's own,
+/// which goes with the first eight at the delivery (`harvest::deliver`; c-SEA-4:
+/// 111929 .. 111945 of peon 43345 at 276.565704).
+pub(super) fn repair_load_back(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let order = state.table.take_n(tick, 13, "repair order: load brought back");
+    if super::harvest::order_back(state, h) {
+        walk_made_at_order(state, h);
+    }
+    let waiting = state.table.take(tick, "repair order: waiting");
+    for &e in order[8..].iter().rev() {
+        state.table.defer(e, "repair order: load brought back");
+    }
+    let kept: Vec<u32> = order[..8].iter().rev().copied().collect();
+    for e in order_replaced(state, h, kept.clone()) {
+        state.table.defer(e, "harvest: order given up");
+    }
+    if let Some(e) = entries(state, h) {
+        e.repair_waiting = Some(waiting);
+    }
+    super::harvest::no_delivery(state, h, kept);
+}
+
+/// A finished building `h` of a computer player dies (SPEC-0055; c-SEA-4: burrow
+/// 41919, 112062 .. 112070 at 276.565704): a record and eight queue objects. Three
+/// parts of its making go at once; 0.0001 s later its fire's record, three parts
+/// more (the last two of the computer player's), the record, the last three of the queue, what it took at its finish, the
+/// first part of the four and the fifth of the queue. The third and fourth of the
+/// queue go at the end of its death time, the first two stay.
+/// PROVISIONAL: the later three parts are those of an Orc Burrow; when the first two
+/// of the queue go is not read.
+fn building_died(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let record = state.table.take(tick, "building death: record");
+    let queue = state.table.take_n(tick, 8, "building death: queue");
+    let (made, fire, supply, tail) = entries(state, h)
+        .map(|e| {
+            let tail = std::mem::take(&mut e.computer_kept);
+            (std::mem::take(&mut e.made), e.fire.take(), std::mem::take(&mut e.supply), tail)
+        })
+        .unwrap_or_default();
+    for e in made.iter().skip(11).take(3) {
+        state.table.free(tick, *e, "building death: part");
+    }
+    let parts = made.get(27).copied().into_iter().chain(tail);
+    let frees: Vec<u32> = fire
+        .map(|(_, e)| e)
+        .into_iter()
+        .chain(parts)
+        .chain([record, queue[7], queue[6], queue[5]])
+        .chain(supply)
+        .chain(made.get(10).copied())
+        .collect();
+    for e in frees {
+        state.table.defer(e, "building death");
+    }
+    state.table.rest_after.push(queue[4]);
+    let at = state.event_time.unwrap_or_else(|| state.timers.time());
+    let death = state
+        .unit(Some(h))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .map_or(3.0f32.to_bits(), |t| t.death_time);
+    let end = ow3_math::add(at, death);
+    state.table.rest_q.push((end, queue[3]));
+    state.table.rest_q.push((end, queue[2]));
 }
 
 /// The ability target of `building`, kept for the workers sent to repair it.
@@ -13859,7 +13968,11 @@ fn off_attack(state: &super::State, key: i32, target: u32, goal: [u32; 2]) -> Ve
                         // Sent to an item too (c-SEA-4: the Blood Mage at
                         // 241.500000, 100754 .. 100769).
                         || u.entries.captain_item.is_some()
-                        || u.attack_move.map_or(u.entries.group_point != point, |a| far(a.point)))
+                        || u.attack_move.map_or(u.entries.group_point != point, |a| {
+                            // One on its attack walk keeps it, wherever it goes
+                            // (c-SEA-4: 42460, 39552 and 43213 at 276.575653).
+                            super::attack::held(state, h) && far(a.point)
+                        }))
             })
         })
         .collect()
@@ -13943,6 +14056,8 @@ struct AfterDeath {
     /// The dead target itself, the enemy the AI keeps: the agent goes to its place
     /// and follows nothing (c-SEA-4: troll 39946 at 249.939285).
     gone: Option<u32>,
+    /// Where the dead target stood.
+    at: [u32; 2],
 }
 
 /// The group step of attack captain `key` (`captain_step`) after its target's
@@ -13960,6 +14075,7 @@ fn captain_step_after(
         walking,
         swinging,
         gone,
+        at,
     } = dead;
     // The backswing of one stopped goes on under its new order (c-SEA-4: beetle
     // 39552 at 232.360840, its backswing's end and new walk at 232.500549).
@@ -14367,8 +14483,26 @@ fn captain_step_after(
             }
         }
     }
+    // Nobody takes one its player does not see: they go on with their orders, to where
+    // the dead one stood or here (SPEC-0027, "The target dies"; c-SEA-4: peon 42019 at
+    // 276.565704).
+    // PROVISIONAL: read at a target's death only.
+    let died = [again, stopped, walking, swinging].iter().any(|l| !l.is_empty());
+    let hidden = died && !super::fog::unit_visible(state, new, key % ATTACK_CAPTAIN);
     for &h in &members {
         let current = state.unit(Some(h)).and_then(|u| u.attack.map(|a| a.target));
+        if hidden {
+            if again.contains(&h) {
+                super::movement::captain_attack_point(state, h, *at);
+                if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
+                    u.attack = None;
+                }
+            }
+            if again.contains(&h) || full.contains(&h) || walking.contains(&h) {
+                super::movement::captain_check_after(state, h);
+            }
+            continue;
+        }
         if alone.contains(&h) {
             // Held, it takes only what it reaches.
             // PROVISIONAL: its taking then is not built.
@@ -16695,6 +16829,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                     walking,
                     swinging,
                     gone,
+                    at,
                 };
                 captain_step_after(state, key, near, end_frees, &after);
                 // The walks given up go with the group's at the next update, the

@@ -5629,6 +5629,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 }
             }
             let delivering = matches!(m.order, Order::Return { .. });
+            let mut turns_on = false;
             // One that reached its drop-off by the distance, turned to it
             // within 0.2, delivers in this update (c-SEA-4: ghoul 43414 at
             // 101.452454, 0.0196 off).
@@ -5649,6 +5650,10 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     // rate at most (c-SEA-4: ghoul 42830 at 106.224831, 0.288
                     // to the Necropolis); one its AI sent home for an assault too: 38997 at 257.086090,
                     // 0.305 off).
+                    // Farther off it stands and turns on at its next updates
+                    // (c-SEA-4: peon 43345, 1.77 from the War Mill at 276.585602,
+                    // turned at 276.645294, its load given at 276.675140).
+                    turns_on = real_of(off).abs() > real_of(turn_rate);
                     m.heading = if real_of(off).abs() <= real_of(turn_rate) {
                         to
                     } else if real_of(off) > 0.0 {
@@ -5658,13 +5663,20 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     };
                 }
             }
-            state.harvest_reached.push((h, target, delivering));
-            m.order = Order::Work { target };
-            m.arrived = false;
+            if turns_on {
+                m.walking = false;
+                m.velocity = [0, 0];
+                turning_to_site = true;
+            } else {
+                state.harvest_reached.push((h, target, delivering));
+                m.order = Order::Work { target };
+                m.arrived = false;
+            }
             // A worker whose work at a tree starts now is placed again off
             // ground another unit holds, its heading kept
             // (`harvest::placed_at_work`).
-            if super::harvest::placed_at_work(state, h)
+            if !turns_on
+                && super::harvest::placed_at_work(state, h)
                 && let Some(n) = state.unit(Some(h)).and_then(|u| u.movement)
             {
                 m.origin = n.origin;

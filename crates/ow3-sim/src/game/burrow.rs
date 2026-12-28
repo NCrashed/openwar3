@@ -508,10 +508,26 @@ fn stood_down(state: &mut State, h: u32) {
             .map(|end| add(now, mul(sub(end, now), factor(inside.len())))),
         ..Battle::default()
     };
+    placed_outside(state, h, &inside);
+    for (&peon, record) in inside.iter().zip(passengers) {
+        put_out(state, peon, record, None);
+    }
+    let end = state.table.take_n(tick, 3, "burrow: order end");
+    state.table.defer(end[1], "burrow: order end");
+    for k in [5, 4, 3, 2, 0] {
+        state.table.defer(parts[k], "burrow: stand down");
+    }
+    for k in [2, 0] {
+        state.table.defer(end[k], "burrow: order end");
+    }
+}
+
+/// The peons `inside` burrow `h` are put down beside it.
+fn placed_outside(state: &mut State, h: u32, inside: &[u32]) {
     // Each looks for its place with the others still inside: all four came out at
     // one point.
     let centre = state.unit(Some(h)).map(|u| [u.x, u.y]);
-    for &peon in &inside {
+    for &peon in inside {
         if let (Some(Object::Unit(u)), Some([x, y])) = (state.objects.get_mut(&peon), centre) {
             [u.x, u.y] = [x, y];
         }
@@ -527,17 +543,24 @@ fn stood_down(state: &mut State, h: u32) {
         harvest::hide(state, peon, false);
         table::squares_entered(state, peon);
     }
+}
+
+/// Burrow `h` dies: the peons inside live and come out as at a stand down, its cells
+/// still closed; its attack ends with the last of them (SPEC-0055, "The burrow dies
+/// with peons inside"; c-SEA-4: 111946 .. 112061 at 276.565704).
+pub(super) fn died(state: &mut State, h: u32) {
+    let Some(b) = state.burrows.get_mut(&h) else {
+        return;
+    };
+    let inside = std::mem::take(&mut b.inside);
+    let passengers = std::mem::take(&mut b.passengers);
+    b.stand_down = None;
+    placed_outside(state, h, &inside);
+    let last = inside.last().copied();
     for (&peon, record) in inside.iter().zip(passengers) {
-        put_out(state, peon, record);
+        put_out(state, peon, record, Some((h, Some(peon) == last)));
     }
-    let end = state.table.take_n(tick, 3, "burrow: order end");
-    state.table.defer(end[1], "burrow: order end");
-    for k in [5, 4, 3, 2, 0] {
-        state.table.defer(parts[k], "burrow: stand down");
-    }
-    for k in [2, 0] {
-        state.table.defer(end[k], "burrow: order end");
-    }
+    state.burrows.remove(&h);
 }
 
 /// Peon `peon`, out of its burrow with the passenger record `record`: its place
@@ -547,20 +570,31 @@ fn stood_down(state: &mut State, h: u32) {
 ///
 /// With no load the AI sends it to the town's gold mine (16 and a walk) and the burrow
 /// there again (17 and a walk), 11 of which stay with it (c-SEA-4: 109614 .. 109662).
-/// PROVISIONAL: a user's peon and one with nothing to go back to are not built.
-fn put_out(state: &mut State, peon: u32, record: u32) {
+/// Out of a burrow that dies (`dying`, with whether it is the last one) it gets the
+/// first of the two orders only (c-SEA-4: 111956 .. 111974).
+/// PROVISIONAL: a user's peon and one with nothing to go back to are not built; the
+/// order of one with a load at the death is not read.
+fn put_out(state: &mut State, peon: u32, record: u32, dying: Option<(u32, bool)>) {
     let tick = state.table.now;
     if let Some((_, work)) = state.boarding.remove(&peon) {
         harvest::work_again(state, peon, work);
     }
     table::place_taken(state, peon);
     state.table.defer(record, "burrow: passenger");
+    // The attack of the burrow goes as it is empty (c-SEA-4: 110351, 110350,
+    // 110345 .. 110340 after 110339).
+    if let Some((h, true)) = dying
+        && target(state, h).is_some()
+    {
+        let now = state.event_time.unwrap_or_else(|| state.timers.time());
+        target_lost(state, h, now);
+    }
     let stop = state.table.take_n(tick, 9, "burrow: peon's stop");
     for k in [1, 6, 5, 4, 3, 2, 0, 8, 7] {
         state.table.defer(stop[k], "burrow: peon's stop");
     }
     if harvest::carried(state, peon).is_none() {
-        sent_to_gold(state, peon);
+        sent_to_gold(state, peon, dying.is_some());
         return;
     }
     let first = state.table.take_n(tick, 13, "burrow: return order");
@@ -568,6 +602,16 @@ fn put_out(state: &mut State, peon: u32, record: u32) {
         return;
     }
     table::walk_made_at_order(state, peon);
+    if dying.is_some() {
+        for &e in first[8..].iter().rev() {
+            state.table.defer(e, "burrow: return order");
+        }
+        let kept = first[..8].iter().rev().copied().collect();
+        for e in table::order_replaced(state, peon, kept) {
+            state.table.defer(e, "burrow: old order");
+        }
+        return;
+    }
     let second = state.table.take_n(tick, 14, "burrow: return order");
     harvest::order_back(state, peon);
     table::walk_made_at_order(state, peon);
@@ -588,7 +632,7 @@ fn put_out(state: &mut State, peon: u32, record: u32) {
 }
 
 /// Peon `peon`, put out with no load, goes to its town's gold mine (`put_out`).
-fn sent_to_gold(state: &mut State, peon: u32) {
+fn sent_to_gold(state: &mut State, peon: u32, dying: bool) {
     let tick = state.table.now;
     let Some(owner) = state.unit(Some(peon)).map(|u| u.owner) else {
         return;
@@ -601,6 +645,16 @@ fn sent_to_gold(state: &mut State, peon: u32) {
         return;
     }
     table::walk_made_at_order(state, peon);
+    if dying {
+        for &e in first[11..].iter().rev() {
+            state.table.defer(e, "burrow: gold order");
+        }
+        let kept = first[..11].iter().rev().copied().collect();
+        for e in table::order_replaced(state, peon, kept) {
+            state.table.defer(e, "burrow: old order");
+        }
+        return;
+    }
     let second = state.table.take_n(tick, 17, "burrow: return order");
     harvest::sent_to_mine(state, peon, mine, true);
     table::walk_made_at_order(state, peon);

@@ -1453,6 +1453,10 @@ pub(super) fn kill_unit(
         state.borrow_mut().table.dying = Some(h);
         super::table::captain_member_target_died(&mut state.borrow_mut(), h);
         super::table::captain_target_died(&mut state.borrow_mut(), h);
+        // Then the workers sent to repair it and the peons inside it (SPEC-0055, "The
+        // burrow dies with peons inside").
+        super::repair::building_died(&mut state.borrow_mut(), h);
+        super::burrow::died(&mut state.borrow_mut(), h);
         // A defense captain and the burrows that have it as their target are told
         // before the others (c-SEA-4: beetle 43808 at 256.170807).
         let base = super::base::is_target(&state.borrow(), h);

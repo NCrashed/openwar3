@@ -8734,7 +8734,9 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
                 state.table_at(from);
                 super::table::acquired(state, h);
                 state.record_only.push(h);
+                let time = state.event_time.replace(from);
                 captain_call_step(state, key, target, from);
+                state.event_time = time;
                 state.table.now = tick;
                 told = true;
             }
@@ -12336,9 +12338,10 @@ pub(super) fn caster_taken_held(state: &mut State, h: u32, caster: u32, at: u32)
 }
 
 /// Member `h` given its captain's attack with a target checks for a better
-/// one 0.01 s later (SPEC-0027).
+/// one 0.01 s after the event that gave it (SPEC-0027; c-SEA-4: image 37960 at 275.207764
+/// and each second from there, the check of 275.197784 having told its captain).
 pub(super) fn captain_check_after(state: &mut State, h: u32) {
-    let at = add(state.timers.time(), AFTER_DEATH);
+    let at = add(state.event_time.unwrap_or_else(|| state.timers.time()), AFTER_DEATH);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.next_acquire = at;
         u.entries.skip_check = false;

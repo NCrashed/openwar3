@@ -14983,13 +14983,32 @@ fn offer_starts(state: &super::State, h: u32, enemy: u32) -> bool {
 fn offer_started(state: &mut super::State, h: u32, enemy: u32, at: [u32; 2]) -> u32 {
     let tick = state.table.now;
     // The walk of its group's order goes at the next update (108955, 108954 of 38423 at
-    // 275.207703).
-    let left = entries(state, h)
+    // 275.207703), with the last of the cluster walking on it (111421, 111420 of 38455,
+    // left to headhunter 43593 at 281.445557, freed at 284.146637).
+    let mut left = entries(state, h)
         .map(|e| {
             e.group_walk = false;
             std::mem::take(&mut e.captain_walk)
         })
         .unwrap_or_default();
+    let mate = state
+        .clusters
+        .iter()
+        .find(|c| c.members.contains(&h))
+        .into_iter()
+        .flat_map(|c| &c.members)
+        .copied()
+        .find(|&m| {
+            m != h
+                && state.unit(Some(m)).is_some_and(|u| {
+                    u.alive && u.entries.group_walk && u.entries.captain_walk.is_empty()
+                })
+        });
+    if !left.is_empty()
+        && let Some(e) = mate.and_then(|m| entries(state, m))
+    {
+        e.captain_walk = std::mem::take(&mut left);
+    }
     for e in left {
         captain_late(state, e, true, 0);
     }
@@ -15416,6 +15435,13 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
             return;
         }
         super::attack_group_ordered(state, key, at, None);
+        return;
+    }
+    // Its target is out of its reach by now: the group step with the agent's walk first
+    // (c-SEA-4: the Orc captain at 281.445557, the Crypt Lord 467 off, 113782 .. 113805).
+    // PROVISIONAL: with a member on its way to the captain or on a move away not read.
+    if key >= ATTACK_CAPTAIN && targeted && !captain_near(state, key) {
+        captain_step(state, key, false, Vec::new());
         return;
     }
     super::follow::agent_group_walk(state, key);

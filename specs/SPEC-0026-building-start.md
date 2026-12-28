@@ -150,10 +150,19 @@ its updates:
   the update at which the building is created, in the same tick;
 - if it was moved out of the footprint, usually 2 updates later (12
   ticks); in 2 of 12 such tests 3 updates later (18 ticks), and in one
-  test (worker moved to (-80, 48) from the building) at once. What
-  decides was not found (open question 1). It is not the worker's
-  facing: workers that still faced 41 degrees away from the building
-  started after 12 ticks.
+  test (worker moved to (-80, 48) from the building) at once. Most
+  likely the worker's facing decides, by the 0.2 radian rule above: at
+  its updates it turns towards the building by its turn step (0.6 for a
+  peasant) while it is more than 0.2 away, and it starts work at the
+  first update that finds it within 0.2. It does not turn further then
+  and works with the facing it has. Read for one worker: `c-SEA-4`
+  peasant 42660, Blacksmith at (9600, -9600), moved to (9456, -9584) at
+  203.720398 with heading 0.6076, 0.718 away from the direction to the
+  building (6.1725); 203.750336: 0.0076 (0.118 away); 203.780273: work
+  starts. It still has the heading 0.0076 when the building is finished
+  70 s later. This agrees with the workers that faced 41 degrees (0.716)
+  away and started after 12 ticks. That the 18 tick cases were more
+  than 0.8 away (two turns) is a guess (open question 1).
 
 Call `ks` the tick of that update and `Ts = clock(ks)`.
 
@@ -741,8 +750,8 @@ standing on the site to points just outside it, with a move order
 
 ## Open questions
 
-1. What decides whether a moved worker starts working at once, after
-   12 or after 18 ticks, the growth of the model, and cancelling.
+1. Whether the facing explains all the starts of a moved worker (at
+   once, after 12 or after 18 ticks; see "Start of work"), the growth of the model, and cancelling.
 2. The placement search for the worker, and the exact footprint test.
    For a computer player's site ("Buildings ordered by a computer
    player"): the cells a path texture with open corners stamps, the

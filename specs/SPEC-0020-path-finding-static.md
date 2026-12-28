@@ -557,6 +557,28 @@ the high-level search from its position to the order point. Then:
    6868 (175.309479). Searches of 15, 13 and 4 iterations into an
    empty window caused no wait.
 
+   **A walk to a new target clears the stamp.** When a unit takes
+   another attack target and starts its walk to it, the stamps of its
+   path (this one and the high-level one of SPEC-0025) are set to 0
+   first, so its next search is allowed at once. A walk that an attack
+   makes anew to the **same** target (at the end of the attack cooldown,
+   when the target is out of range) keeps them. Both in `c-SEA-4`
+   (vector `c-SEA-4.ghouls-new-target-walks-276.52-277.32.tsv`), two
+   ghouls that searched at 276.585602 and kept a stamp (window 103 and
+   848):
+   - 42830: cooldown end at 276.655243, new walk to the same target
+     43647, stamp kept: refused, it stands until 276.889038, 10 cycles
+     after its search;
+   - 42460: cooldown end at 276.685089, new walk to the same target,
+     stamp kept; at 276.704987 it takes a new target (37960, a call for
+     help), the stamp is 0, and it searches and walks in the update of
+     that same tick, 4 cycles after its search.
+
+   The walk of an order most likely clears the stamps in the same way
+   (orders to a unit and to a point); no track with an order inside the
+   10 cycles was looked at. A new place that a member gets from its
+   group (SPEC-0025) does not clear them.
+
 **Seeing a point.** A point `p` can be seen from position `s` if the
 following walk finds no step that is not allowed for the unit's size
 class. For the farthest-point rule `s` is the position tested in step 3

@@ -64,6 +64,19 @@ Example (`c-SEA-4`, 217.500000, Undead, seven members): ready 42894,
 limit 90. All requests of two or more units up to 235.0 are in
 `c-SEA-4.walk-requests-pairs-0-235.tsv`; 217.5 is the only split.
 
+A second split, the Orc group order of 275.197754: nobody is inside the
+inner range, so there is one request (limit 40, no cluster group) with the
+four members that get the order in full, 37960, 43593, 43590, 38455. Costs
+from 37960: 133, 122, 128 (no); 43593-43590 11 and 43590-38455 5 (yes). So
+37960 walks alone, and the three far ones have one cluster with one walk.
+Members that keep their order are not in the request. In the next update,
+275.207703, the cluster makes one high-level search from the place of 43590
+to `T`, and each member makes its own searches to its own point of the first
+segment, (6224, 7376) plus its offset. These searches make no records.
+All three were alerted by the offer of the target, so the hold rule holds
+none and they walk in that update. The walk stays for the next group order
+(275.625549), which they get in short form.
+
 Each cluster gets the order point as its goal `T`.
 
 **Order of handling.** In a tick, the members of a cluster are handled

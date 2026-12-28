@@ -871,9 +871,31 @@ vectors
     - 254.0: 43593 is counted, 4 of 4: formation order, in full.
     - 256.265320: headhunter 38423 joins, 4 of 5: again in full onto the
       captain.
+  - **An attacking member keeps what it does** when the group order is an
+    attack-move, wherever its own order points: it takes the one record
+    only. Seen at 275.197754: headhunter 38423, which had just taken
+    42894, keeps 851983 to a point 350 from the new one, and Blademaster
+    43647 fights 42894 without any order.
   - Also read, no case seen: a member that is boarding a transport
-    (852043) or on order 851985 keeps its order, and so does an attacking
-    member when the group order is an attack-move.
+    (852043) or on order 851985 keeps its order.
+  - Orc attack captain, `c-SEA-4` 275.197754 and 275.625549 (vectors
+    `c-SEA-4.orc-group-steps-275.197-275.626.tsv`,
+    `c-SEA-4.orc-members-tracks-275.14-275.70.tsv`). The hero's own check
+    finds 42894 and reports it.
+    - Step 5 offers it to all six in member order, before the target
+      changes. 38423 is on the attack-move (851983) without a target and
+      in range: it takes 42894 with its own walk (reach 450). 37960,
+      43593, 43590 and 38455 are on `move` (851986) to the captain unit:
+      they are alerted and take nothing, at any distance.
+    - 42894 becomes the target. The captain unit is 289.5 away: its walk
+      comes first, then the cluster group and the members. 37960, 43593,
+      43590 and 38455 get 851983 in full, 38423 and 43647 one record.
+    - The group step offers 42894 to all six again. 37960, now on the
+      attack-move, takes it. 43593, 43590 and 38455 are over 4000 away.
+    - 275.625549, the captain's agent arrives (213.7 away): members first.
+      All six keep their orders (the new point is 87.6 from the old one)
+      and take one record each. The offer changes nothing. Then the
+      captain's watch walk.
 - **Records of the full order to the captain** (vector
   `c-SEA-4.orc-captain-records-235.264801.tsv`, 98281 .. 98352):
   - A joining member: member entry, stop order (order, task action, task),
@@ -1124,8 +1146,11 @@ the one to a call for help (SPEC-0019), with the target rating of
 SPEC-0048:
 
 - a member that can move takes nothing when the target is too far from
-  it. The limit lies between 1992 and 2183 between centres, most likely
-  2000 plus both collision sizes (48 for a ghoul and a troll). `c-SEA-4`
+  it. The limit is most likely 2000 plus both collision sizes (`collision`
+  of `UnitBalance.slk`: 63 for a ghoul and a headhunter or troll). The
+  cases bracket it between 2049 and 2183: at 275.197754 headhunter 38423,
+  2054 away before its step of that moment and 2049 after it, takes ghoul
+  42894. `c-SEA-4`
   ghoul 42830, without a target, offered 39916 as the captain's target: at
   220.575348 it was 2182.9 away and took nothing (twice), at 221.418594
   1991.7 away and took it (vector

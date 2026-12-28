@@ -1929,7 +1929,9 @@ Open: the home with several mines.
 Read in `c-SEA-4`, 241.75 .. 260.30: every call for help of the game, the
 units it reaches, and the AI's tests with their results
 (`c-SEA-4.ai-base-reports-241.75-260.30.tsv`). The three Orc events and
-the two Human ones fit. Parts marked "read" have no case there.
+the two Human ones fit. Orc again 274.95 .. 285.05
+(`c-SEA-4.orc-base-reports-274.95-285.05.tsv`). Parts marked "read" have no
+case in either.
 
 **The report.** A call for help (SPEC-0019) hands the attacker to every unit
 of the same player in its range. A building of a computer player that gets
@@ -1948,7 +1950,9 @@ attacker may be a creep.
 even whole seconds in `c-SEA-4`). It allows one more report. The first
 report after it uses this up, also when it leads to nothing; the later ones
 do nothing until the next pass, except that every report sets the drop
-count of the defense captain to 0 ("In combat").
+count of the defense captain to 0 ("In combat"). The defense captain's
+members play no part: with none, or with a case that is not serious, the
+report uses the period up just the same (276.108063, 278.087860).
 
 **The enemy the AI keeps.** One unit per AI.
 
@@ -1957,8 +1961,33 @@ count of the defense captain to 0 ("In combat").
    report ends here. So a second report of the same enemy does nothing: Orc
    246.536850, ghoul 33702.
 2. Otherwise the new one is kept when none was kept, or when it is the better
-   of the two (read: a hero before others, then the shorter path from the
-   defense captain).
+   of the two:
+   - Rank first (read): a hero that is no illusion, then a unit with an
+     attack of type Siege (either of its two attacks), then all others. The
+     higher rank wins, whatever the paths are.
+   - In the same rank the shorter path wins: the high-level path cost of
+     SPEC-0025 "Clusters" (the sum over the legs, about 32 world units for
+     each 1) from the place of the defense captain's agent to the place the
+     enemy has at that moment, iteration limit 5000.
+   - Equal costs: the kept one stays (read). No path counts as longer than any
+     path; with no path to either, the kept one stays (read).
+   If the kept one stays here, the report still goes on: serious test and
+   group order, to the place of the kept enemy (read).
+
+Members of the defense captain and the serious test have no influence on
+which enemy is kept.
+
+| Report (Orc) | Kept, distance | New, distance | Path costs | Result |
+|---|---|---|---|---|
+| 276.108063 | 42894, 453.83 | 42894, 453.83 | - | ends, equal |
+| 278.087860 | 42894, 453.83 | 42460, 490.13 | - | ends |
+| 280.366119 | 42894, 453.00 | beetle 39552, 521.29 | - | ends |
+| 282.561218 | 42894, 897.11 | 42460, 970.54 | - | ends |
+| 284.116791 | 42894, 1291.57 | 42460, 1007.22 | 41, 31 | 42460 kept, not serious; group order to (8907.8242, 7769.457) |
+
+These are all the reports that counted in 274.95 .. 285.05. Ghoul 42894
+stays the kept enemy from before 274.95 to 284.116791, because the captain
+has the target 39552 at every 2.0 s pass.
 
 It is forgotten when it dies, or at a 2.0 s pass when the defense captain
 has no target and no next target. The pass comes before the captain's 1.0 s

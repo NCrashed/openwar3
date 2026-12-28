@@ -589,9 +589,9 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
       retreat ends and the step runs;
     - away from home and retreating: nothing;
     - away from home, not retreating: the step runs. Only an attack captain
-      with `SetGroupsFlee` on that judges its group too weak tries to go
-      home instead (Undead 279.605042, at a call for help). How it judges
-      that, at its 1.0 s timer, was not studied.
+      with `SetGroupsFlee` on whose group is marked weak goes home
+      instead ("The weak group" below; Undead 279.605042, at a call for
+      help).
     The step has all items from 0 on except 00 and 00a, which belong to
     the range checks. So the report can also set the next target (4) or
     offer the enemy to the members (5); neither was seen after a report.
@@ -1524,6 +1524,65 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
   - On the first ways home it had no chance: the hall came within the small
     range only with the captain already at home (places computed from the
     tracks).
+
+**The weak group** (`SetGroupsFlee`; vector
+`c-SEA-4.captain-strength-275.99-281.00.tsv`). Each captain keeps a mark,
+ok or weak. Only its 1.0 s timer changes it, before that timer looks at the
+target.
+
+- No target and no next target: ok.
+- Otherwise three sums over the units within 1200 of the captain's agent:
+  - each unit counts level * (life / max life). The level is the one of the
+    unit type (peon and Orc Burrow 1, ghoul and Headhunter 2, beetle 1, town
+    hall, barracks and most buildings 0), for a hero its hero level;
+  - own = units of the captain's player and its allies, enemy = all others,
+    both without heroes. A unit of a neutral player counts 0.9 of that on the
+    enemy side (read);
+  - heroes = the same over heroes, own minus enemy;
+  - workers count. Images do not (37960 was never counted), and units
+    inside a building do not (the four peons in burrow 41919 at
+    275.998627). Neither sight nor membership in the group is asked (read).
+- The mark, tests in this order:
+  1. own <= 0.6 * enemy: weak, whatever the heroes are;
+  2. heroes >= 0: ok;
+  3. own > 1.5 * enemy: ok;
+  4. a hero among the captain's members has more than 0.4 of its life: ok;
+  5. weak.
+- The mark alone does nothing. It is used when the captain is told of an
+  enemy (call for help or report of a member), away from home and not
+  retreating: an attack captain with `SetGroupsFlee` on and the mark weak
+  forgets its three targets, sets the retreat state and goes home. With
+  `SetGroupsFlee` off, or for the defense captain, the ordinary step runs.
+  So the retreat comes at the first such call after the timer run that set
+  the mark, up to a second or more later.
+
+All 16 runs with a target 275.99 .. 281.00 (Orc and Undead) fit. The Undead
+attack captain:
+
+| Timer | own | enemy | 0.6 * enemy | heroes | mark |
+|---|---|---|---|---|---|
+| 275.998627 | 8.0054 | 6.0336 | 3.6201 | +0.5224 | ok |
+| 276.998474 | 7.8357 | 10.7907 | 6.4744 | +0.5276 | ok |
+| 277.998322 | 7.6054 | 11.7927 | 7.0756 | +0.5462 | ok |
+| 278.998169 | 7.6054 | 12.7947 | 7.6768 | +0.6689 | weak |
+
+The last step is Headhunter 38423 (level 2), new within 1200 at 278.998169.
+The calls of 277.306885 and 277.918732 came with the mark ok; the next call to
+this captain is 279.605042. At 279.998016 it has no target and the mark is ok
+again.
+
+Tests 3 to 5 were seen with the Orc captains, whose hero is weaker than the
+Crypt Lord: the attack captain is ok by test 4 at 275.998627 (own 8.0336,
+enemy 8.0054, Blademaster at 0.98 of its life) and by test 3 at 276.998474
+(12.7907 to 7.8357). The defense captain without members is weak at
+275.998627 (10.0336 to 8.0054). The 1200 is a constant: a burrow at 1245.8
+.. 1267 was left out, a gold mine at 1189.6 was visited; whether the unit's
+size is added was not isolated.
+
+The home order of 279.605042 goes to 42830, 43414, 42894, 42460 and 43213, in
+the order of the group. Beetle 39552 (timed life) gets nothing: it keeps its
+order and its target. Records: vector
+`c-SEA-4.undead-captain-home-records-279.605-279.62.tsv`.
 
 **In combat** (what `CaptainInCombat` returns; vectors
 `c-SEA-4.captain-targets-0-260.tsv`,

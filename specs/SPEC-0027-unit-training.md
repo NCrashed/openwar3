@@ -1127,6 +1127,17 @@ vectors
     the reach between two renewals leaves the agent standing up to the
     renewal: it stood at (2819.41, -8237.25) from 196.580246 (229.83 from
     its goal) to 196.729935.
+  - **Slower behind a slow target.** The 0.95 rule of SPEC-0025 ("Group
+    speed") also holds for a watching walk of the agent ("The group step"
+    below), with the target unit as the leader: while the target walks
+    slower than the agent and the agent's next place is within its reach
+    plus 4 cells (128) of its goal, the agent walks at 0.95 times the
+    target's speed. `c-SEA-4` Undead agent (270) behind peon 41863 (190),
+    reach 216, goal 238 .. 233 away: 180.5 at all seven walking updates
+    271.636108 .. 271.815186 (vector
+    `c-SEA-4.undead-captain-agent-270.97-272.03.tsv`). The walk that ends
+    with an arrival is not marked for the rule (its speed behind a slow
+    target was not seen).
   - While it walks, a new goal means new searches in the same update; it
     stands and turns for one or more updates if the new aim is not
     within its start window of 0.1.

@@ -1645,6 +1645,21 @@ fn decide(
             || (Vec::new(), false),
             |found| (found.points, found.reached),
         );
+        // Past a waypoint its own list goes to its group's next one: it stays with that.
+        let (j, w) = next_segment(&waypoints, 0);
+        if !follow.cluster.is_empty() {
+            follow.way = Way::Tested;
+            follow.order = order;
+            if w.is_some() && w == follow.stop_at {
+                follow.cluster = waypoints;
+                follow.w = j.unwrap_or(0);
+                return decide(follow, grid, others, shared, walker, tick, limit);
+            }
+            follow.cluster.clear();
+            follow.stop_at = None;
+            // Its old place, to compare with below, is none.
+            follow.final_goal = true;
+        }
         let (old_goal, old_final) = (follow.goal, follow.final_goal);
         follow.way = Way::Tested;
         follow.waypoints = waypoints;
@@ -1723,10 +1738,41 @@ fn decide(
     {
         return steer;
     }
-    // A waypoint of a chase path is passed in range of the attack: the
-    // attacker stands this update with a new path to the next one.
+    // A waypoint of its group's path in range of the attack ends a chase's walk: the
+    // attacker stands, first turned to it, and at its next update the group goes on to
+    // the next waypoint and the attacker searches its own list there from its place.
+    // The waypoints of that list end a segment only (SPEC-0020, "End of a walk within
+    // its reach distance"; c-SEA-4: headhunter 38423, W (634.5, 634.5) at 276.7, its
+    // own (642.5, 640.5) walked to its end at 279.799042, W (658.5, 642.5) at 279.978119).
+    let chase_place = if follow.cluster.is_empty() {
+        (!follow.final_goal).then_some(follow.goal)
+    } else {
+        follow.stop_at
+    };
+    if let Some(chase) = walker.chase
+        && !walker.cast
+        && follow.next == Next::Walk
+        && follow.way == Way::Tested
+        && (tick >= follow.hold_until || !follow.cluster.is_empty())
+        && let Some(place) = chase_place.map(to_world)
+        && super::movement::in_range(walker.here, place, chase.reach)
+    {
+        if !turned_to(walker.here, place, walker.heading) {
+            return Steer::Stand(place);
+        }
+        if follow.cluster.is_empty() {
+            follow.cluster = follow.waypoints.clone();
+            follow.w = follow.current;
+        }
+        follow.local.clear();
+        follow.advance = true;
+        return Steer::Keep;
+    }
+    // A walk to cast takes the next waypoint at once, with the local search alone
+    // (c-SEA-4: murloc 36758 at 188.392273).
     let mut passed = false;
     if let Some(chase) = walker.chase
+        && follow.cluster.is_empty()
         && follow.next == Next::Walk
         && !follow.final_goal
         && follow.way == Way::Tested
@@ -1748,7 +1794,9 @@ fn decide(
     // The end of a segment at a waypoint: within 0.49 blocks of it the
     // next segment is searched at once, the unit walking on (SPEC-0020,
     // step 3; c-RXD-1: creep 7 at 5215).
-    if follow.next == Next::Walk && !follow.final_goal && (walker.chase.is_none() || follow.way != Way::Tested)
+    if follow.next == Next::Walk
+        && !follow.final_goal
+        && (walker.chase.is_none() || follow.way != Way::Tested || !follow.cluster.is_empty())
     {
         let half = |c: u32| mul(c, 0x3F00_0000);
         let (dx, dy) = (
@@ -1822,7 +1870,7 @@ fn decide(
                 limit,
                 &shared.captain,
             ),
-            Some(_) if follow.final_goal && !shared.attacked.is_empty() => path::local_to_building(
+            Some(_) if follow.final_goal && follow.stop_at.is_none() && !shared.attacked.is_empty() => path::local_to_building(
                 &searched,
                 search_at,
                 follow.goal,
@@ -1832,7 +1880,7 @@ fn decide(
             ),
             // A chase searches to its goal and ends where it touches its
             // target (SPEC-0019).
-            Some(chase) if follow.final_goal => path::local_touching(
+            Some(chase) if follow.final_goal && follow.stop_at.is_none() => path::local_touching(
                 &searched,
                 search_at,
                 follow.goal,

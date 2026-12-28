@@ -15886,6 +15886,11 @@ pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
         let order = state.table.take(tick, "captain: own target died");
         let task = state.table.take(tick, "captain: own target died");
         let parts = state.table.take_n(tick, 12, "captain: attack order parts");
+        // A swing whose damage point is due keeps its cooldown, as at any death
+        // (SPEC-0016; c-SEA-4: ghoul 42460 on peon 42556 at 271.874878, its next swing
+        // at 272.789).
+        let now = state.event_time.unwrap_or_else(|| state.timers.time());
+        super::attack::swing_cut(state, h, now);
         super::movement::captain_attack_point(state, h, point);
         walk_made_at_order(state, h);
         // The record of its captain's step goes first, made after its order's parts

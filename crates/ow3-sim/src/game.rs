@@ -2202,6 +2202,11 @@ impl State {
             let at = self.update_time;
             self.table.missiles_first(at);
         }
+        // The frees of a payment made at the very end of the last tick come before
+        // those of this tick's own events (c-SEA-4: the entangled mine's 113123, 113124
+        // at 280.604950, paid at 280.604858, before peasant 43549's 112927 at 280.604980).
+        let first = add(self.move_clock, 0.0001f32.to_bits());
+        self.table.payments_first(first);
         self.table.flush(tick);
         // The watches' checks come after the 0.0001 s frees (c-SAK-1: the
         // Mountain King's watch at 7903 after the frees of 7902).

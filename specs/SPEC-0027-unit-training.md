@@ -719,6 +719,23 @@ read, not bracketed by cases. The 254.429947 call, `n` = 6:
 
 Result false. Vector `c-SEA-4.add-assault-125-256.6.tsv`.
 
+#### Units with timed life join the attack captain
+
+A unit of a computer player that gets a timed life or the image buff joins
+the player's attack captain at once, if the script has switched this on
+with `GroupTimedLife(true)`. Neither being a hero nor the captain of the
+caster matters. If the unit is in the computer player's list of units of a
+town, it leaves it first (read, no case seen).
+
+Read in `c-SEA-4` at 275.018677 for the two units of a Mirror Image
+(SPEC-0040), 37960 and then 41395. Order for each: the unit is made (draw
+of the first check delay, draw of the name), entered in the computer
+player's lists, `stop` (851972), `stand` (851974), skills, items and
+attributes of the hero, buff, member of the captain, `stop`, `stand`. The
+start of this `stand` asks the captain as usual: 851986 on the captain unit,
+walk with reach 50. Both units walk although they are still hidden. Where
+the script's enter event falls was not measured.
+
 #### Which unit `RemoveInjuries` takes
 
 The call looks at the members of the caller's attack captain in member
@@ -2246,6 +2263,35 @@ Defend (`Adef`). Read in `c-SEA-4`, 235 .. 257 (vector
   damage, 30 percent chance to deflect, 0.3 for the speed); whether a
   footman of a human player has the reaction (most likely not, it needs the
   ability's automatic mark, which was set on all four footmen here).
+
+#### Computer heroes answer a hit with a spell
+
+Each ability of a unit under computer control has its own answer to a hit,
+most often none. For Mirror Image the tests are in SPEC-0040. Many other
+spells have one with conditions of their own, not studied: among them storm
+bolt, war stomp, chain lightning, shockwave, frost nova, carrion swarm,
+death coil, holy light, divine shield, blink, sleep, polymorph and the
+summons.
+
+Order of the steps at one hit, read in `c-SEA-4` at 274.217804 (ghoul 42894
+hits Blademaster 43647):
+
+1. the damage; the attacker's backswing starts;
+2. the answers of the unit's abilities, one after the other. The attack
+   ability is alerted (3.0 s) and keeps its target. Mirror Image gives the
+   order 852123, which ends the attack, so the hero has no target now;
+3. the call for help to the units near. The hero itself takes nothing, it
+   is casting;
+4. the captain is told of the attacker and runs its group step;
+5. the unit's pause of 0.5 s between two calls starts.
+
+So the captain is told **after** the spell order. Here it changes nothing:
+its target 43414 attacks and is nearer to its point (about 45) than 42894
+(about 316), and the other way to a new target, the target of its hero, is
+closed because the hero has none. At 275.197754 the hero is back, its own
+check takes 42894 and it tells the captain. Now the hero's target counts:
+42894 becomes the captain's target, 43414 the next one, and the group gets
+its order.
 
 ### Cancelling
 

@@ -69,6 +69,79 @@ order (tick `o`). Targets were footmen of `Player(15)` (not paused).
 - The images last `Dur` (60 s) and are illusions (`EVENT_PLAYER_UNIT_
   SUMMON` for each).
 
+Step by step, read in `c-SEA-4` (Blademaster 43647 of a computer player,
+level 1 of the spell, order at 274.217804; vectors
+`c-SEA-4.mirror-image-tracks-274.15-277.34.tsv` and
+`c-SEA-4.mirror-image-records-274.21-275.19.tsv`):
+
+- **The order** starts the cast point (0.3 s) and ends the running attack:
+  the hero has no attack target from here on. The order `stand` (851974)
+  waits behind the cast. Nothing is paid yet.
+- **The effect** (274.516266) takes the mana (240 -> 115), starts the
+  cooldown (3.0 s) and the hidden time (0.5 s), and leaves a visual effect
+  at the hero's place. The cast ends, the waiting `stand` starts. Then the
+  hero is hidden and cannot be hit: every order it has at that moment ends,
+  every unit that has it as its target drops it, and it takes no part in
+  the movement updates.
+- **While hidden** the hero regenerates without the parts from its
+  attributes: life 0.25 per second (1.15 before), mana 0 (0.8 before). They
+  are back at the return. Orders given in this time do nothing and make no
+  records (851988 and 851986 at 275.0), and none is kept for the return.
+- **The end of the hidden time** (275.018677): the draw of the place, then
+  `DataA + 1` units are made, all hidden, in the order of the places. One of
+  them stands in for the hero at the hero's place `k`. Each gets the hero's
+  present life and mana (540.42 of 550, 115 of 240), its attributes, its
+  shown facing, the image buff, and full regeneration. In the draw order
+  above, the draw of generator 2 is the delay of the unit's first check for
+  enemies (0.069255 s and 0.176268 s here) and the draw of the script
+  generator is its hero name.
+- The place formula held with the hero at (9008, 8430.505859) and the
+  heading of its movement 5.312389 (the shown facing, 5.2969 .. 5.3076,
+  gives the same cells): (9072, 8432) and (8880, 8304).
+- **Missiles.** After the last unit one missile per unit flies from the
+  hero's launch point to the unit's place, speed 1000 (`Missilespeed`), not
+  following it. A unit is shown when its missile arrives. The way of 64 to
+  37960 ended in the next tick (275.023651), the way of 167 to the stand-in
+  after 0.167 s (275.187805). So a way below 100, the first step of 0.1 s,
+  takes one tick (rule guessed from this one case).
+- **The return.** When the missile for the hero's place arrives, the
+  stand-in is removed and the hero is shown **where the stand-in is at that
+  moment**. The units can move while hidden: this stand-in had an order of
+  its captain and had walked from (8880, 8304) to (8910.746, 8268.037). A
+  stand-in without an order stays, so there the hero appears on the place of
+  the formula (guess; it agrees with the tests above). The hero keeps its
+  own heading (5.312389), not the stand-in's.
+- At the return the hero announces itself to the units around (SPEC-0019),
+  gets the order `stop` (851972), and its own check for enemies runs
+  0.01 s later.
+- Hits of the image 37960 took no life from the target.
+
+#### When a computer player's hero casts it
+
+The hero answers a hit. Every time an attack hits it, before the call for
+help and before its captain is told (SPEC-0027, "Computer heroes answer a
+hit with a spell"), these tests run in this order:
+
+1. there is an attacker, and the pause of this test (0.5 s, see 7) is over;
+2. the spell can be cast: learnt, cooldown over, enough mana;
+3. the attacker is visible to the hero's player;
+4. the attacker is an enemy (creeps too);
+5. mana is **full** (present = maximum): cast;
+6. life is at most **half** of the maximum: cast;
+7. otherwise, if an image of this hero is alive: nothing. If not, a pause
+   of 0.5 s starts, in which this test does not run, and the enemies within
+   **500** of the hero are counted: not dead, able to attack, no structures
+   and no workers (the last two are guessed from the flags). **3** or more:
+   cast.
+
+There is no random draw, no test of the hero's order or swing, and no
+switch of the AI script was seen, only that a computer controls the unit.
+
+In `c-SEA-4` the hit at 274.217804 is the first one on a computer
+Blademaster with this spell. It passed by step 5 (240 of 240). The hits at
+276.108063 and 276.948730 failed at step 2 (cooldown up to 277.516, mana
+115 below the cost 125). Steps 6 and 7 were read as rules, no case seen.
+
 ### Healing wave (`AOhw`, order `healingwave`, unit)
 
 - The first target is healed `DataA` (130) 50 ticks after the cast
@@ -99,6 +172,8 @@ order (tick `o`). Targets were footmen of `Player(15)` (not paused).
 2. Shockwave, hex, serpent wards, feral spirit, wind walk,
    reincarnation, endurance aura's attack speed.
 3. The placement of mirror images when a place is blocked.
+4. Mirror image: steps 6 and 7 of the computer hero's test (life, count of
+   enemies) in a running game, and which units the count leaves out.
 
 ## Sources
 

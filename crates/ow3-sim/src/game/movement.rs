@@ -4296,6 +4296,15 @@ fn slowed_speed(state: &State, h: u32, limit: u32) -> u32 {
     }
 }
 
+/// The speed unit `h` walks at, by its type, its auras and its slow.
+pub(super) fn unit_speed(state: &State, h: u32) -> u32 {
+    let Some(u) = state.unit(Some(h)) else {
+        return 0;
+    };
+    let base = state.data.units.get(&u.type_id).map_or(0, |t| t.speed);
+    slowed_speed(state, h, mul(base, super::auras::speed_factor(state, u)))
+}
+
 /// Walking unit `h` was just slowed: its agent is committed at its
 /// per-tick position and goes on at the slowed speed at once (SPEC-0037;
 /// c-SBG-1: ogre 3 at 2.899976, 270 -> 150).

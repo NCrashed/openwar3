@@ -2886,6 +2886,8 @@ pub struct CaptainAgent {
     pub(super) given: u64,
     /// Its captain's last order is the way home (`agent_home`).
     pub(super) homeward: bool,
+    /// The unit its walk keeps watch on (`agent_chases`).
+    watches: Option<u32>,
 }
 
 impl CaptainAgent {
@@ -3000,6 +3002,7 @@ pub(super) fn agent_order(
     agent.renew_at = RENEW_NEXT;
     agent.renewed = false;
     agent.homeward = false;
+    agent.watches = None;
 }
 
 /// Captain `key`'s group order of queue time `at` on its way to an attack
@@ -3615,12 +3618,13 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
     let turned = d.abs() <= AGENT_TURN;
     let velocity_before = agent.velocity;
+    let speed = agent_speed_behind(state, agent, goal, at);
     let (velocity, heading) = super::movement::agent_motion(
         agent.origin,
         velocity_before,
         heading_before,
         toward,
-        agent.speed,
+        speed,
         AGENT_TURN.to_bits(),
         AGENT_PROP_WINDOW.to_bits(),
     );
@@ -3750,6 +3754,34 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     let _ = key;
 }
 
+/// The speed of `agent` at `at` (cells) on its walk to `goal`: one that keeps watch on
+/// a slower unit walks at 0.95 of that unit's speed within its reach plus 4 cells of
+/// the goal (SPEC-0027, "Slower behind a slow target"; c-SEA-4: the Undead one at
+/// 180.5 behind peon 41863 at 271.636108).
+/// PROVISIONAL: a target that stands does not slow it.
+fn agent_speed_behind(state: &State, agent: &CaptainAgent, goal: [u32; 2], at: [u32; 2]) -> u32 {
+    let ahead = agent
+        .watches
+        .filter(|&t| {
+            state
+                .unit(Some(t))
+                .and_then(|u| u.movement)
+                .is_some_and(|m| m.velocity != [0, 0])
+        })
+        .map(|t| super::movement::unit_speed(state, t));
+    let Some(ahead) = ahead.filter(|&s| real(s) < real(agent.speed)) else {
+        return agent.speed;
+    };
+    let g = to_cells(goal);
+    let (dx, dy) = (real(sub(g[0], at[0])), real(sub(g[1], at[1])));
+    let limit = f32::from_bits(ow3_math::natives::sqrt(agent.reach_squared().to_bits())) + 4.0;
+    if dx * dx + dy * dy <= limit * limit {
+        mul(0.95f32.to_bits(), ahead)
+    } else {
+        agent.speed
+    }
+}
+
 impl CaptainAgent {
     /// Walking after its last update (SPEC-0025, "Group speed"; c-SEA-4: the
     /// ghouls at 270 at 202.278397 and 202.308334, the Undead agent standing to
@@ -3814,6 +3846,7 @@ pub(super) fn agent_chases(state: &mut State, key: i32, target: u32) {
     let cells = (200.0 + collision) / 32.0;
     if let Some(agent) = state.captain_agents.get_mut(&key) {
         agent.reach = cells * cells;
+        agent.watches = Some(target);
     }
 }
 

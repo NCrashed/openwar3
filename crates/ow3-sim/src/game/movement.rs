@@ -6038,6 +6038,16 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                                 if state.unit(Some(h)).is_some_and(|u| {
                                     u.attack.is_some_and(|a| a.target == target)
                                 }) => {}
+                            // Come within reach of its goal it stands to its cooldown's
+                            // end, wherever the target goes (c-SBJ-1: ogre 4 at
+                            // 12.480 .. 12.945, the Dreadlord off to 260).
+                            Some(_)
+                                if m.renew_stands
+                                    && in_range(
+                                        here,
+                                        relative(m.target, min),
+                                        add(reach, mul(collision_of(state, target), CELL)),
+                                    ) => {}
                             Some(left) if left > 0 => m.chase = Some(left - 1),
                             // The first search after the reaction delay;
                             // the renewal counts from here.
@@ -7734,9 +7744,11 @@ pub(super) fn chase(
     if let Some(m) = u.movement.as_mut() {
         match renew_at {
             // Right after the swing: a new goal with an update standing at
-            // `renew_at`.
+            // `renew_at`. Before it the goal is renewed as in any chase, 17 updates
+            // after its first one (c-SEA-4: the Crypt Lord, walking from 278.958374,
+            // at 279.465759, its cooldown ending at 279.627106).
             Some(r) => {
-                m.chase = Some(u32::MAX);
+                m.chase = Some(countdown(here, relative(at, min)) + 1);
                 m.renew_at = Some(r);
                 m.renew_stands = true;
                 m.follow_check = true;

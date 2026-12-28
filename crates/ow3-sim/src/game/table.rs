@@ -260,6 +260,8 @@ pub struct ObjectTable {
     /// Parts retained between that building's unit layout and construction
     /// layout: a computer-tail part, then the start and event objects.
     ai_construction_tail: Option<u32>,
+    /// Two records of an Undead item shop let go last at its construction's start.
+    ai_shop_parts: Vec<u32>,
     ai_construction_start: Option<[u32; 2]>,
     ai_wisp_construction_tail: Vec<u32>,
     ai_supply_construction_tail: Vec<u32>,
@@ -504,6 +506,7 @@ impl ObjectTable {
             summon_made: false,
             summon_joins: Vec::new(),
             ai_construction_tail: None,
+            ai_shop_parts: Vec::new(),
             ai_construction_start: None,
             ai_wisp_construction_tail: Vec::new(),
             ai_supply_construction_tail: Vec::new(),
@@ -2248,6 +2251,9 @@ fn computer_tail(state: &mut super::State, h: u32, owner: i32, type_id: i32, bui
             }
         }
         state.table.ai_construction_tail = tail.get(10).copied();
+        if !state.table.ai_shop_parts.is_empty() {
+            state.table.ai_shop_parts.extend(tail.get(3).copied());
+        }
         return;
     }
     if building && roots {
@@ -2603,6 +2609,17 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
     } else {
         0
     };
+    // An Undead item shop its AI builds has four more, two of them let go last at the
+    // construction's start (c-SEA-4: the Tomb of Relics 39331, 110874 .. at 274.337189,
+    // 110882 its own, 110890 of the computer player's tail).
+    // PROVISIONAL: read on this one; what they are is not read.
+    let shop = state.table.ai_constructing
+        && state
+            .data
+            .units
+            .get(&type_id)
+            .is_some_and(|t| t.building && t.sells_items);
+    let more = more + if shop { 4 } else { 0 };
     let at = |k: usize| {
         let k = if k >= 15 { k + more } else { k };
         let hero = if k >= 22 { k + extra } else { k };
@@ -2633,6 +2650,9 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
     let mut entries = state
         .table
         .take_n(tick, count + usize::from(by_night), "map start: unit");
+    if shop {
+        state.table.ai_shop_parts = entries.get(17).copied().into_iter().collect();
+    }
     if by_night {
         let rate = entries.remove(10);
         state.table.day.push(rate);
@@ -7985,6 +8005,34 @@ pub(super) fn attacker_lost(state: &mut super::State, h: u32, dead: u32) {
     }
 }
 
+/// Hero `hidden` can no longer be a target: the members of attack captains on it keep
+/// the two tasks of their attack to their next walk, the last first (c-SEA-4: ghoul
+/// 42894, 110229 and 110228 at its backswing's end, 274.655640).
+/// PROVISIONAL: read on this one, in its backswing.
+pub(super) fn hidden_target_lost(state: &mut super::State, hidden: u32) {
+    for h in state.units.clone() {
+        if attack_target_of(state, h) != Some(hidden)
+            || captain_key(state, h).is_none_or(|k| k < ATTACK_CAPTAIN)
+        {
+            continue;
+        }
+        let on_point = super::movement::attack_check_due(state, h).is_some();
+        if let Some(e) = entries(state, h) {
+            let mut tasks = std::mem::take(&mut e.captain_tasks);
+            // Its target's record goes at once (110517 at 274.516357).
+            let target = (tasks.len() == 3).then(|| tasks.pop()).flatten();
+            e.lost_later.extend(tasks.into_iter().rev());
+            // Back on its captain's attack to the point, it takes its next target as
+            // from there, with no reaction delay (111009 .. 111015 at 274.665497).
+            e.captain_point = on_point;
+            e.order_check |= on_point;
+            if let Some(t) = target {
+                state.table.defer(t, "captain: target hidden");
+            }
+        }
+    }
+}
+
 /// The end of attacker `h`'s handling at a death (`attacker_lost`).
 pub(super) fn attacker_done(state: &mut super::State, h: u32) {
     // Its attack on the dead unit is over.
@@ -8205,6 +8253,71 @@ pub(super) fn mirror_copy(state: &mut super::State, unit: u32) {
     state.table.copies.insert(unit, kept);
 }
 
+/// A copy `unit` of a computer player's hero is made by its Mirror Image: 53 records, 23
+/// kept to its removal; then it joins its player's attack captain, whose `move` to the
+/// captain it gets, hidden still (SPEC-0040; SPEC-0027, "Units with timed life join the
+/// attack captain"; c-SEA-4: 37960 and 41395 at 275.018677, 111115 .. 111183 and 111184 ..
+/// 111252).
+/// PROVISIONAL: the script's switch for it (`GroupTimedLife`) is taken as on.
+pub(super) fn mirror_copy_joins(state: &mut super::State, unit: u32, key: i32) {
+    let tick = state.table.now;
+    let o = state.table.take_n(tick, 53, "Mirror Image: copy");
+    for k in [
+        17, 18, 23, 22, 29, 34, 33, 32, 31, 30, 28, 36, 35, 19, 20, 38, 39, 27, 45, 50, 49, 48, 47,
+        46, 44, 52, 51,
+    ] {
+        state.table.defer(o[k], "Mirror Image: copy");
+    }
+    // In the order they go at the stand-in's removal (111208 .. at 275.187897).
+    let kept = [
+        24, 25, 43, 42, 37, 40, 41, 10, 11, 26, 21, 16, 15, 14, 13, 12, 8, 7, 6, 5, 4, 9, 2, 3, 1, 0,
+    ]
+    .map(|k| o[k])
+    .to_vec();
+    state.table.copies.insert(unit, kept);
+    state.table.captain_members.entry(key).or_default().insert(0, unit);
+    let record = state.table.take(tick, "captain: member record");
+    if let Some(e) = entries(state, unit) {
+        e.captain_cleanup = vec![record];
+    }
+    state.portal_waiting.insert(unit, (key, true));
+    portal_order_starts(state, unit);
+    // Its reach is 50 (c-SEA-4: both walk from 400 and 430 away).
+    if state.captain_walkers.contains_key(&unit) {
+        state.captain_walkers.insert(unit, super::movement::BACK_REACH);
+    }
+}
+
+/// The stand-in `h` of a Mirror Image leaves its captain's group with its order; its
+/// walk goes at the next update (c-SEA-4: 111243 .. 111237, later 111252, 111251).
+fn stand_in_leaves(state: &mut super::State, h: u32) {
+    for members in state.table.captain_members.values_mut() {
+        members.retain(|&m| m != h);
+    }
+    for members in state.table.attack_members.values_mut() {
+        members.retain(|&m| m != h);
+    }
+    state.table.captain_in_range.remove(&h);
+    state.table.captain_counted.remove(&h);
+    state.captain_walkers.remove(&h);
+    let Some((order, record, walk)) = entries(state, h).map(|e| {
+        (
+            std::mem::take(&mut e.order),
+            std::mem::take(&mut e.captain_cleanup),
+            std::mem::take(&mut e.walk),
+        )
+    }) else {
+        return;
+    };
+    for e in order.into_iter().rev().chain(record) {
+        state.table.defer(e, "captain call: kept");
+    }
+    let next = super::movement::next_update_tick(state);
+    for e in walk {
+        state.table.late_frees.push((next, e));
+    }
+}
+
 /// Unit `h` died of the hit that stunned it: the stun's missile objects
 /// go at the tick its stun would have ended (c-SAK-1: gnoll 17, killed by
 /// the bolt of 7981, its objects freed at 8981).
@@ -8266,32 +8379,31 @@ pub(super) fn mirror_hero_back(state: &mut super::State, h: u32, stand_in: u32) 
         }
     }
     let level = state.table.take_n(tick, 2, "hero level");
-    let last = state.table.take(tick, "Mirror Image: hero placed");
-    let record2 = state.table.take(tick, "order record");
-    let order = state.table.take_n(tick, 5, "order objects");
     let mana = state
         .unit(Some(h))
         .map_or(0.0, |u| f32::from_bits(u.mana.value()));
-    let effect = entries(state, h).and_then(|e| {
+    if let Some(e) = entries(state, h) {
         e.level = level;
         // Made anew the last first (c-SAK-1: the Blademaster's Wind Walk
         // watch is 5608, made after his Mirror Image's 5607).
         for (&cost, &w) in costs.iter().rev().zip(&watches) {
             e.mana_watches.push((cost, w, mana >= cost as f32));
         }
-        e.mirror_effect.take()
-    });
+    }
     for (&cost, &w) in costs.iter().rev().zip(&watches) {
         if mana < cost as f32 {
             watch_scheduled(state, h, w);
         }
     }
     state.table.defer(record, "order record");
+    stand_in_leaves(state, stand_in);
     for &e in [p[4], p[3], p[2]].iter() {
         state.table.defer(e, "Mirror Image: hero placed");
     }
     let copy = state.table.copies.remove(&stand_in).unwrap_or_default();
-    let (a, b) = copy.split_at(copy.len().min(5));
+    // A computer player's has nine before the second of the placing (`mirror_copy_joins`).
+    let first = if copy.len() > 24 { 9 } else { 5 };
+    let (a, b) = copy.split_at(copy.len().min(first));
     for &e in a {
         state.table.defer(e, "Mirror Image: copy");
     }
@@ -8300,6 +8412,17 @@ pub(super) fn mirror_hero_back(state: &mut super::State, h: u32, stand_in: u32) 
         state.table.defer(e, "Mirror Image: copy");
     }
     state.table.defer(p[0], "Mirror Image: hero placed");
+}
+
+/// Hero `h`, back from its Mirror Image and told to the units round it, gets a `stop`:
+/// the order, its record and 5 objects, freed 0.0001 s later, then the effect's object
+/// (c-SAK-1: 7297; c-SEA-4: 111333 .. 111339 at 275.187805).
+pub(super) fn mirror_hero_stops(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let last = state.table.take(tick, "Mirror Image: hero placed");
+    let record2 = state.table.take(tick, "order record");
+    let order = state.table.take_n(tick, 5, "order objects");
+    let effect = entries(state, h).and_then(|e| e.mirror_effect.take());
     state.table.defer(record2, "order record");
     for &e in order.iter().rev() {
         state.table.defer(e, "order objects");
@@ -10393,6 +10516,9 @@ pub(super) fn construction_rest(state: &mut super::State, h: u32, building: u32,
         }
         state.table.defer(timer[2], "AI construction: timer");
         state.table.defer(timer[1], "AI construction: timer");
+        for entry in std::mem::take(&mut state.table.ai_shop_parts).into_iter().rev() {
+            state.table.defer(entry, "AI construction: shop");
+        }
         // Its work order and the order's parts stay with the building to
         // its finish (c-SEA-1: the Crypt's 12633 .. 12637, freed at
         // 61.354496).

@@ -2635,7 +2635,6 @@ fn mirror_image(s: &mut State, h: u32, ability: i32, n: &crate::data::AbilityLev
     }
     movement::stop(s, h);
     target_dropped(s, h);
-    movement::target_died(s, h);
     let missile_speed = s
         .data
         .abilities
@@ -2653,6 +2652,9 @@ fn mirror_image(s: &mut State, h: u32, ability: i32, n: &crate::data::AbilityLev
         made: Vec::new(),
         hero_place: 0,
     });
+    // Away from now on, for the attackers that drop it.
+    super::table::hidden_target_lost(s, h);
+    movement::target_died(s, h);
 }
 
 /// Hero `h`, standing, has no order and no target any more; it keeps its heading.
@@ -2669,6 +2671,15 @@ fn target_dropped(s: &mut State, h: u32) {
 /// Whether hero `h` is hidden by its Mirror Image.
 pub(super) fn mirror_away(s: &State, h: u32) -> bool {
     s.mirrors.iter().any(|m| m.hero == h) && s.unit(Some(h)).is_some_and(|u| u.hidden)
+}
+
+/// Whether `player` is a computer.
+fn computer(s: &State, player: i32) -> bool {
+    player < super::creeps::CREEPS
+        && s.setup
+            .slots
+            .get(player as usize)
+            .is_some_and(|p| p.controller == super::players::CONTROL_COMPUTER)
 }
 
 /// Radius round a hit hero in which its enemies are counted, and their number for a
@@ -2690,12 +2701,7 @@ pub(super) fn hit_answered(s: &mut State, h: u32, attacker: u32, at: u32) {
         return;
     };
     let owner = u.owner;
-    let computer = owner < super::creeps::CREEPS
-        && s.setup
-            .slots
-            .get(owner as usize)
-            .is_some_and(|p| p.controller == super::players::CONTROL_COMPUTER);
-    if !computer || real(at) < real(u.entries.spell_answer_until) {
+    if !computer(s, owner) || real(at) < real(u.entries.spell_answer_until) {
         return;
     }
     let (x, y, type_id) = (real(u.x), real(u.y), u.type_id);
@@ -2771,6 +2777,7 @@ fn mirrors(s: &mut State) {
             if k == m.hero_place {
                 super::table::mirror_hero_back(s, m.hero, unit);
                 mirror_hero_back(s, m.hero, unit);
+                super::table::mirror_hero_stops(s, m.hero);
                 s.summons.push((m.hero, unit));
             } else {
                 if let Some(Object::Unit(u)) = s.objects.get_mut(&unit) {
@@ -2806,6 +2813,7 @@ fn mirror_appear(s: &mut State, m: &mut Mirror) {
     let r = s.game_random[MIRROR_PLACE].step();
     m.hero_place = ((u64::from(r) * u64::from(n)) >> 32) as usize;
     let lasts = super::attack::ticks(m.numbers.duration);
+    let clock = s.move_clock;
     let facing = super::facing::to_degrees(hero.facing);
     // The missiles leave from the hero's launch point (`launchY` ahead,
     // `launchX` to the right), floored to whole units (c-SAK-1: from
@@ -2839,7 +2847,9 @@ fn mirror_appear(s: &mut State, m: &mut Mirror) {
         }
         if let Some(Object::Unit(u)) = s.objects.get_mut(&e) {
             u.hidden = true;
-            u.next_acquire = add(m.appear_q, mul(u.acquire_phase, 0x3F00_0000));
+            // Its first check counts from the clock of this tick (c-SEA-4: 275.087932
+            // and 275.194945, made at 275.018677).
+            u.next_acquire = add(clock, mul(u.acquire_phase, 0x3F00_0000));
             u.illusion = Some(Illusion {
                 dealt: m.numbers.data[1],
                 taken: m.numbers.data[2],
@@ -2859,7 +2869,12 @@ fn mirror_appear(s: &mut State, m: &mut Mirror) {
         s.timed_life.push((tick + lasts + SUMMON_OVER, e));
         let at = s.table.now;
         s.table_at(m.appear_q);
-        super::table::mirror_copy(s, e);
+        // A computer player's joins its attack captain, whatever its hero's (SPEC-0027).
+        if computer(s, hero.owner) {
+            super::table::mirror_copy_joins(s, e, hero.owner + super::table::ATTACK_CAPTAIN);
+        } else {
+            super::table::mirror_copy(s, e);
+        }
         s.table.now = at;
         let (dx, dy) = (
             f32::from_bits(sub(place[0], launch[0])),
@@ -2890,9 +2905,19 @@ fn mirror_appear(s: &mut State, m: &mut Mirror) {
 /// shows again, the stand-in goes, and his target checks start again with
 /// 0.01 s (SPEC-0040; c-SAK-1: 7298).
 fn mirror_hero_back(s: &mut State, hero: u32, stand_in: u32) {
-    let at = s.unit(Some(stand_in)).map(|u| [u.x, u.y]);
     let now = s.move_clock;
+    // Where the stand-in is now: a computer player's walks to its captain, hidden
+    // (c-SEA-4: 41395 from (8880, 8304) to (8910.746, 8268.037)).
+    let min = [s.world_bounds[0], s.world_bounds[1]];
+    let at = s.unit(Some(stand_in)).map(|u| match u.movement {
+        Some(m) if m.velocity != [0, 0] => movement::absolute(m.position(now), min),
+        _ => [u.x, u.y],
+    });
     if let (Some(at), Some(Object::Unit(u))) = (at, s.objects.get_mut(&hero)) {
+        // The hero keeps its own heading.
+        u.facing = u.movement.map_or(u.facing, |m| m.heading);
+        u.movement = None;
+        u.rel = Some(movement::relative(at, min));
         u.x = at[0];
         u.y = at[1];
         u.hidden = false;
@@ -2909,6 +2934,11 @@ fn mirror_hero_back(s: &mut State, hero: u32, stand_in: u32) {
     super::obstacles::died(s, stand_in);
     s.objects.remove(&stand_in);
     s.units.retain(|&u| u != stand_in);
+    // It can be attacked again (SPEC-0019; c-SEA-4: ghoul 42894 leaves burrow 41919
+    // for it at 275.187805).
+    s.arriving = Some(hero);
+    movement::announced(s, hero, now);
+    s.arriving = None;
 }
 
 /// The game generator of the hero's place among Mirror Image's places

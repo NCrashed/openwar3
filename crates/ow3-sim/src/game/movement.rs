@@ -176,7 +176,7 @@ pub(super) fn ordered_before_update(state: &mut State, h: u32) {
 pub(super) const CELL: u32 = 0x3D00_0000;
 /// The arrival radius of a walk back to an acquisition's point in cells
 /// (1.5625, 50 world units).
-const BACK_REACH: u32 = 0x3FC8_0000;
+pub(super) const BACK_REACH: u32 = 0x3FC8_0000;
 /// The arrival radius of a point move in cells (0.49, 15.68 world units).
 const ARRIVAL: u32 = 0x3EFA_E148;
 /// The reach of the group order on the captain unit (SPEC-0027), in
@@ -8257,7 +8257,9 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         .units
         .iter()
         .copied()
-        .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.alive))
+        // A hero hidden by its Mirror Image is no target either (c-SEA-4: 43647, let go
+        // by ghoul 42894, whose check of 274.665497 takes burrow 41919).
+        .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.alive) && !super::cast::mirror_away(state, h))
         .collect();
     let mut starts = state.acquire_starts;
     // (expiry, start number, unit, check).
@@ -8934,7 +8936,12 @@ pub(super) fn announced(state: &mut State, h: u32, at: u32) {
         }
         alert(state, r, at);
         if super::table::captain_member_call_takes(state, r, h) {
+            // Its attack-move lies below the new attack, with its check timer
+            // (c-SEA-4: 42894's checks at 273.387085 and 274.386932 on the timer of
+            // 271.884827, its walk on and its check once the hero is hidden).
+            let below = state.unit(Some(r)).and_then(|u| u.attack_move);
             super::table::captain_member_call_answered(state, r, h);
+            set_attack_move(state, r, below);
         }
     }
 }
@@ -9736,6 +9743,9 @@ fn retaliate_hit(
     let now = real_of(state.event_time.unwrap_or_else(|| state.timers.time()));
     let swinging_back = |u: &super::Unit| real_of(u.backswing_end) > now;
     let answers = |h: u32| match state.objects.get(&h) {
+        // A hero hidden by its Mirror Image hears no call (c-SEA-4: 43647, burrow 41919
+        // hit beside it at 274.958984).
+        _ if super::cast::mirror_away(state, h) => false,
         // An Orc Burrow has its own attack (SPEC-0055; c-SEA-4: 41919, hit by
         // beetle 43808 at 255.647415).
         Some(Object::Unit(u)) if super::burrow::is_burrow(u.type_id) => false,
@@ -9781,6 +9791,7 @@ fn retaliate_hit(
     // the check after the backswing (SPEC-0019, "During such a backswing";
     // c-SAK-1: gnoll 17 at 4766).
     let records = |h: u32| match state.objects.get(&h) {
+        _ if super::cast::mirror_away(state, h) => false,
         Some(Object::Unit(u)) => {
             u.alive
                 && swinging_back(u)

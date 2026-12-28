@@ -1553,6 +1553,11 @@ pub struct UnitEntries {
     /// Its Mirror Image's effect object and the costs of the mana watches
     /// it gave up when hidden (`mirror_effect`).
     pub mirror_effect: Option<u32>,
+    /// Hidden, it had a watch for items near it (`mirror_order_over`).
+    pub hidden_items: bool,
+    /// Until then a hit does not start the test for its spell (SPEC-0040, "When a
+    /// computer player's hero casts it").
+    pub spell_answer_until: u32,
     pub hidden_watches: Vec<i32>,
     /// Its order is one of the game (a creep's return home).
     pub game_order: bool,
@@ -6370,30 +6375,7 @@ pub(super) fn spell_point_ordered(state: &mut super::State, h: u32, at_once: boo
     // 181.102432, 80432, 80434, 80256 .. 80191, then 80449).
     let ai = std::mem::take(&mut state.table.ai_spell_order);
     if ai {
-        let old = entries(state, h).map(|e| {
-            let mut cleanup = std::mem::take(&mut e.captain_cleanup);
-            let first = (!cleanup.is_empty()).then(|| cleanup.remove(0));
-            let current = e.current.take();
-            let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks).into_iter().rev().collect();
-            e.captain_attack = false;
-            e.captain_point = false;
-            (first, current.into_iter().chain(tasks).chain(cleanup).collect::<Vec<u32>>())
-        });
-        // The order's own go from the newest (c-SEA-4: 83264 .. 83259 at
-        // 191.600693).
-        let mut kept = entries(state, h).map(|e| std::mem::take(&mut e.order)).unwrap_or_default();
-        kept.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
-        if let Some(e) = entries(state, h) {
-            e.order = kept;
-        }
-        let (first, rest) = old.unwrap_or_default();
-        if let Some(f) = first {
-            state.table.defer(f, "AI spell: captain record");
-        }
-        state.table.defer(record, "order record");
-        for e in rest {
-            state.table.defer(e, "AI spell: captain record");
-        }
+        ai_spell_old_order(state, h, record);
     } else {
         state.table.defer(record, "order record");
     }
@@ -6421,6 +6403,35 @@ pub(super) fn spell_point_ordered(state: &mut super::State, h: u32, at_once: boo
         if let Some(e) = entries(state, h) {
             e.order.push(extra);
         }
+    }
+}
+
+/// The captain's records of hero `h` go at a spell its player's AI orders, with the new
+/// order's `record` (`spell_point_ordered`).
+fn ai_spell_old_order(state: &mut super::State, h: u32, record: u32) {
+    let old = entries(state, h).map(|e| {
+        let mut cleanup = std::mem::take(&mut e.captain_cleanup);
+        let first = (!cleanup.is_empty()).then(|| cleanup.remove(0));
+        let current = e.current.take();
+        let tasks: Vec<u32> = std::mem::take(&mut e.captain_tasks).into_iter().rev().collect();
+        e.captain_attack = false;
+        e.captain_point = false;
+        (first, current.into_iter().chain(tasks).chain(cleanup).collect::<Vec<u32>>())
+    });
+    // The order's own go from the newest (c-SEA-4: 83264 .. 83259 at
+    // 191.600693).
+    let mut kept = entries(state, h).map(|e| std::mem::take(&mut e.order)).unwrap_or_default();
+    kept.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+    if let Some(e) = entries(state, h) {
+        e.order = kept;
+    }
+    let (first, rest) = old.unwrap_or_default();
+    if let Some(f) = first {
+        state.table.defer(f, "AI spell: captain record");
+    }
+    state.table.defer(record, "order record");
+    for e in rest {
+        state.table.defer(e, "AI spell: captain record");
     }
 }
 
@@ -7071,7 +7082,14 @@ pub(super) fn immediate_ordered(state: &mut super::State, h: u32) {
     let tick = state.table.now;
     let order = state.table.take(tick, "script immediate order");
     let record = state.table.take(tick, "order record");
-    state.table.defer(record, "order record");
+    // Ordered by its player's AI, the order that waits behind the cast is one record
+    // more (SPEC-0040; c-SEA-4: 110852 .. 110863 at 274.217804).
+    let ai = std::mem::take(&mut state.table.ai_spell_order);
+    if ai {
+        ai_spell_old_order(state, h, record);
+    } else {
+        state.table.defer(record, "order record");
+    }
     order_ended(state, h);
     let ability = state.table.take_n(tick, 9, "spell ability: order start");
     for &e in ability[4..].iter().rev() {
@@ -7079,6 +7097,9 @@ pub(super) fn immediate_ordered(state: &mut super::State, h: u32) {
     }
     let mut kept: Vec<u32> = ability[..4].iter().rev().copied().collect();
     kept.push(order);
+    if ai {
+        kept.push(state.table.take(tick, "AI spell: order"));
+    }
     if let Some(e) = entries(state, h) {
         e.order = kept;
     }
@@ -8079,6 +8100,7 @@ pub(super) fn spell_effect_event(state: &mut super::State, h: u32) {
 /// PROVISIONAL: what the hero takes at its return is not read.
 pub(super) fn mirror_effect(state: &mut super::State, h: u32, cost: i32) {
     let tick = state.table.now;
+    let ai = state.ai_spell_casters.remove(&h);
     spell_effect_event(state, h);
     let Some(mana) = state
         .unit(Some(h))
@@ -8104,6 +8126,7 @@ pub(super) fn mirror_effect(state: &mut super::State, h: u32, cost: i32) {
     if let Some(&first) = new.first() {
         state.table.defer(first, "unit state: limit watch");
     }
+    let started = if ai { mirror_order_over(state, h) } else { Vec::new() };
     order_ended(state, h);
     for &e in new.iter().skip(1) {
         state.table.defer(e, "unit state: limit watch");
@@ -8125,6 +8148,40 @@ pub(super) fn mirror_effect(state: &mut super::State, h: u32, cost: i32) {
     for e in level.unwrap_or_default() {
         state.table.defer(e, "hero level");
     }
+    for e in started {
+        state.table.defer(e, "attack regiven");
+    }
+}
+
+/// The order of hero `h`'s Mirror Image that its player's AI gave ends: the order that
+/// waited starts, a task, and asks the captain, whose attack starts and ends with the
+/// hero hidden. Its walk goes at the next update; its kept records, given back, after
+/// the parts of the hero's level (SPEC-0040; c-SEA-4: 110951 .. 110966 at 274.516266).
+/// PROVISIONAL: read on a hero in its captain's inner range.
+fn mirror_order_over(state: &mut super::State, h: u32) -> Vec<u32> {
+    let tick = state.table.now;
+    let mut old = entries(state, h).map(|e| std::mem::take(&mut e.order)).unwrap_or_default();
+    let waited = old.pop();
+    let task = state.table.take(tick, "cast end: task");
+    let transient = captain_attack_given(state, h).unwrap_or_default();
+    for e in old.into_iter().chain([task]).chain(waited).chain(transient.into_iter().rev()) {
+        state.table.defer(e, "order end");
+    }
+    // The watch for items near it goes too, made again at the return.
+    if let Some(watch) = entries(state, h).and_then(|e| {
+        e.hidden_items = e.made_kept.is_some();
+        e.made_kept.take()
+    }) {
+        state.table.defer(watch, "unit state: item watch");
+    }
+    let (kept, walk) = entries(state, h)
+        .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
+        .unwrap_or_default();
+    let next = state.ticks + 6;
+    for e in walk {
+        state.table.late_frees.push((next, e));
+    }
+    kept.into_iter().rev().collect()
 }
 
 /// A copy `unit` of a hero is made by its Mirror Image (c-SAK-1: the
@@ -8202,6 +8259,12 @@ pub(super) fn mirror_hero_back(state: &mut super::State, h: u32, stand_in: u32) 
     let watches = state
         .table
         .take_n(tick, costs.len(), "unit state: limit watch");
+    if entries(state, h).is_some_and(|e| std::mem::take(&mut e.hidden_items)) {
+        let watch = state.table.take(tick, "unit state: item watch");
+        if let Some(e) = entries(state, h) {
+            e.made_kept = Some(watch);
+        }
+    }
     let level = state.table.take_n(tick, 2, "hero level");
     let last = state.table.take(tick, "Mirror Image: hero placed");
     let record2 = state.table.take(tick, "order record");
@@ -11567,6 +11630,9 @@ fn captain_offer_taken(state: &super::State, h: u32) -> bool {
 /// A hero on its Town Portal keeps the order waiting, as one record in the old one's
 /// place (c-SEA-4: 109190 for 108901, 109241 for 109190 at 269.000092).
 fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32, left: bool) {
+    if super::cast::mirror_away(state, h) {
+        return;
+    }
     let ports = state
         .unit(Some(h))
         .and_then(|u| u.casting)
@@ -11601,6 +11667,11 @@ fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32, 
 /// PROVISIONAL: the kept records go with the captain's next group order
 /// (183.108353), not built.
 fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32, left: bool) {
+    // Hidden by its Mirror Image it takes the order without a record, and it is over
+    // at its return (SPEC-0040; c-SEA-4: 43647 at 275.000000).
+    if super::cast::mirror_away(state, h) {
+        return;
+    }
     let min = [state.world_bounds[0], state.world_bounds[1]];
     // Its agent's place at the call (c-SEA-4: (2822.268, -8172.485) at
     // 197.0).
@@ -12978,6 +13049,8 @@ fn members_within(
     let members = state.table.captain_members.get(&key).into_iter().flatten();
     members
         .copied()
+        // Nor one hidden (c-SEA-4: 43647 left both ranges at 275.000000).
+        .filter(|&h| !super::cast::mirror_away(state, h))
         .filter(|&h| {
             let size = state
                 .unit(Some(h))

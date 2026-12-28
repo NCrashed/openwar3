@@ -289,7 +289,7 @@ const FACING_SITE: u32 = 0x3E4C_CCCD;
 pub struct Moving {
     pub(super) order: Order,
     /// The id `GetUnitCurrentOrder` gives.
-    order_id: i32,
+    pub(super) order_id: i32,
     /// The point walked to (for an attack, where the target stood at the
     /// last update).
     target: [u32; 2],
@@ -9526,6 +9526,7 @@ pub(super) fn retaliate(
         super::burrow::told(state, victim, attacker, at, at);
         super::burrow::hit(state, victim, attacker, at);
         alert(state, victim, at);
+        super::cast::hit_answered(state, victim, attacker, at);
     }
     retaliate_hit(state, victim, attacker, impact);
     // The creeps the hit wakes round its victim, each after the one before:

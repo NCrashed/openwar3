@@ -725,12 +725,7 @@ pub(super) fn start(state: &mut State, h: u32, tick: u64) {
         // The tick that holds its queue time, the drift of the clock counted
         // (c-SEA-4: 273.277649).
         let end = add(state.event_time.unwrap_or_else(|| state.timers.time()), point);
-        let (mut at, mut clock) = (tick, add(state.move_clock, crate::timers::TICK));
-        while f32::from_bits(clock) < f32::from_bits(end) {
-            at += 1;
-            clock = add(clock, crate::timers::TICK);
-        }
-        at
+        tick_of(state, end)
     } else if exact - exact.floor() > 0.01 {
         tick + exact.ceil() as u64
     } else {
@@ -2629,7 +2624,6 @@ fn mirror_places(x: u32, y: u32, f: u32, n: u32, distance: u32) -> Vec<[u32; 2]>
 /// checks stopped, its attackers dropping it; the units come DataD later
 /// (SPEC-0040; c-SAK-1: effect 7162, units 7262).
 fn mirror_image(s: &mut State, h: u32, ability: i32, n: &crate::data::AbilityLevel, effect_q: u32) {
-    let tick = s.ticks;
     super::table::mirror_effect(s, h, n.cost);
     if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
         u.hidden = true;
@@ -2640,21 +2634,121 @@ fn mirror_image(s: &mut State, h: u32, ability: i32, n: &crate::data::AbilityLev
         u.life.hide(crate::data::attribute_regen(u.strength));
     }
     movement::stop(s, h);
+    target_dropped(s, h);
     movement::target_died(s, h);
     let missile_speed = s
         .data
         .abilities
         .get(&ability)
         .map_or(0, |a| a.missile_speed);
+    // In the tick that holds the end of the hidden time (c-SEA-4: 275.018677 after the
+    // effect of 274.516266).
+    let appear_q = add(effect_q, n.data_d);
     s.mirrors.push(Mirror {
         hero: h,
-        appear: tick + super::attack::ticks(n.data_d),
-        appear_q: add(effect_q, n.data_d),
+        appear: tick_of(s, appear_q),
+        appear_q,
         numbers: *n,
         missile_speed,
         made: Vec::new(),
         hero_place: 0,
     });
+}
+
+/// Hero `h`, standing, has no order and no target any more; it keeps its heading.
+fn target_dropped(s: &mut State, h: u32) {
+    if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
+        u.attack_move = None;
+        if let Some(m) = u.movement.as_mut() {
+            m.order = movement::Order::Point;
+            m.order_id = 0;
+        }
+    }
+}
+
+/// Whether hero `h` is hidden by its Mirror Image.
+pub(super) fn mirror_away(s: &State, h: u32) -> bool {
+    s.mirrors.iter().any(|m| m.hero == h) && s.unit(Some(h)).is_some_and(|u| u.hidden)
+}
+
+/// Radius round a hit hero in which its enemies are counted, and their number for a
+/// Mirror Image.
+const ANSWER_RADIUS: f32 = 500.0;
+const ANSWER_ENEMIES: usize = 3;
+/// Seconds between two counts.
+const ANSWER_PAUSE: f32 = 0.5;
+
+/// A computer player's hero `h`, hit by `attacker` at `at`, answers with Mirror Image
+/// before its call for help and its captain (SPEC-0040, "When a computer player's hero
+/// casts it"; c-SEA-4: 43647 at 274.217804, its mana full).
+/// PROVISIONAL: the cases of life and of three enemies are not read in a game, nor which
+/// units the count leaves out; the answers of other spells are not built.
+pub(super) fn hit_answered(s: &mut State, h: u32, attacker: u32, at: u32) {
+    let real = f32::from_bits;
+    let Some(u) = s.unit(Some(h)).filter(|u| u.alive && is_hero(u.type_id) && u.casting.is_none())
+    else {
+        return;
+    };
+    let owner = u.owner;
+    let computer = owner < super::creeps::CREEPS
+        && s.setup
+            .slots
+            .get(owner as usize)
+            .is_some_and(|p| p.controller == super::players::CONTROL_COMPUTER);
+    if !computer || real(at) < real(u.entries.spell_answer_until) {
+        return;
+    }
+    let (x, y, type_id) = (real(u.x), real(u.y), u.type_id);
+    let full = real(u.mana.value()) >= real(u.mana.max);
+    let weak = real(u.life.value()) <= real(u.life.max) * 0.5;
+    let Some((ability, level, _, _)) = ability_for(s, h, "mirrorimage") else {
+        return;
+    };
+    if !ready(s, h, ability, level)
+        || !super::fog::unit_visible(s, attacker, owner)
+        || !s.unit(Some(attacker)).is_some_and(|a| movement::enemies(s, owner, a.owner))
+    {
+        return;
+    }
+    if !full && !weak {
+        let image = s.units.iter().any(|&o| {
+            s.unit(Some(o)).is_some_and(|o| {
+                o.alive && o.illusion.is_some() && o.owner == owner && o.type_id == type_id
+            })
+        });
+        if image {
+            return;
+        }
+        if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
+            u.entries.spell_answer_until = add(at, ANSWER_PAUSE.to_bits());
+        }
+        let near = s
+            .units
+            .iter()
+            .filter_map(|&o| s.unit(Some(o)))
+            .filter(|o| {
+                let (dx, dy) = (real(o.x) - x, real(o.y) - y);
+                o.alive
+                    && !o.hidden
+                    && movement::enemies(s, owner, o.owner)
+                    && dx * dx + dy * dy <= ANSWER_RADIUS * ANSWER_RADIUS
+                    && s.data
+                        .units
+                        .get(&o.type_id)
+                        .is_some_and(|t| t.weapon.is_some() && !t.building && !t.worker)
+            })
+            .count();
+        if near < ANSWER_ENEMIES {
+            return;
+        }
+    }
+    s.table.ai_spell_order = true;
+    let cast = immediate_order(s, h, "mirrorimage") == Some(true);
+    s.table.ai_spell_order = false;
+    if cast {
+        s.ai_spell_casters.insert(h);
+        target_dropped(s, h);
+    }
 }
 
 /// The Mirror Images of this tick: their units appear, and the missiles
@@ -2774,7 +2868,14 @@ fn mirror_appear(s: &mut State, m: &mut Mirror) {
         // Its missile moves speed x 0.005 a tick and arrives in the tick
         // it reaches the place, counted from this one.
         let step = f32::from_bits(m.missile_speed).max(1.0) * f32::from_bits(crate::timers::TICK);
-        let steps = ((dx * dx + dy * dy).sqrt() / step).ceil().max(1.0) as u64;
+        // One shorter than its first step of 0.1 s takes one tick (SPEC-0040; c-SEA-4:
+        // the 64 to the image 37960).
+        let way = (dx * dx + dy * dy).sqrt();
+        let steps = if way < f32::from_bits(m.missile_speed) * 0.1 {
+            1
+        } else {
+            (way / step).ceil().max(1.0) as u64
+        };
         m.made.push((e, tick + steps));
     }
     let at = s.table.now;

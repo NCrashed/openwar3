@@ -13813,9 +13813,8 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
     if target == Some(enemy) && alive(state, target) {
         return false;
     }
-    // 1a: a target not attacking, or one farther from the captain's point
-    // than the attacking enemy, gives way to it (c-SEA-4: murloc 36818 at
-    // 181.102432, 413 against 36720's 654).
+    // 1a: a target that cannot attack gives way to any enemy, another one to a nearer
+    // enemy that can (c-SEA-4: murloc 36818 at 181.102432, 413 against 36720's 654).
     if alive(state, target)
         && let Some(t) = target
         && let Some(agent) = state.captain_agents.get(&key)
@@ -13826,24 +13825,26 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
             min,
         );
         let far = |state: &super::State, h: u32| {
-            state.unit(Some(h)).map_or(f32::INFINITY, |u| {
+            super::movement::position_at_order(state, h).map_or(f32::INFINITY, |at| {
                 let (dx, dy) = (
-                    f32::from_bits(u.x) - f32::from_bits(point[0]),
-                    f32::from_bits(u.y) - f32::from_bits(point[1]),
+                    f32::from_bits(at[0]) - f32::from_bits(point[0]),
+                    f32::from_bits(at[1]) - f32::from_bits(point[1]),
                 );
                 dx * dx + dy * dy
             })
         };
-        // A target that attacks nothing gives way to a nearer enemy, whatever that
-        // one does (c-SEA-4: burrow 41919, just empty and 196.8 from the point, to
-        // peon 42416 at 171.4, and he to 41863 at 166.7, but not to 42019 and 42626
-        // as far at 271.000000; 35748, idle, kept at 170.0 when 40672, farther, was
-        // handed).
-        // PROVISIONAL: that the nearer one is needed here too is concluded from these.
-        let attacks = |state: &super::State, h: u32| {
-            attack_target_of(state, h).is_some() || super::burrow::target(state, h).is_some()
+        // Their orders and targets play no part (c-SEA-4: burrow 41919, just empty, to
+        // peon 42416 and he to the nearer 41863, not to 42019 and 42626, at 271.000000;
+        // hero 43647 at 401.9 to peons 42626, 42416 and 42556 at 277.000000).
+        let can = |state: &super::State, h: u32| {
+            state.arriving != Some(h)
+                && !super::burrow::is_unarmed(state, h)
+                && state.unit(Some(h)).is_some_and(|u| {
+                    !u.attack_removed
+                        && state.data.units.get(&u.type_id).is_some_and(|d| d.weapon.is_some())
+                })
         };
-        if (attacks(state, enemy) || !attacks(state, t)) && far(state, enemy) < far(state, t) {
+        if !can(state, t) || can(state, enemy) && far(state, enemy) < far(state, t) {
             state.table.attack_targets.insert(key, enemy);
             // The old target becomes the next one (SPEC-0027; c-SEA-4: 36720
             // next at 181.102432).
@@ -14166,6 +14167,15 @@ fn captain_step_after(
         captain_step_agent(state, key, goal);
         let before = captain_agent_walk(state, key);
         let pair = state.table.attack_pairs.remove(&key).unwrap_or_default();
+        // With one given up by an order of the same moment it goes among those (c-SEA-4:
+        // 112313, 112312, then 112303 .. 112097 at 277.008423).
+        let among = state.table.agent_walks_gone.iter().any(|(k, _)| *k == key);
+        let before = if among && !before.is_empty() {
+            state.table.agent_walks_gone.push((key, before));
+            Vec::new()
+        } else {
+            before
+        };
         for e in before.into_iter().rev().chain(pair.into_iter().rev()) {
             captain_late(state, e, true, 0);
         }
@@ -14725,7 +14735,9 @@ fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
     // A hero member on another target than the captain's gives it its own.
     let target = state.table.attack_targets.get(&key).copied();
     let hero_target = members.iter().find_map(|&h| {
-        let u = state.unit(Some(h)).filter(|u| u.alive && crate::data::is_hero(u.type_id))?;
+        let u = state.unit(Some(h)).filter(|u| {
+            u.alive && u.illusion.is_none() && crate::data::is_hero(u.type_id)
+        })?;
         let t = u.attack.map(|a| a.target).or(match u.movement.map(|m| m.order) {
             Some(super::movement::Order::Attack { target }) => Some(target),
             _ => None,

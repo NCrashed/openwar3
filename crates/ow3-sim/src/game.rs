@@ -1741,6 +1741,10 @@ pub struct State {
     /// hit (`movement::flee_test`).
     units_flee: std::collections::BTreeSet<i32>,
     heroes_flee: std::collections::BTreeSet<i32>,
+    /// The players with `SetGroupsFlee` on, and the attack captains whose group is
+    /// marked weak (SPEC-0027, "The weak group").
+    groups_flee: BTreeSet<i32>,
+    captains_weak: BTreeSet<i32>,
     /// Per attack captain, the items its small range check found at its
     /// last run (`table::captain_small_checks`).
     captain_small_items: BTreeMap<i32, std::collections::BTreeSet<u32>>,
@@ -2058,6 +2062,8 @@ impl State {
             heroes_take_items: std::collections::BTreeSet::new(),
             units_flee: std::collections::BTreeSet::new(),
             heroes_flee: std::collections::BTreeSet::new(),
+            groups_flee: BTreeSet::new(),
+            captains_weak: BTreeSet::new(),
             captain_small_items: BTreeMap::new(),
             captain_outer_items: BTreeMap::new(),
             captain_items_again: std::collections::BTreeSet::new(),
@@ -5476,10 +5482,11 @@ fn register_ai_natives(
         Rc::new(move |_, _| Ok(Some(Value::Integer(asked.borrow().ai_hero_asked.1)))),
     );
     // The options "units flee" and "heroes flee" (SPEC-0027, "Computer units
-    // moving away when hit").
-    for (name, heroes) in [
-        ("native SetUnitsFlee takes boolean state returns nothing", false),
-        ("native SetHeroesFlee takes boolean state returns nothing", true),
+    // moving away when hit"), and "groups flee" ("The weak group").
+    for (name, option) in [
+        ("native SetUnitsFlee takes boolean state returns nothing", 0),
+        ("native SetHeroesFlee takes boolean state returns nothing", 1),
+        ("native SetGroupsFlee takes boolean state returns nothing", 2),
     ] {
         let flees = state.clone();
         add(
@@ -5487,7 +5494,11 @@ fn register_ai_natives(
             Rc::new(move |_, args| {
                 let on = matches!(args.first(), Some(Value::Boolean(true)));
                 let mut s = flees.borrow_mut();
-                let set = if heroes { &mut s.heroes_flee } else { &mut s.units_flee };
+                let set = match option {
+                    0 => &mut s.units_flee,
+                    1 => &mut s.heroes_flee,
+                    _ => &mut s.groups_flee,
+                };
                 if on {
                     set.insert(player);
                 } else {
@@ -9003,6 +9014,7 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
         return;
     }
     state.captain_targets_at = second.to_bits();
+    table::captain_groups_weighed(state, second.to_bits());
     base::passed(state, second);
     let held: Vec<(i32, u32)> = state.ai_attack_held.iter().map(|(&k, &t)| (k, t)).collect();
     for (key, target) in held {

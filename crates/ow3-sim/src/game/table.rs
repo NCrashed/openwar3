@@ -11925,21 +11925,35 @@ fn captain_member_recalled(state: &mut super::State, key: i32, h: u32, at: u32, 
 /// PROVISIONAL: the kept records go with the captain's next group order
 /// (183.108353), not built.
 fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32, left: bool) {
+    // Its agent's place at the call (c-SEA-4: (2822.268, -8172.485) at
+    // 197.0).
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let place = state
+        .captain_agents
+        .get(&key)
+        .map(|a| super::movement::absolute(a.place_at(at), min));
+    if let Some(place) = place {
+        captain_member_sent(state, key, h, at, left, place, false);
+    }
+}
+
+/// The order of `captain_member_called` to `place`, the captain unit's or with
+/// `home` that of the captain's home (c-SEA-4: 113138 .. 113154 of ghoul 42830 at
+/// 279.605042).
+fn captain_member_sent(
+    state: &mut super::State,
+    key: i32,
+    h: u32,
+    at: u32,
+    left: bool,
+    place: [u32; 2],
+    home: bool,
+) {
     // Hidden by its Mirror Image it takes the order without a record, and it is over
     // at its return (SPEC-0040; c-SEA-4: 43647 at 275.000000).
     if super::cast::mirror_away(state, h) {
         return;
     }
-    let min = [state.world_bounds[0], state.world_bounds[1]];
-    // Its agent's place at the call (c-SEA-4: (2822.268, -8172.485) at
-    // 197.0).
-    let Some(place) = state
-        .captain_agents
-        .get(&key)
-        .map(|a| super::movement::absolute(a.place_at(at), min))
-    else {
-        return;
-    };
     let tick = state.table.now;
     let order_target = state.table.take(tick, "captain call: order target");
     let first = state.table.take(tick, "captain call: task action");
@@ -11971,13 +11985,23 @@ fn captain_member_called(state: &mut super::State, key: i32, h: u32, at: u32, le
         .unwrap_or_default();
     let mut old = old;
     old.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
-    super::movement::captain_reordered(state, h, at, place);
+    if home {
+        super::movement::stopped_at(state, h, at);
+        super::movement::captain_home_move(state, h, place);
+        if super::movement::coming_update_time(state).is_some() {
+            super::movement::ordered_before_update(state, h);
+        }
+    } else {
+        super::movement::captain_reordered(state, h, at, place);
+    }
     if left && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((super::movement::ORDER_MOVE, state.ticks));
     }
     // It walks to the captain's agent as a chase does (SPEC-0027, "The walk to
     // the captain unit").
-    if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+    if home {
+        state.captain_walkers.remove(&h);
+    } else if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
         let reach = super::training::captain_reach(state, type_id);
         state.captain_walkers.insert(h, reach);
     }
@@ -13786,6 +13810,138 @@ pub(super) fn attack_target_of(state: &super::State, h: u32) -> Option<u32> {
         Some(super::movement::Order::Attack { target }) => Some(target),
         _ => None,
     })
+}
+
+/// The attack captains' comparison of strengths at their 1.0 s timers, at whole
+/// second `second` (SPEC-0027, "The weak group"; c-SEA-4: the Undead one weak at
+/// 278.998169, 7.6054 to 12.7947).
+/// PROVISIONAL: a unit's size is not added to the range.
+pub(super) fn captain_groups_weighed(state: &mut super::State, second: u32) {
+    const RANGE: f32 = 1200.0;
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let captains: Vec<(i32, [u32; 2])> = state
+        .captain_agents
+        .iter()
+        .filter(|(k, _)| **k >= ATTACK_CAPTAIN)
+        .map(|(&k, a)| (k, super::movement::absolute(a.place_at(second), min)))
+        .collect();
+    let before = state.captain_second.replace(second);
+    for (key, at) in captains {
+        let player = key - ATTACK_CAPTAIN;
+        let fights = [&state.table.attack_targets, &state.table.attack_next]
+            .iter()
+            .filter_map(|held| held.get(&key))
+            .any(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        if !fights {
+            state.captains_weak.remove(&key);
+            continue;
+        }
+        let (mut own, mut enemy, mut heroes) = (0.0f32, 0.0f32, 0.0f32);
+        for (&h, object) in &state.objects {
+            let super::Object::Unit(u) = object else {
+                continue;
+            };
+            let max = f32::from_bits(u.life.max);
+            if !u.alive || u.hidden || u.illusion.is_some() || max <= 0.0 {
+                continue;
+            }
+            let near = super::movement::position_at_order(state, h).is_some_and(|p| {
+                let (dx, dy) = (
+                    f32::from_bits(p[0]) - f32::from_bits(at[0]),
+                    f32::from_bits(p[1]) - f32::from_bits(at[1]),
+                );
+                dx * dx + dy * dy <= RANGE * RANGE
+            });
+            if !near {
+                continue;
+            }
+            let hero = crate::data::is_hero(u.type_id).then_some(u.level as i32);
+            let level = hero
+                .or_else(|| state.data.units.get(&u.type_id).map(|d| d.level))
+                .unwrap_or(0);
+            let worth = level as f32 * (f32::from_bits(u.life.value()) / max);
+            let friend = u.owner == player || state.setup.is_ally(player, u.owner);
+            match (hero.is_some(), friend) {
+                (true, true) => heroes += worth,
+                (true, false) => heroes -= worth,
+                (false, true) => own += worth,
+                (false, false) if u.owner >= 12 => enemy += 0.9 * worth,
+                (false, false) => enemy += worth,
+            }
+        }
+        let healthy_hero = || {
+            state.table.captain_members.get(&key).into_iter().flatten().any(|&h| {
+                state.unit(Some(h)).is_some_and(|u| {
+                    u.alive
+                        && crate::data::is_hero(u.type_id)
+                        && f32::from_bits(u.life.value()) > 0.4 * f32::from_bits(u.life.max)
+                })
+            })
+        };
+        let weak = own <= 0.6 * enemy || heroes < 0.0 && own <= 1.5 * enemy && !healthy_hero();
+        if weak {
+            state.captains_weak.insert(key);
+        } else {
+            state.captains_weak.remove(&key);
+        }
+    }
+    state.captain_second = before;
+}
+
+/// Attack captain `key`, told of an enemy by a member at queue time `at`, with its
+/// group marked weak: with `SetGroupsFlee` on and away from its home it forgets its
+/// targets and goes home with its members (SPEC-0027, "The weak group"; c-SEA-4: the
+/// Undead one at 279.605042, 113135 .. 113222). Whether it does.
+pub(super) fn captain_flees(state: &mut super::State, key: i32, at: u32) -> bool {
+    let player = key - ATTACK_CAPTAIN;
+    if key < ATTACK_CAPTAIN || !state.captains_weak.contains(&key) || !state.groups_flee.contains(&player) {
+        return false;
+    }
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let (Some(home), Some((owner, from))) = (
+        captain_home(state, key),
+        state
+            .captain_agents
+            .get(&key)
+            .map(|a| (a.owner, super::movement::absolute(a.place_at(at), min))),
+    ) else {
+        return false;
+    };
+    let (dx, dy) = (
+        f32::from_bits(from[0]) - f32::from_bits(home[0]),
+        f32::from_bits(from[1]) - f32::from_bits(home[1]),
+    );
+    if dx * dx + dy * dy <= 500.0 * 500.0 {
+        return false;
+    }
+    state.table.attack_targets.remove(&key);
+    state.table.attack_next.remove(&key);
+    state.ai_attack_targets.remove(&key);
+    state.ai_attack_held.remove(&key);
+    state.table.captain_hands_all.remove(&key);
+    state.captains_retreating.insert(key);
+    let inner = captain_inner(state, key);
+    let near = captain_outer(state, key, inner);
+    captain_outer_listed(state, key, inner);
+    state.captain_outer_seen.insert(key, near);
+    super::follow::agent_order(state, key, owner, from, home, CAPTAIN_HOME_SPEED.to_bits());
+    super::follow::agent_home(state, key);
+    let old = captain_agent_walk(state, key);
+    if !old.is_empty() {
+        state.table.agent_walks_gone.push((key, old));
+    }
+    for h in state.table.attack_members.get(&key).cloned().unwrap_or_default() {
+        // A summon keeps its order and its target (c-SEA-4: beetle 39552).
+        // PROVISIONAL: a member casting keeps its order too.
+        let goes = state.unit(Some(h)).is_some_and(|u| {
+            u.alive && u.casting.is_none() && !super::cast::is_summon_type(state, u.type_id)
+        });
+        if goes {
+            super::movement::attack_given_up(state, h);
+            captain_member_sent(state, key, h, at, true, home, true);
+        }
+    }
+    true
 }
 
 /// What attack captain `key` does with `enemy` handed by a check or by a

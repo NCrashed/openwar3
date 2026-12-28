@@ -8681,8 +8681,7 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             }
             // A member of an attack captain's group tells its captain, after its own
             // records and before the next check.
-            // PROVISIONAL: the captain near its home while it retreats, and one with
-            // SetGroupsFlee whose group is too weak, are not built.
+            // PROVISIONAL: the captain near its home while it retreats is not built.
             let key = super::table::captain_key(state, h).filter(|k| {
                 *k >= super::table::ATTACK_CAPTAIN
                     && state.table.attack_members.get(k).is_some_and(|m| m.contains(&h))
@@ -9582,6 +9581,9 @@ fn captain_call_step(state: &mut State, key: i32, attacker: u32, at: u32) {
     // PROVISIONAL: what starts the check and its tests are not read.
     // Every call runs it, also with an enemy offered before (SPEC-0027;
     // c-SEA-4: 36758 at 191.241348, taken by 42667).
+    if super::table::captain_flees(state, key, at) {
+        return;
+    }
     state.table.attack_offered.remove(&(key, attacker));
     if super::table::captain_enemy_step(state, key, attacker, at)
         && let Some(point) = position_of(state, attacker)
@@ -11299,6 +11301,20 @@ pub(super) fn on_group_move(state: &State, h: u32) -> bool {
     })
 }
 
+/// Unit `h`, walking or not, stops where it is at queue time `at`.
+pub(super) fn stopped_at(state: &mut State, h: u32, at: u32) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+    {
+        m.commit(at);
+        m.velocity = [0, 0];
+        m.walking = false;
+        [u.x, u.y] = absolute(m.origin, min);
+        u.rel = Some(m.origin);
+    }
+}
+
 /// Unit `h`'s attack and attack-move end for another order.
 pub(super) fn attack_given_up(state: &mut State, h: u32) {
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
@@ -11315,20 +11331,11 @@ pub(super) fn attack_given_up(state: &mut State, h: u32) {
 ///
 /// PROVISIONAL: read on this one.
 pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32; 2]) {
-    let min = [state.world_bounds[0], state.world_bounds[1]];
     // A walking one stops at the order time; its next update searches,
     // turns to the path's first aim and sets its velocity, with no step
     // (c-SEA-4: footman 43219 at 151.010010; c-SEA-2: the footman at
     // 103.011597).
-    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
-        && let Some(m) = u.movement.as_mut()
-    {
-        m.commit(at);
-        m.velocity = [0, 0];
-        m.walking = false;
-        [u.x, u.y] = absolute(m.origin, min);
-        u.rel = Some(m.origin);
-    }
+    stopped_at(state, h, at);
     state.ai_heroes_held.remove(&h);
     // Its walk's records are the order's own (`table::ai_captain_reorders`).
     state.ai_path_priority.insert(h);

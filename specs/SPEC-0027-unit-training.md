@@ -1181,8 +1181,13 @@ captain 180.45 .. 191.65 (vector
   has no arrival event. When the target gets out of range the captain
   gives the group order again (rule read, not seen here).
 
-So the step at an arrival is always "members first", and it is not
-followed by a second arrival.
+The step at an arrival makes the same test with the places of that moment.
+When the target still stands near the walk's goal it is "members first", and no
+second arrival follows. When the target has moved out of the limit, the step is
+"walk first" again, with a new arrival later: `c-SEA-4` Orc attack captain,
+arrival of 281.445557 at (9123.71, 8054.01), target Crypt Lord 43213 at
+(8857.08, 7669.88), 467 away: the walk's records come first, then the group
+and the members.
 
 | Time | Target | Distance | Order |
 |---|---|---|---|

@@ -1542,6 +1542,44 @@ of its workers the job it gave or counted in the previous pass.
     takes the first of the two places as an idle ghoul, 38997 (carrying
     lumber) is counted second and marked. 41748 is not reached: it loses
     the mark and keeps its order.
+- **A computer player's ghoul looks for enemies while it is on wood.** When
+  a ghoul (`ugho`) of a computer player starts a walk to a tree, by any
+  harvest order, a timer of 1.0 s starts, and it repeats every 1.0 s, on the
+  way and while the ghoul chops. A new walk to a tree starts it anew, and
+  another order ends it (whether it runs on the way back with a load was
+  not read). Peons, peasants and wisps do not have it.
+  - Each time, the ghoul makes the search of its own check for enemies
+    (SPEC-0019): same place, range (500) and tests of a candidate. Here one
+    candidate that passes is enough: the ratings are not compared, and an
+    enemy building counts too. The unit is not kept as a target.
+  - Nothing found: nothing happens, no records.
+  - Found: the ghoul gets `stop` (851972), 7 records: order, task action,
+    four tasks, task action. In the same tick they are freed again, together
+    with what was left of the wood order. Order of the frees: the first
+    task action of the stop, the old wood order (9 records, newest first), the
+    other five of the stop newest first, the stop order. The two records of
+    the old walk stay until the next search.
+  - The stop leaves the ghoul without an order but is no "becomes idle" of
+    the rule above: the AI gives nothing. The ghoul's own check comes
+    0.01 s later, now with ratings, and it takes a target with the usual
+    10 records. A new order before that, as from a harvest pass in the same
+    tick, ends that check.
+  - `c-SEA-4` Undead, wood orders of 281.097351, timers due at 282.097198,
+    just before the harvest pass of that tick:
+
+    | ghoul | 282.097198 | 283.097046 | 284.096893 |
+    |---|---|---|---|
+    | 42460 | finds 38423, stop | finds 43647, stop | (attacks) |
+    | 42894 | finds 38423, stop | (timer ended by its move away) | - |
+    | 43329 | nothing | nothing | nothing |
+    | 43414 | finds War Mill 43266, stop | nothing | nothing |
+    | 42830 | finds War Mill 43266, stop | finds 43647, stop | (attacks) |
+
+    The pass of 282.097198 takes the four as idle ghouls (next rule). At
+    283.097046 there is no pass: 42460 and 42830 take 43647 at 283.106995.
+    42894 gets a tree again at 283.485046 (end of its move, marked as on
+    wood), finds 43647 at 284.484894, stops, and takes 37960 at 284.494843.
+    Tracks: `c-SEA-4.ghoul-stops-tracks-282.00-284.70.tsv`.
 - **Idle ghouls come first.** HarvestWood for town 0 starts with one
   step before the count, whatever `n` is (above 0). Every ghoul of the
   AI that is idle (no order), is in no captain's group and has no other
@@ -1557,9 +1595,12 @@ of its workers the job it gave or counted in the previous pass.
     lumber, so it counts. 43329 is not reached, as `n` is met.
   - Idle means without an order at the pass: at 220.096344 the same
     43329 was cannibalizing and was left alone.
-  - From the code, not seen: several idle ghouls at once, and another
-    behaviour in which the idle ghouls most likely join a captain. What
-    switches it on was not read.
+  - 282.097198, HarvestWood(0, 8): 42460, 42894, 43414 and 42830 are idle
+    (stopped in the same tick, rule above) and take four places, in the AI's
+    list order. The count then takes 38997, 41748, 33702 and 43329, so no
+    further worker is looked for and the tree list is not checked.
+  - From the code, not seen: another behaviour in which the idle ghouls
+    most likely join a captain. What switches it on was not read.
 - **Ghouls and captain groups.** For new wood workers the AI goes through
   its units in the same list order. A unit is taken when it is not hidden,
   was not given a job in this pass, can gather wood, and is idle or

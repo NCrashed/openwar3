@@ -331,13 +331,46 @@ instead. The states read so far:
 - its place was replaced (next paragraph);
 - its current local path does not end exactly at its goal;
 - its current high-level path does not end exactly at its goal;
-- three more marks whose meaning was not read or only in part (open
+- it is alerted (below);
+- two more marks whose meaning was not read or only in part (open
   question 2).
+
+The countdown belongs to the cluster. A new group order makes a new
+cluster with its own countdown at 0; nothing is taken over from the
+clusters the members were in.
+
+**Alerted.** A unit is alerted for 3.0 s from each of these events:
+
+- it is told of an enemy, whether it takes it as a target or not (a hit,
+  a call for help, a target offered by its captain);
+- its own acquisition check finds an enemy (rule read);
+- it starts a swing.
+
+An event less than 0.5 s after the last start of the 3.0 s changes
+nothing (restarts seen from 0.500 s on, none up to 0.49 s); a later one
+starts them again. A new order does not end the state. It belongs to the
+unit, so it is there at the first update of a new group, and the rule is
+then suspended from that first update on. `c-SEA-4`, Orc attack group
+(43593, 43590, 38455):
+
+- 268.487335: the cluster of the old order has 24 updates left.
+- 268.5: the captain gives 851983 and tells each member of 39552, then of
+  43414 and others. No member takes one; all three are alerted.
+- 268.517181, first update of the new cluster: countdown 0, the test finds
+  the alerted members, sets 66 and holds nobody. 65 at 268.547028, one
+  less per update. All three search at once and walk after their turn.
+- 269.5 and 270.0: told again, the 3.0 s start again. The state ends at
+  273.004059.
+
+The Undead groups of 253.397095 and 254.449905 were alerted in the same
+way at their first update. The groups of 134.0, 254.0 and 256.27 were
+not, and there the rule ran.
+Vector: `game-data/1.27b/replays/c-SEA-4.orc-group-hold-268.45-269.00.tsv`.
 
 The test is made before the members' steps of the update, on what the
 earlier updates left. A new group order makes new member entries with no
-marks and new paths. So in the orders read, the first update of a group
-runs the rule by the places alone; a place replaced or a partial path
+marks and new paths. So the first update of a group without an alerted
+member runs the rule by the places alone; a place replaced or a partial path
 found in that update counts from the second update on. A member that
 only searches (134.000381 below) does not suspend the rule.
 
@@ -826,9 +859,8 @@ one as they arrived.
 
 1. The flagged rule of "Group speed" (0.95 of the leader's speed) and
    the value of the shared limit over several clusters.
-2. The three marks not read (one set by the member's own walk step, one
-   after a high-level search that met something, one of the unit
-   itself) among those that start the 66-update countdown, and how the
+2. The two marks not read (one set by the member's own walk step, one
+   after a high-level search that met something) among those that start the 66-update countdown, and how the
    look-ahead decides "blocked" for group members (SPEC-0021).
 3. How a member's own path to its place is searched (members also
    search their own paths; their targets move with the cluster's

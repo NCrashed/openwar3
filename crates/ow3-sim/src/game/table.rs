@@ -15030,9 +15030,16 @@ fn captain_member_switched(state: &mut super::State, h: u32, enemy: u32, at: [u3
 /// its rating, also in its backswing (SPEC-0048; c-SEA-4: footman 43219 at
 /// 192.588547, from murloc 36788 in range to 36758, which hit the Blood
 /// Mage, 0.34 s after its own hit).
+/// A defense captain's member too (c-SEA-4: headhunter 40122 at 281.162018, from beetle
+/// 39552 to the Crypt Lord).
 pub(super) fn captain_member_call_takes(state: &super::State, h: u32, enemy: u32) -> bool {
     captain_key(state, h).is_some_and(|key| {
-        state.table.attack_members.get(&key).is_some_and(|m| m.contains(&h))
+        let members = if key < ATTACK_CAPTAIN {
+            &state.table.captain_members
+        } else {
+            &state.table.attack_members
+        };
+        members.get(&key).is_some_and(|m| m.contains(&h))
     }) && state.unit(Some(h)).is_some_and(|u| {
         u.alive
             && u.casting.is_none()

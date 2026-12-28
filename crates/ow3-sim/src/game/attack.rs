@@ -2495,6 +2495,12 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
     chasing.sort_by(|a, b| f32::from_bits(a.1).total_cmp(&f32::from_bits(b.1)));
     for (h, end) in chasing {
         state.table_at(end);
+        // One walking stops there, as above (c-SEA-4: the Crypt Lord at 276.968628,
+        // 0.0199 s after his update, searching at the next).
+        let clock = state.move_clock;
+        if super::movement::halt_at(state, h, clock) {
+            super::follow::search_again(state, h);
+        }
         // A new path: the wait of the old one goes (c-SEA-4: ghoul 42894,
         // walking from its backswing's end at 177.849197).
         state.paths.remove(&h);

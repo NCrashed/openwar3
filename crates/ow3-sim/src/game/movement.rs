@@ -1051,10 +1051,14 @@ pub(super) fn walk_clusters(state: &State, units: &[u32], limits: (u32, u32)) ->
             let d = real_of(floor(sqrt(add(mul(dx, dx), mul(dy, dy)))));
             return d <= limits.0 as f32;
         };
-        let class = state
-            .unit(Some(a))
-            .and_then(|u| state.data.units.get(&u.type_id))
-            .map_or(0, |t| crate::path::size_class(t.collision));
+        // By the larger of the two (c-SEA-4: the footmen and the Blood Mage, class 2,
+        // at 281.000000).
+        let class = [a, b]
+            .into_iter()
+            .filter_map(|h| state.unit(Some(h)).and_then(|u| state.data.units.get(&u.type_id)))
+            .map(|t| crate::path::size_class(t.collision))
+            .max()
+            .unwrap_or(0);
         crate::path::high_level_path_cost(grid, s, g, class, limits.1)
             .is_some_and(|(_, cost)| cost <= limits.0)
     };
@@ -1077,6 +1081,11 @@ pub(super) fn walk_clusters(state: &State, units: &[u32], limits: (u32, u32)) ->
         clusters.push(units.iter().copied().filter(|h| found.contains(h)).collect());
     }
     clusters
+}
+
+/// The next cluster made counts as an order of its own, the newest.
+pub(super) fn counts_as_newest(state: &mut State) {
+    state.orders_given += 1;
 }
 
 /// The clusters of a group order to `taken` (SPEC-0025), first updating at

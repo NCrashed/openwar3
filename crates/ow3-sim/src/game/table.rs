@@ -12520,8 +12520,13 @@ fn home_group_order(state: &mut super::State, key: i32, ready: bool, members: Ve
     let (inside, others): (Vec<u32>, Vec<u32>) = members
         .iter()
         .partition(|h| ready || state.table.captain_in_range.contains(h));
-    let requests: Vec<Vec<u32>> =
-        [inside, others].into_iter().filter(|r| !r.is_empty()).collect();
+    // Each request is split by the cost of the paths between its members, each part
+    // with its own walk (SPEC-0025, "Clusters"; c-SEA-4: the Blood Mage alone between
+    // two farms at 281.000000, 113616 and 113617 behind the five others' 113614).
+    let requests: Vec<Vec<u32>> = [(inside, (90, 150)), (others, (40, 60))]
+        .into_iter()
+        .flat_map(|(request, limits)| super::movement::walk_clusters(state, &request, limits))
+        .collect();
     let mut frees = Vec::new();
     let mut walks: Vec<u32> = Vec::new();
     for &h in &all {
@@ -12587,7 +12592,12 @@ fn home_group_order(state: &mut super::State, key: i32, ready: bool, members: Ve
         }
     }
     if ready && members.len() > 1 {
-        super::movement::form_clusters(state, &members, home, next);
+        for (i, cluster) in requests.iter().enumerate() {
+            if i > 0 {
+                super::movement::counts_as_newest(state);
+            }
+            super::movement::form_clusters_of(state, vec![cluster.clone()], home, next, false);
+        }
         for &h in &members {
             if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
                 u.entries.home_move = u.movement.map(|m| m.given);

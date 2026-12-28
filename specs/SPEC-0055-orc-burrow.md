@@ -37,6 +37,27 @@ With `n` peons inside:
   0.01 s later. The first swing starts 0.1 s after the acquisition
   (seen with 1, 2 and 4 peons inside).
 - When the last peon is put out the attack is switched off at once.
+- **While the call order runs, no target.** The order 852099 lasts 0.51 s
+  from its start by its own timer, whatever the peons do. Until it ends the
+  burrow takes no target, though the attack may be switched on already: no
+  acquisition check runs, and an attacker that hits it is not taken. The
+  hits still do the rest (the stand-down timer, the call for help).
+- When the order ends with a peon inside, the acquisition check comes
+  0.01 s later.
+- **Hit without a target and without an order running:** the burrow takes
+  the attacker at once, in the event of the hit, if it can attack it (the
+  common reaction of SPEC-0019). The swing starts 0.1 s later. With a
+  target, a hit changes nothing; only the acquisition check does (every
+  1.0 s while it has a target).
+- A change of target before the swing starts the 0.1 s anew.
+- `c-SEA-4`, order from 271.845032, first peon in at 271.874878:
+  - 272.267853 (hit by beetle 39552) and 272.312622 (Crypt Lord 43213): the
+    order runs, no target.
+  - 272.357391: the order ends; ghoul 43414 hits in the same tick, after
+    the end, and is taken at once.
+  - 272.367340: the check finds Crypt Lord 43213 and changes to it.
+  - swings start at 272.466827 and 273.267700, launches at 272.526520 and
+    273.327393. Hits by 42894, 42830 and 42460 in between change nothing.
 
 ### When it calls peons
 
@@ -172,6 +193,8 @@ Vectors in `game-data/1.27b/replays/`:
   and its peons, with candidates, costs, timers, hits and loads;
 - `c-SEA-4.burrow41919-records-242.87-259.21.tsv`: the records by kind;
 - `c-SEA-4.burrow41919-peons-tracks-242.63-260.29.tsv`: the walks;
+- `c-SEA-4.burrow41919-attack-271.84-273.39.tsv`: the end of the call
+  order, targets and swings;
 - `c-SEA-4.standdown-burrow41919-events-270.87-273.60.tsv`,
   `c-SEA-4.standdown-burrow41919-records-270.87-271.85.tsv`,
   `c-SEA-4.standdown-peons-tracks-270.87-273.60.tsv`: the second stand down,

@@ -40,6 +40,10 @@ initialisation, with tick 0 the moment of the first orders.) An order
 0.5 s after that moment (timer tick 100, itself an update tick) is
 taken at tick 106, 6 ticks later, which is the case of the tests below.
 
+An order that comes before the unit updates of its own update tick also
+waits for the next one (one case, `c-SEA-4` ghoul 42894, ordered at
+271.874878, vector `c-SEA-4.ghoul42894-track-271.87-272.00.tsv`).
+
 **Phase from the start of the game.** Number the simulation ticks of
 the game from 1 (tick 1 is the first tick after `main`; a 0.005 s
 periodic timer started in `main` fires for the `k`-th time in tick `k`,

@@ -7207,8 +7207,11 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
             state.table.defer(e, "portal: channel");
         }
         let end = ow3_math::add(state.timers.time(), 10f32.to_bits());
-        for e in state.table.take_n(tick, 8, "portal: channel") {
-            state.table.free_at_q(end, e, "portal: channel");
+        // Their order at the end (c-SEA-4: 108907, 108908, 108906, 108905, 108911,
+        // 108912, 108910, 108909 at 278.276978).
+        let parts = state.table.take_n(tick, 8, "portal: channel");
+        for i in [2, 3, 1, 0, 6, 7, 5, 4] {
+            state.table.free_at_q(end, parts[i], "portal: channel");
         }
     }
     // A Cannibalize's channel: a part freed at the end of the tick and two
@@ -17786,7 +17789,18 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
     let (given, was_flee) = entries(state, h)
         .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.flee_order)))
         .unwrap_or_default();
-    let mut given: Vec<u32> = given.into_iter().rev().collect();
+    // On a target it took itself its six parts go so, and a record its captain gave
+    // it after them (c-SEA-4: hero 43647's 111345 .. 111340, 111423 at 278.247131).
+    let own = entries(state, h)
+        .and_then(|e| std::mem::take(&mut e.own_attack).then(|| std::mem::take(&mut e.target_death)));
+    let mut given: Vec<u32> = match own {
+        Some(own) => {
+            let mut parts: Vec<u32> = own.into_iter().map(|(_, o)| o).collect();
+            parts.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+            parts.into_iter().chain(given).collect()
+        }
+        None => given.into_iter().rev().collect(),
+    };
     let lead = (was_flee && given.len() == 8).then(|| given.remove(0));
     // The object of a target it switched to goes after the new order (c-SEA-4:
     // footman 42667's 81579 of 183.352753, at 184.999420).

@@ -457,7 +457,13 @@ fn others(state: &State, h: u32) -> Others {
             || !super::harvest::starting_computer_harvest(state, h));
     let to_tree = gathering
         && super::harvest::target_of(state, h).is_some_and(|t| super::harvest::is_tree(state, t));
-    if !gathering {
+    // Nor an acolyte, which has no gathering cycle (c-SEA-4: 33563's search of
+    // 276.108063 past the Undead mine marker, cell (663, 523)).
+    // PROVISIONAL: other workers before their cycle are left with the gathering kind.
+    let acolyte = state
+        .unit(Some(h))
+        .is_some_and(|u| u.type_id.to_be_bytes() == *b"uaco");
+    if !gathering || acolyte {
         // A marker is a captain's own agent at its first place: it goes once
         // no agent is in its cell (c-SEA-4: cell (654, 542) open for ghoul
         // 42460's search of 163.010056, the Undead attack agent out since

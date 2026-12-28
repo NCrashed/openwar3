@@ -1804,6 +1804,33 @@ fn item_attributes(s: &State, type_id: i32, codes: &[[u8; 4]]) -> [i32; 3] {
     gains
 }
 
+/// The armor the items unit `h` carries give: `DataA` of their `AIde` abilities
+/// (SPEC-0034, "Items with an armor bonus"; c-SEA-4: the Crypt Lord's ring of
+/// protection, 2 from 178.038803).
+pub(super) fn item_armor(s: &State, h: Option<u32>) -> u32 {
+    let mut armor = 0;
+    if h.is_none() {
+        return armor;
+    }
+    for object in s.objects.values() {
+        let Object::Item(i) = object else {
+            continue;
+        };
+        if i.carried_by != h {
+            continue;
+        }
+        for a in s.data.item_abilities.get(&i.type_id).into_iter().flatten() {
+            if let Some(d) = s.data.abilities.get(a)
+                && d.code.to_be_bytes() == *b"AIde"
+                && let Some(l) = d.per_level.first()
+            {
+                armor = ow3_math::add(armor, l.data[0]);
+            }
+        }
+    }
+    armor
+}
+
 /// Hero `h` has reached `item`: it is used at once or goes into the
 /// inventory.
 fn taken_up(s: &mut State, h: u32, item: u32) {
@@ -1999,6 +2026,8 @@ fn damage_unit(
         };
         // Devotion aura (SPEC-0038).
         let armor = ow3_math::add(armor, super::auras::armor(&state, unit));
+        // Items that give armor (SPEC-0034).
+        let armor = ow3_math::add(armor, item_armor(&state, target));
         // Spiked Carapace (SPEC-0041).
         let armor = match super::heroes::carapace(&state, unit) {
             Some((_, more)) => ow3_math::add(armor, more),

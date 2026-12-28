@@ -3845,6 +3845,14 @@ pub(super) fn search_again(state: &mut State, h: u32) {
     }
 }
 
+/// Unit `h`'s next search is held no longer.
+pub(super) fn hold_cleared(state: &mut State, h: u32) {
+    state.path_holds.remove(&h);
+    if let Some(f) = state.paths.get_mut(&h) {
+        f.hold_until = 0;
+    }
+}
+
 /// A search of unit `h`'s path still held stays held for its next path
 /// (`renew_keeping_hold`), the path itself kept here.
 pub(super) fn keep_hold(state: &mut State, h: u32) {

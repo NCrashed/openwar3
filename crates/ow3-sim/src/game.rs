@@ -3347,6 +3347,7 @@ impl<'a> Game<'a> {
                 widgets::blight_checks_before(&mut self.state.borrow_mut(), Some(at));
             }
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
+            movement::builders_sent_back(&mut self.state.borrow_mut(), Some(at));
             // Ahead of the captains' records that go at the updates (c-SEA-4:
             // footman 42667's 101911 at q 245.898483, 101910, 101590 and 101589
             // freed at q 245.900528).

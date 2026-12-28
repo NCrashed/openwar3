@@ -2666,19 +2666,15 @@ pub(super) fn place_allowed(state: &State, owner: i32, type_id: i32, target: [u3
     true
 }
 
-/// The workers that came near their sites at the updates of this tick
-/// start their buildings after the script's timers of the tick, as in
-/// c-RSR-1 (SPEC-0026). The worker then stands with order `repair` until
-/// the building is finished.
-///
-/// PROVISIONAL: in c-RTI-1 two buildings were started before the timers
-/// of their tick; what decides is SPEC-0026 open question 6.
-pub(super) fn start_buildings(state: &mut State) {
-    // The released Human AI builders whose timers come due in this tick's
-    // step (`finish_construction`).
+/// The released Human AI builders whose timers come due before queue time `bound`,
+/// that of the tick's updates, or in this tick's step (`finish_construction`).
+pub(super) fn builders_sent_back(state: &mut State, bound: Option<u32>) {
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_human_returns)
         .into_iter()
-        .partition(|&(at, _, _)| f32::from_bits(at) <= f32::from_bits(state.step_end));
+        .partition(|&(at, _, _)| match bound {
+            Some(b) => f32::from_bits(at) < f32::from_bits(b),
+            None => f32::from_bits(at) <= f32::from_bits(state.step_end),
+        });
     state.ai_human_returns = later;
     for (at, h, owner) in due {
         // The critters' wanders due before it come first (c-SEA-4: nsea 40702
@@ -2714,7 +2710,23 @@ pub(super) fn start_buildings(state: &mut State) {
                 super::harvest::no_delivery(state, h, kept);
             }
         }
+        // Its first update is that of this tick (c-SEA-4: peasant 42660, released at
+        // 273.79, turning and searching at 273.794983).
+        if bound.is_some() {
+            ordered_before_update(state, h);
+        }
     }
+}
+
+/// The workers that came near their sites at the updates of this tick
+/// start their buildings after the script's timers of the tick, as in
+/// c-RSR-1 (SPEC-0026). The worker then stands with order `repair` until
+/// the building is finished.
+///
+/// PROVISIONAL: in c-RTI-1 two buildings were started before the timers
+/// of their tick; what decides is SPEC-0026 open question 6.
+pub(super) fn start_buildings(state: &mut State) {
+    builders_sent_back(state, None);
     super::table::human_work_steps_due(state, None);
     let (updates, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.ai_worker_updates)
         .into_iter()
@@ -8879,6 +8891,9 @@ pub(super) fn switch_target(state: &mut State, h: u32, better: u32) -> bool {
     if !order(state, h, Order::Attack { target: better }, order_id, at) {
         return false;
     }
+    // It searches for its new target at once (SPEC-0020, "A walk to a new target
+    // clears the stamp"; c-SEA-4: ghoul 42460 at 276.704987).
+    follow::hold_cleared(state, h);
     // A switch in a backswing: the check at its end is on the new target.
     if let Some(r) = resume {
         state.attack_checks.push((r, h, better));
@@ -11477,8 +11492,13 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
     {
         c.ai_standing = true;
     }
-    // A Human builder standing at its work faces the building (c-SEA-2:
-    // peasant 12272 at its Barracks from 21.357, 164.74 deg).
+    // A Human builder standing at its work turns to the building by its turn rate till
+    // within 0.2 of it and keeps that heading (SPEC-0026, "Start of work"; c-SEA-4:
+    // peasant 42660, from 0.6076 to 0.0076 at 203.750336, 0.12 off, to 273.79).
+    let rate = state
+        .unit(Some(worker))
+        .and_then(|u| state.data.units.get(&u.type_id))
+        .map_or(PI, |t| t.turn_rate);
     if let Some(b) = building
         && state
             .unit(Some(b))
@@ -11490,7 +11510,12 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         )
         && let Some(Object::Unit(u)) = state.objects.get_mut(&worker)
     {
-        u.facing = angle(sub(at[0], from[0]), sub(at[1], from[1]));
+        let to = angle(sub(at[0], from[0]), sub(at[1], from[1]));
+        let mut heading = u.movement.map_or(u.facing, |m| normal(m.heading));
+        while real_of(super::facing::angle_difference(to, heading)).abs() >= ATTACK_ANGLE {
+            heading = turned(heading, super::facing::angle_difference(to, heading), rate);
+        }
+        u.facing = heading;
     }
     state.table.ai_other_constructing = false;
     state.table.ai_wisp_constructing = false;
@@ -12068,6 +12093,7 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
         // A new path, without the wait of the old one (c-SEA-4: ghoul 42894
         // walking at 177.849197).
         state.paths.remove(&h);
+        state.path_holds.remove(&h);
         // One out of reach keeps its attack waiting for its cooldown.
         let kept = state
             .unit(Some(h))

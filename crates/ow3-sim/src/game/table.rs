@@ -12397,6 +12397,26 @@ fn list_updated(list: &mut Vec<u32>, new: &[u32], found: &std::collections::BTre
     }
 }
 
+/// One search of a range check within `range` of `at` with its `list` (`list_updated`): the
+/// units that are new in it, in the order found.
+pub(super) fn range_searched(
+    state: &super::State,
+    list: &mut Vec<u32>,
+    at: [u32; 2],
+    range: f32,
+) -> Vec<u32> {
+    let at = at.map(f32::from_bits);
+    let found: std::collections::BTreeSet<u32> = state
+        .units
+        .iter()
+        .copied()
+        .filter(|&h| in_check(state, h, at, range))
+        .collect();
+    let new = newly_found(state, at, range, list, &found);
+    list_updated(list, &new, &found);
+    new
+}
+
 /// The inner or the `outer` check of captain `key` within `range` of `at`: every unit
 /// found stands in its list (`list_updated`). Its reports go from the end of the list, those
 /// that left still in it: the captain's members so (SPEC-0027, "Which units are
@@ -12409,17 +12429,10 @@ fn captain_listed(
     at: [u32; 2],
     range: f32,
 ) -> Vec<u32> {
-    let at = at.map(f32::from_bits);
     let mut list = state.table.captain_lists.remove(&(key, outer)).unwrap_or_default();
-    let found: std::collections::BTreeSet<u32> = state
-        .units
-        .iter()
-        .copied()
-        .filter(|&h| in_check(state, h, at, range))
-        .collect();
-    let new = newly_found(state, at, range, &list, &found);
-    let mut reports: Vec<u32> = list.iter().chain(&new).rev().copied().collect();
-    list_updated(&mut list, &new, &found);
+    let kept = list.clone();
+    let new = range_searched(state, &mut list, at, range);
+    let mut reports: Vec<u32> = kept.iter().chain(&new).rev().copied().collect();
     state.table.captain_lists.insert((key, outer), list);
     let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
     reports.retain(|h| members.contains(h));
@@ -15840,6 +15853,8 @@ pub(super) fn ghoul_stopped(state: &mut super::State, h: u32) {
     let first = state.table.take(tick, "ghoul stop: task action");
     let rest = state.table.take_n(tick, 5, "ghoul stop: tasks");
     state.table.defer(first, "ghoul stop: task action");
+    // The part of its order that a walk ends with is the newest.
+    harvest_arrived(state, h);
     order_ended(state, h);
     for &e in rest.iter().rev() {
         state.table.defer(e, "ghoul stop: tasks");
@@ -17879,7 +17894,17 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
     // it after them (c-SEA-4: hero 43647's 111345 .. 111340, 111423 at 278.247131).
     let own = entries(state, h)
         .and_then(|e| std::mem::take(&mut e.own_attack).then(|| std::mem::take(&mut e.target_death)));
+    // That of a worker at its harvest goes from the last too, with the part its walk ends
+    // with (c-SEA-4: ghoul 42894's 114122 .. 114114 at 282.783661).
+    let arrive = entries(state, h)
+        .map(|e| std::mem::take(&mut e.harvest_arrive))
+        .unwrap_or_default();
     let mut given: Vec<u32> = match own {
+        _ if !arrive.is_empty() => {
+            let mut old: Vec<u32> = arrive.into_iter().chain(given).collect();
+            old.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+            old
+        }
         Some(own) => {
             let mut own: Vec<u32> = own.into_iter().map(|(_, o)| o).collect();
             own.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));

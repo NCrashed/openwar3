@@ -1276,6 +1276,9 @@ pub struct State {
     /// The next alarm check of each computer player's building: world time and
     /// building (`burrow::alarms_due`).
     alarms: Vec<(u32, u32)>,
+    /// The units each of those buildings knows from its last alarm check, in the order of
+    /// its list.
+    alarm_lists: BTreeMap<u32, Vec<u32>>,
     /// The queue times of the buildings' next fire checks: the time and the building
     /// (`burrow::fires_due`).
     fire_checks: Vec<(u32, u32)>,
@@ -1895,6 +1898,7 @@ impl State {
             board_stands: BTreeSet::new(),
             boarded: Vec::new(),
             alarms: Vec::new(),
+            alarm_lists: BTreeMap::new(),
             fire_checks: Vec::new(),
             bases: BTreeMap::new(),
             engine_clock: None,

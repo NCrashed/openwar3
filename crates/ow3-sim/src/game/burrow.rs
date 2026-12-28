@@ -434,10 +434,11 @@ pub(super) fn alarms_due(state: &mut State) {
     now.sort_by(|a, b| real(a.0).total_cmp(&real(b.0)));
     for (at, h) in now {
         if state.unit(Some(h)).is_none_or(|u| !u.alive) {
+            state.alarm_lists.remove(&h);
             continue;
         }
         state.alarms.push((add(at, ALARM_PERIOD.to_bits()), h));
-        let enemies = enemies_near(state, h);
+        let enemies = new_enemies(state, h);
         // The frees given up earlier in the tick come before what it makes (c-SEA-4:
         // 104296 at 254.869125, before the check of 254.873489).
         if !enemies.is_empty() {
@@ -674,20 +675,19 @@ fn sent_to_gold(state: &mut State, peon: u32, dying: bool) {
     }
 }
 
-/// The enemies the alarm of building `h` finds: visible units of players with
-/// a working attack, within the range and the unit's collision size (c-SEA-4: a
-/// ghoul of 31 found at 830.67, not at 832.8). The nearest comes first (c-SEA-4:
-/// ghoul 33702 at 624 before 42894 at 824 at 245.873489, beetle 39552 at 625
-/// before the Crypt Lord at 794 at 260.873474).
-/// PROVISIONAL: read from these two; both are also the ones farther up the map.
-fn enemies_near(state: &State, h: u32) -> Vec<u32> {
-    let Some(owner) = state.unit(Some(h)).map(|u| u.owner) else {
+/// The enemies the alarm of building `h` handles, in that order: of the units new in its
+/// list, the last found first, the visible ones of players with a working attack
+/// (SPEC-0026, "The later alarm checks"; c-SEA-4: War Mill 43266 silent at 282.536835
+/// with all six in its list, Voodoo Lounge 42397 with 42460, 42830 at 282.561218).
+fn new_enemies(state: &mut State, h: u32) -> Vec<u32> {
+    let Some((owner, at)) = state.unit(Some(h)).map(|u| (u.owner, [u.x, u.y])) else {
         return Vec::new();
     };
-    let mut found: Vec<u32> = state
-        .units
-        .iter()
-        .copied()
+    let mut list = state.alarm_lists.remove(&h).unwrap_or_default();
+    let new = super::table::range_searched(state, &mut list, at, ALARM_RANGE);
+    state.alarm_lists.insert(h, list);
+    new.into_iter()
+        .rev()
         .filter(|&o| {
             state.unit(Some(o)).is_some_and(|u| {
                 u.alive
@@ -700,12 +700,9 @@ fn enemies_near(state: &State, h: u32) -> Vec<u32> {
                         .units
                         .get(&u.type_id)
                         .is_some_and(|t| t.weapon.is_some() && !t.building)
-            }) && distance(state, h, o) <= ALARM_RANGE + collision(state, o)
-                && super::fog::unit_visible(state, o, owner)
+            }) && super::fog::unit_visible(state, o, owner)
         })
-        .collect();
-    found.sort_by(|&a, &b| distance(state, h, a).total_cmp(&distance(state, h, b)));
-    found
+        .collect()
 }
 
 /// Unit `attacked` was attacked by `enemy`, or its building's alarm found it:

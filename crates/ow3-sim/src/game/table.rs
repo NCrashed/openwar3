@@ -5080,6 +5080,17 @@ pub(super) fn harvest_ordered(state: &mut super::State, h: u32, tree: bool) {
         for entry in arrived {
             state.table.defer(entry, "AI harvest: old arrival");
         }
+        // An order of its captain is kept from its target on and goes the newest
+        // first (c-SEA-4: ghoul 42460's 113196 .. 113191, 113189 at 281.097351).
+        let order = entries(state, h).map(|e| std::mem::take(&mut e.order)).unwrap_or_default();
+        let made = |e: Option<&u32>| e.map(|&e| state.table.creation_of(e));
+        let oldest_first = made(order.first()) < made(order.last());
+        if let Some(e) = entries(state, h) {
+            e.order = order;
+            if oldest_first {
+                e.order.reverse();
+            }
+        }
         if starting_computer && let Some(e) = entries(state, h) {
             e.computer_harvest = true;
         }

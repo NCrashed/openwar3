@@ -1578,6 +1578,17 @@ target.
   So the retreat comes at the first such call after the timer run that set
   the mark, up to a second or more later.
 
+**The members on the way home.** `c-SEA-4`, Undead, 279.605042 (vector
+`c-SEA-4.orc-base-fight-tracks-279.60-282.00.tsv`): each member gets
+851986 to the home point and makes a walk of its own, a cluster (SPEC-0025)
+of one member. No member waits for the group or takes over a common speed:
+all four ghouls and the Crypt Lord walk at 270, the agent at 500 in its own
+walk. The members meet each other and the agent as units of different
+clusters (SPEC-0021, "Blocked by a unit"). A member's walk ends when it gets
+another order: the four ghouls are taken out for wood at 281.097351, and
+their walks home are freed at the next movement update, 281.117249. The
+walks of the Crypt Lord and of the agent go on past 282.0.
+
 All 16 runs with a target 275.99 .. 281.00 (Orc and Undead) fit. The Undead
 attack captain:
 

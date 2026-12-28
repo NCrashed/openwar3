@@ -605,6 +605,19 @@ diagonal step to (660, 513), whose corner footprint at (661, 513)
 covers a cell of acolyte 11537 standing at the gold mine. New target:
 (8848, 4144).
 
+The first sampled cell is checked with the corner rule, so a standing unit
+beside a straight way can hold the target back. `c-SEA-4`, ghoul 42460
+(footprint 2 x 2) walks down x 668.5 past ghoul 42894 and beetle 39552,
+which stand in the columns 665 and 666:
+
+| Update | Next position | New target | Point after it, not seen because of |
+|---|---|---|---|
+| 279.704529 | (668.5859, 644.9814) | (668.5, 643.5) | (666, 643), 42894 |
+| 279.828888 | (668.5251, 643.9339) | (668.5, 642.5) | (666, 642), 42894 |
+| 279.948273 | (668.5074, 642.9266) | (668.5, 641.5) | (666, 641), 39552 |
+| 280.067657 | (668.5021, 641.9192) | (668.5, 640.5) | (666, 640), 39552 |
+| 280.187042 | (668.5006, 640.9119) | (669.5, 623.5), the last point | - |
+
 A unit that was blocked earlier in the same update already stands for this
 test. `c-SEA-4` 279.197144, Crypt Lord 43213 (footprint 3 x 3), next
 position (668.6465, 636.7191), reached target (668.5, 636.5); points after

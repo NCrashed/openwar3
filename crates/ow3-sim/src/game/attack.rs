@@ -2465,6 +2465,17 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         if !in_reach && !halted {
             state.paths.remove(&h);
         }
+        // With an update in the next tick, where the goal would come after it, the
+        // goal is taken now and searched at that update (c-SEA-4: the Crypt Lord,
+        // backswing end 278.955444, turning from 278.958374).
+        let missing = super::movement::next_update_tick(state) == tick + 1;
+        let resumed = state
+            .unit(Some(h))
+            .and_then(|u| u.attack)
+            .filter(|a| missing && !in_reach && !halted && a.resume == Some(tick + 1));
+        if let Some(a) = resumed {
+            super::movement::chase(state, h, a.target, a.order_id, a.renew_at, false);
+        }
     }
     // A unit that took a new target in its backswing (by a check or a
     // call) takes its goal at the backswing's end (c-SAK-1: footmen 2 and

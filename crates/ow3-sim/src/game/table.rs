@@ -8276,12 +8276,21 @@ pub(super) fn mirror_copy_joins(state: &mut super::State, unit: u32, key: i32) {
     .to_vec();
     state.table.copies.insert(unit, kept);
     state.table.captain_members.entry(key).or_default().insert(0, unit);
+    // Of the group on its attack too (c-SEA-4: 37960 first at 275.197754).
+    if let Some(m) = state.table.attack_members.get_mut(&key) {
+        m.insert(0, unit);
+    }
     let record = state.table.take(tick, "captain: member record");
     if let Some(e) = entries(state, unit) {
         e.captain_cleanup = vec![record];
     }
     state.portal_waiting.insert(unit, (key, true));
     portal_order_starts(state, unit);
+    // The record of its waiting order goes with the order (111168 at 275.197845).
+    if let Some(e) = entries(state, unit) {
+        let waited = std::mem::take(&mut e.captain_cleanup);
+        e.order.splice(0..0, waited);
+    }
     // Its reach is 50 (c-SEA-4: both walk from 400 and 430 away).
     if state.captain_walkers.contains_key(&unit) {
         state.captain_walkers.insert(unit, super::movement::BACK_REACH);
@@ -8314,6 +8323,8 @@ fn stand_in_leaves(state: &mut super::State, h: u32) {
     }
     let next = super::movement::next_update_tick(state);
     for e in walk {
+        // At its place among the walks given up (111252, 111251 after 111419, 111418).
+        state.table.cluster_walks.push(e);
         state.table.late_frees.push((next, e));
     }
 }
@@ -8419,6 +8430,15 @@ pub(super) fn mirror_hero_back(state: &mut super::State, h: u32, stand_in: u32) 
 /// (c-SAK-1: 7297; c-SEA-4: 111333 .. 111339 at 275.187805).
 pub(super) fn mirror_hero_stops(state: &mut super::State, h: u32) {
     let tick = state.table.now;
+    // It is on no order of its captain any more: its next target it takes as an idle unit
+    // does (c-SEA-4: 111340 .. 111349 at 275.197754).
+    if let Some(e) = entries(state, h) {
+        e.captain_attack = false;
+        e.captain_point = false;
+        e.formation_attack = false;
+        e.order_check = false;
+        e.group_walk = false;
+    }
     let last = state.table.take(tick, "Mirror Image: hero placed");
     let record2 = state.table.take(tick, "order record");
     let order = state.table.take_n(tick, 5, "order objects");
@@ -13872,7 +13892,17 @@ fn captain_late(state: &mut super::State, e: u32, walk: bool, later: u64) {
     }
     if !coming {
         let next = super::movement::next_update_tick(state);
-        state.table.late_frees.push((next + later, e));
+        let made = state.table.creation_of(e);
+        let older = walk.then(|| {
+            state.table.late_frees.iter().position(|&(t, o)| {
+                t == next + later
+                    && state.table.cluster_walks.contains(&o)
+                    && state.table.creation_of(o) < made
+            })
+        });
+        // (109011, 109010 of the agent, then 108955, 108954 of 38423 at 275.207703.)
+        let at = older.flatten().unwrap_or(state.table.late_frees.len());
+        state.table.late_frees.insert(at, (next + later, e));
     } else if later > 0 {
         state.table.late_frees.push((state.ticks + later, e));
     } else {
@@ -13997,6 +14027,19 @@ fn captain_step_after(
         .filter(|h| !alone.contains(h) && !in_offer_range(state, *h, new))
         .collect();
     let formed = grouped && far.len() + alone.len() == full.len();
+    // With some near and some far the request splits by the cost of the ways, a walk for
+    // each cluster; the far ones keep theirs (SPEC-0025, "Clusters"; c-SEA-4: 37960, then
+    // 43593, 43590 and 38455 at 275.197754).
+    // PROVISIONAL: the limit of a request with nobody in the captain's inner range.
+    let parts: Vec<Vec<u32>> = if !formed && !far.is_empty() {
+        let request: Vec<u32> =
+            full.iter().copied().filter(|h| !alone.contains(h)).collect();
+        super::movement::walk_clusters(state, &request, (40, 60))
+    } else {
+        Vec::new()
+    };
+    let split = parts.len() > 1;
+    let stays = |part: &Vec<u32>| part.iter().all(|h| far.contains(h));
     // The group goes ahead of the agent's old walk (c-SEA-4: 80428, 80400,
     // 80399 at 181.132370).
     let group_at = state.table.late_frees.len();
@@ -14066,7 +14109,50 @@ fn captain_step_after(
             if before_update {
                 super::movement::ordered_before_update(state, h);
             }
-            if Some(h) == last_full && !solo {
+            if Some(h) == last_full && !solo && split {
+                let mut left = Vec::new();
+                for part in &parts {
+                    let walk = state.table.take_n(tick, 2, "captain: group walk");
+                    if stays(part) {
+                        for &w in &walk {
+                            let made = state.table.creation_of(w);
+                            state.table.formed_walks.insert(made);
+                        }
+                        if let Some(en) = part.last().and_then(|&m| entries(state, m)) {
+                            en.captain_walk = walk.iter().rev().copied().collect();
+                        }
+                    } else {
+                        left.extend(walk.into_iter().rev());
+                    }
+                }
+                if let Some(helper) = helper {
+                    state.table.free(tick, helper, "walk: search helper");
+                }
+                let next = if before_update {
+                    state.ticks
+                } else {
+                    super::movement::next_update_tick(state)
+                };
+                if before_update {
+                    state.table.late_frees.insert(group_at, (next, group));
+                    for e in left {
+                        captain_late(state, e, true, 0);
+                    }
+                } else {
+                    // The group, then these, ahead of the walks told to go before
+                    // (111360, 111419, 111418, then the stand-in's 111252 at 275.207703).
+                    let walks = &state.table.cluster_walks;
+                    let first = state
+                        .table
+                        .late_frees
+                        .iter()
+                        .position(|&(t, e)| t == next && walks.contains(&e));
+                    let at = first.map_or(group_at, |i| i.min(group_at));
+                    state.table.cluster_walks.extend(&left);
+                    let gone = std::iter::once(group).chain(left).map(|e| (next, e));
+                    state.table.late_frees.splice(at..at, gone);
+                }
+            } else if Some(h) == last_full && !solo {
                 let walk = state.table.take_n(tick, 2, "captain: group walk");
                 if let Some(helper) = helper {
                     state.table.free(tick, helper, "walk: search helper");
@@ -14235,11 +14321,26 @@ fn captain_step_after(
         }
     }
     state.ai_attack_points.insert(key, point);
+    if split {
+        let first = if before_update {
+            state.ticks
+        } else {
+            super::movement::next_update_tick(state)
+        };
+        for part in parts.iter().filter(|p| stays(p)) {
+            super::movement::form_clusters_of(state, vec![part.clone()], point, first, true);
+            for &h in part {
+                if let Some(en) = entries(state, h) {
+                    en.group_walk = true;
+                }
+            }
+        }
+    }
     if formed {
         let first = if before_update {
             state.ticks
         } else {
-            super::movement::next_update_after(state.ticks)
+            super::movement::next_update_tick(state)
         };
         super::movement::form_clusters(state, &far, point, first);
         for &h in &far {
@@ -14324,28 +14425,8 @@ fn captain_step_after(
             // out of the call's radius, from 39916 to troll 35710 at 221.967453,
             // 93685 .. 93689; 93558, 93686 go last).
             late.extend(captain_member_switched(state, h, new, point));
-        } else if attack_target_of(state, h).is_none()
-            && in_offer_range(state, h, new)
-            && !super::attack::held(state, h)
-            && state.unit(Some(h)).is_some_and(|u| {
-                u.entries.captain_attack
-                    && u.entries.captain_point
-                    && u.attack_move.is_some()
-                    && u.casting.is_none()
-            })
-        {
-            // One on its attack to a point with no target takes it, its own checks
-            // running on (c-SEA-4: ghoul 42460 at 271.884827, 110252 .. 110258).
-            let check = super::movement::attack_check_due(state, h);
-            super::movement::captain_target_retaken(state, h, point, Some(new));
-            super::movement::checks_at(state, h, check);
-            let parts = state.table.take_n(tick, 4, "captain: acquisition");
-            walk_made_at_order(state, h);
-            late.push(parts[3]);
-            if let Some(e) = entries(state, h) {
-                e.captain_point = false;
-                e.captain_tasks = parts[..3].to_vec();
-            }
+        } else if offer_starts(state, h, new) {
+            late.push(offer_started(state, h, new, point));
         }
     }
     // Last the agent's walk to the target (c-SEA-4: 81584 .. 81586).
@@ -14497,6 +14578,9 @@ fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
             && attack_target_of(state, h)
                 .is_some_and(|c| c != enemy && super::movement::notice_takes(state, h, c, enemy));
         if !takes {
+            if offer_starts(state, h, enemy) {
+                end_frees.push(offer_started(state, h, enemy, at));
+            }
             continue;
         }
         end_frees.extend(captain_member_switched(state, h, enemy, at));
@@ -14531,6 +14615,49 @@ fn captain_offers_enemy(state: &mut super::State, key: i32, enemy: u32) {
             state.table.defer(e, "captain: offer");
         }
     }
+}
+
+/// Whether member `h`, on its captain's attack to a point with no target, takes `enemy`
+/// that the captain offers it.
+fn offer_starts(state: &super::State, h: u32, enemy: u32) -> bool {
+    attack_target_of(state, h).is_none()
+        && in_offer_range(state, h, enemy)
+        && !super::attack::held(state, h)
+        && state.unit(Some(h)).is_some_and(|u| {
+            u.alive
+                && u.entries.captain_attack
+                && u.entries.captain_point
+                && u.attack_move.is_some()
+                && u.casting.is_none()
+        })
+}
+
+/// It takes it, its own checks running on (c-SEA-4: ghoul 42460 at 271.884827, 110252 ..
+/// 110258; headhunter 38423 at 275.197754, 111350 .. 111356, 2054 away): the record that
+/// goes at the end of the tick.
+fn offer_started(state: &mut super::State, h: u32, enemy: u32, at: [u32; 2]) -> u32 {
+    let tick = state.table.now;
+    // The walk of its group's order goes at the next update (108955, 108954 of 38423 at
+    // 275.207703).
+    let left = entries(state, h)
+        .map(|e| {
+            e.group_walk = false;
+            std::mem::take(&mut e.captain_walk)
+        })
+        .unwrap_or_default();
+    for e in left {
+        captain_late(state, e, true, 0);
+    }
+    let check = super::movement::attack_check_due(state, h);
+    super::movement::captain_target_retaken(state, h, at, Some(enemy));
+    super::movement::checks_at(state, h, check);
+    let parts = state.table.take_n(tick, 4, "captain: acquisition");
+    walk_made_at_order(state, h);
+    if let Some(e) = entries(state, h) {
+        e.captain_point = false;
+        e.captain_tasks = parts[..3].to_vec();
+    }
+    parts[3]
 }
 
 /// Member `h` of an attack captain's group takes `enemy`, at `at`, as its

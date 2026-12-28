@@ -17795,9 +17795,9 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
         .and_then(|e| std::mem::take(&mut e.own_attack).then(|| std::mem::take(&mut e.target_death)));
     let mut given: Vec<u32> = match own {
         Some(own) => {
-            let mut parts: Vec<u32> = own.into_iter().map(|(_, o)| o).collect();
-            parts.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
-            parts.into_iter().chain(given).collect()
+            let mut own: Vec<u32> = own.into_iter().map(|(_, o)| o).collect();
+            own.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+            own.into_iter().chain(given).chain(std::mem::take(&mut parts)).collect()
         }
         None => given.into_iter().rev().collect(),
     };

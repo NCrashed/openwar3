@@ -3328,7 +3328,10 @@ pub(super) fn agents_step(state: &mut State, keys: &[i32]) {
 /// 196.220993).
 fn agent_renewal(state: &State, key: i32, agent: &mut CaptainAgent) {
     let tick = state.ticks;
-    if agent.renew_at == 0 {
+    // Not of a walk that ends with an arrival, of reach 200: it keeps its place
+    // (c-SEA-4: the Undead agent to (9000.14, 8271.11) from 277.0, Blademaster 43647
+    // gone on from there at 277.75).
+    if agent.renew_at == 0 || agent.reach_squared() == AGENT_REACH {
         return;
     }
     if agent.renew_at == RENEW_NEXT {

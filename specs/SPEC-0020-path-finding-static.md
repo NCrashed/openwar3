@@ -605,6 +605,17 @@ diagonal step to (660, 513), whose corner footprint at (661, 513)
 covers a cell of acolyte 11537 standing at the gold mine. New target:
 (8848, 4144).
 
+A unit that was blocked earlier in the same update already stands for this
+test. `c-SEA-4` 279.197144, Crypt Lord 43213 (footprint 3 x 3), next
+position (668.6465, 636.7191), reached target (668.5, 636.5); points after
+it: (667.5, 636.5) .. (663.5, 636.5), then (663.5, 637.5) .. (663.5, 641.5).
+(663.5, 636.5) is seen and becomes the target. (663.5, 637.5) is not: the
+second sampled cell, (666, 637), needs cells (665, 638) and (666, 638) of
+ghoul 43414, which was updated and blocked just before (SPEC-0021, "Blocked
+by a unit"). With that ghoul counted as walking the walk to (663.5, 638.5)
+would be free and the one to (663.5, 639.5) would meet beetle 39552 at
+(666, 640) (replayed from the cells at that time).
+
 Where the walk starts decides the new target in three of the five cuts
 of ghoul 42460 between 195.89 and 197.36 (`c-SEA-4`, vector
 `c-SEA-4.ghoul42460-track-192.62-197.36.tsv`; the other two fit both

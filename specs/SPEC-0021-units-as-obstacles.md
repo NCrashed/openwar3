@@ -291,6 +291,11 @@ waiting for another unit at that moment. For a moving unit `B`:
   wait**: `B` stands still for its next 20 updates, keeping its path;
   the examination goes on with the next unit.
 
+  Replay `c-SEA-4` 279.197144: ghoul 43414 (`0x428E60E6`) meets beetle
+  39552 (`0x428E60E4`) at cell (666, 640). Both have speed 270, but the
+  beetle is two last digits slower, so the beetle is made to wait and the
+  ghoul is blocked and searches at 279.226990.
+
 If no unit made `A` wait, `A` is blocked as by a static obstacle: it
 stands still at this update and searches again at the next one
 (SPEC-0020), now seeing the units that stand. A counter of such

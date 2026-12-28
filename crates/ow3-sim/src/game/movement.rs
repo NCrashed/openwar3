@@ -11108,6 +11108,9 @@ pub(super) fn face_at_expiry(state: &mut State, h: u32) -> bool {
     {
         u.attack = None;
         m.target = at;
+        // The walk before had come to its end (c-SEA-4: the image 37960 at
+        // 280.589966, turning to ghoul 42830 from 280.604889 on).
+        m.arrived = false;
         m.faced = true;
         m.given = given;
         m.unlimited = true;

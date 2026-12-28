@@ -86,8 +86,15 @@ At the end of the channel, all in that event:
    unit: the hero is within reach of it, so it only turns, 0.6 per update from
    273.287598 on, to 5.144795 at 273.347290, and stands.
 
-An enemy near the arrival reacts at the same moment: ghoul 42894 drops its target
-and takes a new one, most likely the hero.
+In step 4 the hero announces itself to the units within 1100 of its new place
+(SPEC-0019, "A unit that can be attacked again"), before its waiting order starts.
+Of the six enemies near it, all attacking Orc Burrow 41919, ghoul 42894 takes the
+hero in that event, three keep the burrow and two are too far away (vector
+`c-SEA-4.arrival43647-told-273.277649.tsv`).
+
+The end of order 852008 starts an acquisition check of the hero in 0.01 s, but the
+waiting order, a plain move to the captain unit, starts in the same event and
+cancels it. The hero takes no target until the captain's next order (274.0).
 
 ### Random numbers and sight
 
@@ -117,4 +124,6 @@ place after the arrival.
   hero's place, velocity, heading and order.
 - `game-data/1.27b/replays/c-SEA-4.town-portal-43647-records.tsv`: records taken
   and freed, with their kinds.
+- `game-data/1.27b/replays/c-SEA-4.arrival43647-told-273.277649.tsv`: the enemies
+  near the arrival, their distances and choices.
 - When the AI uses it: SPEC-0027, "An enemy at the base".

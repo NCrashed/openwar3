@@ -342,7 +342,8 @@ clusters the members were in.
 **Alerted.** A unit is alerted for 3.0 s from each of these events:
 
 - it is told of an enemy, whether it takes it as a target or not (a hit,
-  a call for help, a target offered by its captain);
+  a call for help, a target offered by its captain, an enemy that can be
+  attacked again, SPEC-0019);
 - its own acquisition check finds an enemy (rule read);
 - it starts a swing.
 

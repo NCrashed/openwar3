@@ -1255,6 +1255,27 @@ An idle unit with a weapon attacks an enemy unit on its own:
   270.678); its check of 270.576569 took a peon that repairs the burrow
   (SPEC-0048, part 11), and it walked at its next update, 270.586517.
   One case read.
+- **A unit that can be attacked again.** When a unit is placed anew by a
+  teleport, stops being invulnerable or stops being hidden, it announces
+  itself in that event to every unit within 1100 of its place. Each
+  receiver tests, in this order:
+  1. its attack is on and acquires on its own (a worker's does not);
+  2. the announcer is not its present target and is an enemy;
+  3. the distance is at most its full `acquire` + both sizes, also when it
+     has a target already (its own checks use half of `acquire` then);
+  4. it can attack the announcer (an invulnerable one fails).
+
+  A receiver that passes is alerted (SPEC-0025) and compares the announcer
+  with its present target by the rating of SPEC-0048. It takes the better
+  one at once, with no reaction delay; if it keeps its target, it remembers
+  the announcer. Read in `c-SEA-4` at 273.277649, the arrival of
+  Blademaster 43647 by Town Portal (SPEC-0057). The hero announces itself
+  three times in that event: placed but still invulnerable (nobody takes
+  it), no longer invulnerable (ghoul 42894 takes it), and once more right
+  after (no change). Vectors `c-SEA-4.arrival43647-told-273.277649.tsv`
+  and `c-SEA-4.ghoul42894-track-273.27-274.67.tsv`.
+  The causes other than the portal are read in the rule, with no case
+  seen; so are a unit's birth or revival and the end of invisibility.
 - **When the target dies.** At the moment a unit dies (in the hit of
   an instant or melee weapon, or for a missile in the missile part at
   the end of the tick, SPEC-0016), the attack of every unit attacking

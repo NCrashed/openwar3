@@ -56,7 +56,7 @@ gives that order; the "list" column says who uses a part.
 | # | Part | List |
 |---|---|---|
 | 1 | the candidate is not rooted (no `BEer` buff) and not asleep (a sleeping creep) | B |
-| 2 | big creeps: the candidate is a hero within the rater's weapon range + 150, measured between centres (no collision sizes; `c-RZJ-1` 1307: the Paladin at 262 from the Ogre Lord, range 100, did not get it); list D: damage multiplier at least 0.7 (0.7 itself counts: a normal attack on a building of fortified armour); list E: the candidate is a Healing Ward or a Stasis Trap (gives 2 and 6) | C, D, E |
+| 2 | big creeps: the candidate is a hero within the rater's weapon range + 150 + both collision sizes, and the rater may prefer heroes (see "Near hero" below); list D: damage multiplier at least 0.7 (0.7 itself counts: a normal attack on a building of fortified armour); list E: the candidate is a Healing Ward or a Stasis Trap (gives 2 and 6) | C, D, E |
 | 3 | the candidate belongs to a non-neutral player (player number below 12) | B |
 | 4 | the candidate is not a summoned unit (an illusion counts as not summoned: read, that flag is a guess) | D |
 | 5 | the candidate is not attacking an enemy of the rater: it is idle, attacks the rater, or attacks an ally of the rater | A |
@@ -96,6 +96,23 @@ gives that order; the "list" column says who uses a part.
 | 39 | building priority by unit type, a number (table "Building priorities") | E |
 
 The damage multiplier parts (12, 13, 19, 20, 22, 24, 27, 28) are checked only by units of a computer player running the melee AI (see "Who rates matters"), and are skipped for creeps of level 6 or below. Parts 2 (D/E variant), 4, 10 and 39 need a game-wide setting of 2 or more (it was 1 in every game read), which counts as 2 for units of a melee-AI player.
+
+**Near hero** (part 2 in its list C form, and part 6). The part needs the
+switch "target heroes" of the rater's player, set by the AI native
+`SetTargetHeroes`; a rater without that AI state also passes (read in the
+rule). The distance limit is weapon range + 150 + both collision sizes.
+`c-SEA-4` at 273.277649, Blademaster 43647 against Orc Burrow 41919, for
+raters of the Undead computer player:
+
+- ghoul 42894 (range 90) is 259.2 from the hero, limit 303: the hero has
+  part 6, the burrow does not, and the ghoul takes the hero.
+- ghouls 43414 (419.9) and 42460 (437.0) and Crypt Lord 43213 (535.6, limit
+  342) are too far for part 6. The burrow then wins by part 8: the hero's
+  attack is still off at that moment, because its portal order has not ended.
+
+In `c-RZJ-1` 1307 the Paladin at 262 from the Ogre Lord (range 100) did not get
+the part, although 262 is within 330. Most likely the switch is off for the
+creeps' player (a guess).
 
 ### Building priorities
 

@@ -11537,9 +11537,9 @@ pub(super) fn on_attack_order(state: &State, h: u32) -> bool {
     !super::attack::held(state, h)
         && state.unit(Some(h)).is_some_and(|u| {
             // The shown order can be an older one (c-SEA-4: the ghouls on their way
-            // home at 190.098724).
-            u.movement
-                .map_or(u.attack_move.is_some(), |m| m.order_id == ORDER_ATTACK)
+            // home at 190.098724), and a member in its captain's formation walks to
+            // the target with a `move` of its own (43329 and 43414 at 294.095367).
+            u.attack_move.is_some() || u.movement.is_some_and(|m| m.order_id == ORDER_ATTACK)
         })
 }
 

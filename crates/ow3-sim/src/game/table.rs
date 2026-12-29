@@ -13129,6 +13129,25 @@ pub(super) fn kept_given_up(state: &mut super::State, h: u32) {
     }
 }
 
+/// Ghoul `h`, dropping its tree, gets no other: three objects of the order that ends it
+/// all, freed with its wait and the kept parts 0.0001 s later (c-SEA-4: 43329 at
+/// 289.066284, 115954 .. 115960).
+pub(super) fn tree_given_up(state: &mut super::State, h: u32) {
+    let tick = state.table.now;
+    let head = state.table.take_n(tick, 3, "harvest: order head");
+    let wait = entries(state, h).and_then(|e| e.tree_wait.take());
+    let old = entries(state, h).map(|e| std::mem::take(&mut e.order)).unwrap_or_default();
+    state.table.defer(head[1], "harvest: order head");
+    if let Some(o) = wait {
+        state.table.defer(o, "harvest: wait for a tree");
+    }
+    for o in old {
+        state.table.defer(o, "harvest: order");
+    }
+    state.table.defer(head[2], "harvest: order head");
+    state.table.defer(head[0], "harvest: order head");
+}
+
 /// Worker `h` of a computer, dropping its tree, takes another at once
 /// (`harvest::arrive_at_tree`; c-SEA-4: peasant 43733 at 117.173813,
 /// 64574 .. 64593): three objects, the new order's object and its 12

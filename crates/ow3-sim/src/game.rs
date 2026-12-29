@@ -3379,6 +3379,7 @@ impl<'a> Game<'a> {
             }
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
             movement::builders_sent_back(&mut self.state.borrow_mut(), Some(at));
+            harvest::felled_swings_over(&mut self.state.borrow_mut(), at);
             // Ahead of the captains' records that go at the updates (c-SEA-4:
             // footman 42667's 101911 at q 245.898483, 101910, 101590 and 101589
             // freed at q 245.900528).
@@ -3557,13 +3558,19 @@ impl<'a> Game<'a> {
         // Tree 42760 at q 248.172958).
         // Before a missile that lands, which comes after the queue (c-SEA-4: the
         // payment at q 256.168854, burrow 41919's missile at 256.170807).
-        // PROVISIONAL: the tick's hits before the payment then come after it.
+        // The hits due before it come first then too (c-SEA-4: a tree felled by peasant
+        // 41459 at q 287.751770, the payment at q 287.753052).
         let paid_late = {
             let s = self.state.borrow();
             harvest::payment_due(&s) && attack::first_hit_in_tick(&s).is_some()
                 && !attack::missile_lands(&s)
         };
         if !paid_late {
+            let first = harvest::first_payment(&self.state.borrow());
+            if let Some(e) = first {
+                attack::hits_before(&mut self.vm, &self.state, Some(e));
+                harvest::trees_hit_before(&mut self.vm, &self.state, Some(e), true);
+            }
             harvest::pay_mines(&mut self.state.borrow_mut());
         }
         self.state.borrow_mut().timers.end_tick(tick);
@@ -5280,15 +5287,20 @@ fn ai_worker_idle(state: &mut State, h: u32) {
     }
 }
 
+/// Whether the latest pass of its AI had worker `h`, in no captain's group, on wood.
+fn ai_on_wood(state: &State, h: u32) -> bool {
+    let marked = state.unit(Some(h)).is_some_and(|u| {
+        state
+            .ai_job_marks
+            .get(&u.owner)
+            .is_some_and(|m| m.borrow().get(&h) == Some(&harvest::Resource::Lumber))
+    });
+    marked && !state.table.captain_members.values().any(|m| m.contains(&h))
+}
+
 /// The tree that such a worker gets, taken from the list.
 fn ai_idle_tree(state: &mut State, h: u32) -> Option<u32> {
-    let owner = state.unit(Some(h))?.owner;
-    let marked = state
-        .ai_job_marks
-        .get(&owner)
-        .is_some_and(|m| m.borrow().get(&h) == Some(&harvest::Resource::Lumber));
-    let grouped = state.table.captain_members.values().any(|m| m.contains(&h));
-    if !marked || grouped {
+    if !ai_on_wood(state, h) {
         return None;
     }
     // Its list is not looked over (c-SEA-4: tree 20920 of place 0, felled at

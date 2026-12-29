@@ -1297,8 +1297,20 @@ pub(super) fn arrive_at_tree(s: &mut State, h: u32, target: u32) {
             super::table::tree_dropped(s, h);
             // A computer's worker takes it at once, its wait dropped (c-SEA-4:
             // peasant 43733 at 117.173813, from tree 9643 to tree 9755).
-            // PROVISIONAL: read on this one.
-            if of_computer(s, h) {
+            // A ghoul its AI's latest pass has not on wood stands with no order
+            // (c-SEA-4: 43329 at 289.066284, taken for the assault at 289.429413).
+            // PROVISIONAL: a peon goes to the gold mine then, not built here.
+            if of_computer(s, h) && ghoul_lumber(s, h) && !super::ai_on_wood(s, h) {
+                super::table::tree_given_up(s, h);
+                g.switch_at = None;
+                g.target = None;
+                g.home = None;
+                set(s, h, Some(g));
+                movement::stop(s, h);
+                if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
+                    u.shown_order = None;
+                }
+            } else if of_computer(s, h) {
                 take_listed_tree(s, h);
                 super::table::tree_switched_at_once(s, h);
             }
@@ -2348,8 +2360,48 @@ fn chop_start(state: &mut State) -> u64 {
     state.chop_starts
 }
 
-/// The hits on trees due in this tick, and the walks back with a full
-/// load.
+/// The backswings on felled trees that end before the updates of this tick at queue time
+/// `at`: the walk to the next tree starts in those updates (c-SEA-4: peasant 41459 at
+/// q 288.318756, walking in the update of 288.315155).
+pub(super) fn felled_swings_over(state: &mut State, at: u32) {
+    for h in state.units.clone() {
+        let Some(g) = get(state, h) else {
+            continue;
+        };
+        if let Some(e) = g
+            .swing_end
+            .filter(|&e| due(state, e) && f32::from_bits(e) < f32::from_bits(at))
+        {
+            felled_swing_over(state, h, g, e);
+        }
+    }
+}
+
+/// The backswing of worker `h` ends at `e`: with its tree gone it takes another one.
+/// Whether it did.
+fn felled_swing_over(s: &mut State, h: u32, g: Harvest, e: u32) -> bool {
+    let mut g = g;
+    g.swing_end = None;
+    let gone = g.target.filter(|&t| !is_tree(s, t));
+    if let Some(tree) = gone {
+        g.next_hit = None;
+        g.pause_end = Some(add(e, PAUSE));
+        g.home = g.home.or(Some(tree));
+        g.origin = g.origin.or(Some(tree));
+        g.at_tree = false;
+        g.cycling = true;
+    }
+    set(s, h, Some(g));
+    if gone.is_none() {
+        return false;
+    }
+    take_another_tree(s, h, false);
+    // Its order on the new tree, as at a delivery (c-RYP-1: peasant 0 at 10106, 13
+    // parts).
+    super::table::lumber_delivered(s, h);
+    true
+}
+
 /// The hits on trees due in this tick before queue time `before` (all of
 /// them without it): timers of the queue, in order with the script's
 /// (c-SDE-1: the peon's hit at 5.079997 after the timer of the tick, hub #15).
@@ -2431,24 +2483,9 @@ pub(super) fn trees_hit_before(
             // backswing runs on (SPEC-0029, "When the tree is gone"; c-RYP-1:
             // peasant 0 at 10109, peasant 3 at 10123).
             if let Some(e) = g.swing_end.filter(|&e| due(&state.borrow(), e)) {
-                let mut s = state.borrow_mut();
-                let mut g = g;
-                g.swing_end = None;
-                if let Some(tree) = g.target.filter(|&t| !is_tree(&s, t)) {
-                    g.next_hit = None;
-                    g.pause_end = Some(add(e, PAUSE));
-                    g.home = g.home.or(Some(tree));
-                    g.origin = g.origin.or(Some(tree));
-                    g.at_tree = false;
-                    g.cycling = true;
-                    set(&mut s, h, Some(g));
-                    take_another_tree(&mut s, h, false);
-                    // Its order on the new tree, as at a delivery (c-RYP-1: peasant
-                    // 0 at 10106, 13 parts).
-                    super::table::lumber_delivered(&mut s, h);
+                if felled_swing_over(&mut state.borrow_mut(), h, g, e) {
                     continue;
                 }
-                set(&mut s, h, Some(g));
             }
             if g.switch_at == Some(tick) {
                 let mut s = state.borrow_mut();
@@ -3918,10 +3955,19 @@ pub(super) fn pay_mines(state: &mut State) {
 
 /// Whether a paying mine pays in this tick.
 pub(super) fn payment_due(state: &State) -> bool {
+    first_payment(state).is_some()
+}
+
+/// The first of them.
+pub(super) fn first_payment(state: &State) -> Option<u32> {
     let end = add(state.move_clock, crate::timers::TICK);
-    state.paying.values().any(|p| {
-        p.crossing && p.expiry.is_some_and(|e| f32::from_bits(e) <= f32::from_bits(end))
-    })
+    state
+        .paying
+        .values()
+        .filter(|p| p.crossing)
+        .filter_map(|p| p.expiry)
+        .filter(|&e| f32::from_bits(e) <= f32::from_bits(end))
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
 }
 
 /// The payments left by `pay_mines` for a timer of the engine, after it:

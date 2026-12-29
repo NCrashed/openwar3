@@ -3776,6 +3776,14 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
         state.table.defer(e, "AI assault: old order");
     }
     state.table.defer(head[1], "AI assault: order");
+    // The tasks of a target taken in its captain's group (c-SEA-4: ghoul 42830's 117277 ..
+    // 117275 at 292.428955).
+    let tasks = entries(state, h)
+        .map(|e| std::mem::take(&mut e.captain_tasks))
+        .unwrap_or_default();
+    for e in tasks.into_iter().rev() {
+        state.table.defer(e, "AI captain: given up");
+    }
     for &e in &own[split..] {
         state.table.defer(e, "AI captain: given up");
     }

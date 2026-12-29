@@ -1014,6 +1014,23 @@ impl Regenerating {
         self.stamp = None;
     }
 
+    /// Pays `cost` at world clock `at`, that of the tick the payment is counted in.
+    pub(super) fn pay(&mut self, cost: u32, at: u32) {
+        let value = match self.stamp {
+            Some(stamp) if self.rate != 0 => {
+                add(self.base, mul(self.rate, sub(at, stamp)))
+            }
+            _ => self.value(),
+        };
+        let value = if f32::from_bits(value) > f32::from_bits(self.max) {
+            self.max
+        } else {
+            value
+        };
+        self.set(sub(value, cost));
+        self.stamp = Some(at);
+    }
+
     /// Sets the value, limited to `0..=max`.
     fn set(&mut self, value: u32) {
         let v = f32::from_bits(value);
@@ -2161,6 +2178,19 @@ impl State {
         };
     }
 
+    /// The world clock while an event of queue time `q` runs: the start of the tick that
+    /// holds it, one at a tick's very end in it still.
+    fn clock_of(&self, q: u32) -> u32 {
+        let next = add(self.move_clock, crate::timers::TICK);
+        if f32::from_bits(q) > f32::from_bits(next) {
+            next
+        } else if f32::from_bits(q) < f32::from_bits(self.move_clock) {
+            self.last_move_clock
+        } else {
+            self.move_clock
+        }
+    }
+
     /// Unit `h` drops its path: a new one is searched at its next update,
     /// and its walk's objects go (SPEC-0024, "Walks").
     fn drop_path(&mut self, h: u32) {
@@ -2214,9 +2244,6 @@ impl State {
         // at 280.604950, paid at 280.604858, before peasant 43549's 112927 at 280.604980).
         let first = add(self.move_clock, 0.0001f32.to_bits());
         self.table.payments_first(first);
-        self.table.flush(tick);
-        // The watches' checks come after the 0.0001 s frees (c-SAK-1: the
-        // Mountain King's watch at 7903 after the frees of 7902).
         let mut checked = heroes.clone();
         checked.sort_by(|&a, &b| {
             let (ka, kb) = (
@@ -2227,8 +2254,17 @@ impl State {
                 .total_cmp(&f32::from_bits(kb.0))
                 .then(ka.1.cmp(&kb.1))
         });
+        // Those due before these frees come ahead of them (c-SEA-4: the Blademaster's at
+        // 287.812805, 0.00006 s into its tick).
         for &h in &checked {
-            table::watches_checked(self, h);
+            table::watches_checked(self, h, first);
+        }
+        self.table.flush(tick);
+        // The watches' checks come after the 0.0001 s frees (c-SAK-1: the
+        // Mountain King's watch at 7903 after the frees of 7902).
+        let next = add(self.move_clock, crate::timers::TICK);
+        for &h in &checked {
+            table::watches_checked(self, h, next);
         }
         // A watch made anew frees the old one 0.0001 s later, before the
         // next tick (c-SAK-1: 55.605343 and 55.605442).

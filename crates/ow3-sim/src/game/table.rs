@@ -7895,14 +7895,14 @@ pub(super) fn watches_rescheduled(state: &mut super::State, h: u32) {
 /// that is later (c-SAK-1: the Mountain King's at 38.25602, next
 /// 39.508526, fired 7903; the Blademaster's at 52.478168, next
 /// 55.605343).
-pub(super) fn watches_checked(state: &mut super::State, h: u32) {
+pub(super) fn watches_checked(state: &mut super::State, h: u32, before: u32) {
     let tick = state.table.now;
     let clock = state.move_clock;
     let due: Vec<(u32, u32)> = entries(state, h)
         .map(|e| {
             e.watch_checks
                 .iter()
-                .filter(|&&(_, n)| f32::from_bits(n) <= f32::from_bits(clock))
+                .filter(|&&(_, n)| f32::from_bits(n) < f32::from_bits(before))
                 .copied()
                 .collect()
         })
@@ -7924,17 +7924,12 @@ pub(super) fn watches_checked(state: &mut super::State, h: u32) {
             }
             continue;
         };
-        // The value at the check's own time, or at the tick's when that is later
-        // (c-SEA-1: the nwns' Roar watches due at 80.08, fired in the tick of
-        // 80.084198).
-        let seen = if f32::from_bits(clock) > f32::from_bits(at) {
-            clock
-        } else {
-            at
-        };
+        // The value at the check's own time: the world clock stands there while it runs
+        // (SPEC-0018; c-SEA-4: the Blademaster's watch for 125.1, checked at 287.1878 and
+        // fired at 287.812805).
         let value = state
             .unit(Some(h))
-            .map_or(mana, |u| f32::from_bits(u.mana.value_at(seen)));
+            .map_or(mana, |u| f32::from_bits(u.mana.value_at(at)));
         // The watch tests the cost plus 0.1 (c-SEA-1: the nwns' Roar watches,
         // cost 100, at 80.079994 with the mana from 0 at 1.25 a second).
         if value >= cost as f32 + 0.1 {
@@ -7961,7 +7956,7 @@ pub(super) fn watches_checked(state: &mut super::State, h: u32) {
         // A check just short of it comes again at the next tick, at that
         // tick's value (c-SEA-1: the nwna's War Stomp watch, cost 90, 90.09999
         // at 60.066658, fired at 60.070202).
-        let next = if f32::from_bits(next) <= f32::from_bits(clock) {
+        let next = if f32::from_bits(next) <= f32::from_bits(at) {
             ow3_math::add(clock, crate::timers::TICK)
         } else {
             next

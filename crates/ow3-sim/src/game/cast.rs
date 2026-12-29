@@ -2567,9 +2567,12 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
         }
         _ => {}
     }
+    // By the clock of the tick of its effect (c-SAK-1: the Mountain King's Storm
+    // Bolt at the very end of a tick, 3.039972: his mana grows from there, and his watch
+    // of 75 is due at 39.508526).
+    let clock = s.clock_of(c.effect_q);
     if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
-        let mana = ow3_math::sub(u.mana.value(), ow3_math::i2r(n.cost));
-        u.mana.set(mana);
+        u.mana.pay(ow3_math::i2r(n.cost), clock);
         u.ready.retain(|&(a, _)| a != c.ability);
         u.ready
             .push((c.ability, tick + super::attack::ticks(n.cooldown)));

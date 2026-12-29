@@ -5162,7 +5162,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 let given = state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given);
                 let (now, later): (Vec<_>, Vec<_>) =
                     arrivals.into_iter().partition(|&(key, agent)| {
-                        if c > 0 {
+                        // An agent with no walk yet has its order's place (c-SEA-4: the Orc
+                        // defense agent at 287.986847, after peasant 43689's walk).
+                        if agent == u32::MAX {
+                            state
+                                .captain_agents
+                                .get(&key)
+                                .is_none_or(|a| walk.unwrap_or(given) <= a.given)
+                        } else if c > 0 {
                             agent > c
                         } else {
                             state.captain_agents.get(&key).is_none_or(|a| given <= a.given)

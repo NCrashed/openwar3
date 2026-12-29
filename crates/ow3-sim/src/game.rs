@@ -5401,9 +5401,10 @@ fn ai_idle_sent(state: &mut State, h: u32, tree: u32) {
 /// 133.765869), one below half of its life passed over and one with a load
 /// sent home, not counted; last each one below half of its life outside
 /// counts without an order (c-SEA-4: ghoul 33702 with 125 of 330 at
-/// 254.429947). True when `qty` are counted.
+/// 254.429947). One on the attack order is passed over (c-SEA-4: headhunter
+/// 40122 of the defense group at 295.264343). True when `qty` are counted.
 /// PROVISIONAL: the melee AI's `SetIgnoreInjured(true)` is taken as given; a
-/// member with a load, the orders and the class passed over and the types with
+/// member with a load, the order 851982 and the class passed over and the types with
 /// two forms are not built.
 fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
     let key = player + table::ATTACK_CAPTAIN;
@@ -5451,7 +5452,7 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
         if need == 0 {
             return true;
         }
-        if injured(state, h) {
+        if injured(state, h) || movement::on_attack(state, h) {
             continue;
         }
         if harvest::carried(state, h).is_some_and(|(_, n)| n > 0) {
@@ -5485,7 +5486,10 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
             need -= 1;
         }
     }
-    need <= outside.iter().filter(|&&h| injured(state, h)).count()
+    need <= outside
+        .iter()
+        .filter(|&&h| injured(state, h) && !movement::on_attack(state, h))
+        .count()
 }
 
 /// `RemoveInjuries` of `player`'s AI (SPEC-0027, "Which unit `RemoveInjuries`
@@ -9228,10 +9232,9 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
         follow::agent_order(state, key, player, home, point, speed);
     }
     // Its moves go at the order's world time (c-SEA-4: ghoul 33702's walk cut
-    // at 162.431261, 0.01996 s after its update).
-    let now = on_target
-        .or(state.captain_second)
-        .unwrap_or(state.move_clock);
+    // at 162.431261, 0.01996 s after its update), also before the tick's step
+    // (42830 and 43329 stopped at 292.200134, 0.014923 s after theirs).
+    let now = on_target.unwrap_or_else(|| movement::order_clock(state));
     let members: Vec<u32> = state
         .table
         .captain_members

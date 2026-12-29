@@ -4959,6 +4959,10 @@ pub(super) fn cannibalize(state: &mut State, h: u32, ability: i32, corpse: u32) 
         channels: false,
         point: None,
     };
+    // At a hit before the tick's step it has moved to the tick's end (c-SEA-4:
+    // ghoul 42894 at (9136.410, 7621.270) at 293.911316).
+    let clock = movement::order_tick_end(state);
+    movement::halt_at(state, h, clock);
     movement::stop(state, h);
     if let Some(at) = movement::position_of(state, corpse)
         && movement::cast_order_at(state, h, corpse, CANNIBALIZE_ORDER, at)

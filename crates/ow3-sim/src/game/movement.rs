@@ -11534,13 +11534,27 @@ pub(super) fn on_group_move(state: &State, h: u32) -> bool {
 /// PROVISIONAL: one held by a net counts as walking; the rule is for one held as
 /// the order starts.
 pub(super) fn on_attack_order(state: &State, h: u32) -> bool {
-    !super::attack::held(state, h)
-        && state.unit(Some(h)).is_some_and(|u| {
-            // The shown order can be an older one (c-SEA-4: the ghouls on their way
-            // home at 190.098724), and a member in its captain's formation walks to
-            // the target with a `move` of its own (43329 and 43414 at 294.095367).
-            u.attack_move.is_some() || u.movement.is_some_and(|m| m.order_id == ORDER_ATTACK)
-        })
+    !super::attack::held(state, h) && on_attack(state, h)
+}
+
+/// Whether the running order of unit `h` is the attack, held by a net or not.
+pub(super) fn on_attack(state: &State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        // The shown order can be an older one (c-SEA-4: the ghouls on their way
+        // home at 190.098724). A member attacking in its captain's formation walks
+        // with a `move` of its own (43329 and 43414 at 294.095367); one sent back to
+        // its captain's place has the checks of its attack still (headhunter 38423
+        // at 256.265320) and is not on it.
+        let checks = u.attack_move.is_some();
+        match u.movement {
+            None => checks,
+            Some(m) => {
+                m.order_id == ORDER_ATTACK
+                    || checks
+                        && (u.entries.formation_attack || matches!(m.order, Order::Attack { .. }))
+            }
+        }
+    })
 }
 
 /// Unit `h`, walking or not, stops where it is at queue time `at`.

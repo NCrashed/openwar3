@@ -4569,7 +4569,7 @@ pub(super) fn acquire_vulnerable(state: &mut State, target: u32) -> Vec<u32> {
 /// Whether unit `h` holds its position with `target` out of its reach
 /// (SPEC-0019): it takes no such target, at a check or at a call (c-SBG-1).
 fn holds_off(state: &State, h: u32, target: u32) -> bool {
-    state.unit(Some(h)).is_some_and(|u| u.holding) && !reaches(state, h, target)
+    state.unit(Some(h)).is_some_and(|u| u.holding) && !within_range(state, h, target)
 }
 
 /// `stop` and `holdposition`: the unit stands where it is now.
@@ -6411,11 +6411,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             // ghoul 43414 turning at 183.262939 in its backswing on troll
                             // 40672, to 183.473130).
                             let clock = real_of(state.move_clock);
+                            // One that ended before this update in its tick is over
+                            // (c-SEA-4: the image 37960, backswing end at q 291.257111,
+                            // turning at the update of q 291.258667).
+                            let ended = clock.max(real_of(state.update_time));
                             let swinging = state.unit(Some(unit)).is_some_and(|u| {
                                 u.attack.is_some_and(|a| {
                                     real_of(a.swing_q) <= clock
                                         && a.hit_at.is_some_and(|q| real_of(q) > clock)
-                                }) || (u.attack.is_some() && real_of(u.backswing_end) > clock)
+                                }) || (u.attack.is_some() && real_of(u.backswing_end) > ended)
                                     && u.attack.is_some_and(|a| a.target == u.cooldown_target)
                             });
                             if !swinging {
@@ -7613,11 +7617,24 @@ pub(super) fn reaches_at(state: &State, h: u32, target: u32, clock: u32) -> bool
         add(mul(range, CELL), mul(collision(h), CELL)),
         mul(collision(target), CELL),
     );
-    in_range(a, b, reach)
+    in_range(a, b, reach) || follow::contact(state, h, target)
 }
 
-/// [`reaches`] with `extra` added to the weapon's range.
+/// [`reaches`] with `extra` added to the weapon's range. A target out
+/// of it that the unit touches is in reach (SPEC-0019, "Touching counts as
+/// in range"; c-SEA-4: beetle 39552 at 285.504639, 140.56 from the
+/// Blademaster, limit 138).
 pub(super) fn reaches_with(state: &State, h: u32, target: u32, extra: u32) -> bool {
+    within(state, h, target, extra) || follow::contact(state, h, target)
+}
+
+/// The distance alone, as a unit held in its place takes a target (SPEC-0019; hub
+/// vector of the Orc spells, turn 19: a target touched out of range is not taken).
+pub(super) fn within_range(state: &State, h: u32, target: u32) -> bool {
+    within(state, h, target, 0)
+}
+
+fn within(state: &State, h: u32, target: u32, extra: u32) -> bool {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let collision = |u: &super::Unit| state.data.units.get(&u.type_id).map(|t| (t, t.collision));
     let (Some(u), Some(at)) = (state.unit(Some(h)), position_of(state, target)) else {
@@ -7844,6 +7861,9 @@ pub(super) fn chase(
     };
     let here = relative([u.x, u.y], min);
     if let Some(m) = u.movement.as_mut() {
+        // In reach it only turns, whatever the distance (SPEC-0019: a target
+        // it touches may stand out of its range).
+        m.unlimited |= in_reach;
         match renew_at {
             // Right after the swing: a new goal with an update standing at
             // `renew_at`. Before it the goal is renewed as in any chase, 17 updates
@@ -8384,7 +8404,7 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             && state.units.iter().any(|&o| {
                 state.unit(Some(o)).is_some_and(|t| t.alive)
                     && hostile(state, h, o)
-                    && reaches(state, h, o)
+                    && within_range(state, h, o)
             });
         if acquires {
             continue;
@@ -8918,7 +8938,8 @@ fn attack_checks(state: &mut State) {
             mul(collision_of(state, target), CELL),
         );
         let here = relative([u.x, u.y], min);
-        let reached = in_range(here, relative(at, min), reach);
+        let reached = in_range(here, relative(at, min), reach)
+            || follow::contact(state, h, target);
         if t > tick && reached {
             state.attack_checks.push((t, h, target));
             continue;
@@ -9087,7 +9108,7 @@ fn prefers(state: &State, h: u32, current: u32, other: u32) -> bool {
 /// an Ensnare holds only within its reach (SPEC-0027, "The members' attack
 /// targets"; c-SEA-4: beetle 39552 keeping 35710 at 230.000000).
 pub(super) fn notice_takes(state: &State, h: u32, current: u32, other: u32) -> bool {
-    (!super::attack::held(state, h) || reaches(state, h, other)) && prefers(state, h, current, other)
+    (!super::attack::held(state, h) || within_range(state, h, other)) && prefers(state, h, current, other)
 }
 
 /// How far a unit that can be attacked again announces itself.
@@ -10661,7 +10682,7 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
         // AttackHalfAngle the swing starts; in range further off, a face
         // movement; out of range, a chase, its goal the target at this
         // tick (c-RXD-1: creep 9 at 6859).
-        let in_reach = in_range(here, at, reach);
+        let in_reach = in_range(here, at, reach) || follow::contact(state, h, target);
         let turned = real_of(heading_and_turn(&m, at).1).abs() <= ATTACK_HALF_ANGLE;
         // In reach but its stored heading more than AttackHalfAngle off the
         // target: a face movement that takes a walk, as a chase (SPEC-0019,
@@ -10753,6 +10774,7 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
                 if !in_reach {
                     m.renew_at = None;
                     m.renew_stands = false;
+                    m.unlimited = false;
                 }
                 // Its renewals count from that search, as a timer's goal
                 // (c-SEA-4: ghoul 33702's walk of 183.881653, renewed at
@@ -12454,7 +12476,7 @@ pub(super) fn caster_taken_held(state: &mut State, h: u32, caster: u32, at: u32)
         .is_some_and(|u| u.alive && u.casting.is_none() && !u.attack_removed)
         && super::table::captain_attack_place(state, h).is_some()
         && state.unit(Some(caster)).is_some_and(|c| c.alive)
-        && reaches(state, h, caster);
+        && within_range(state, h, caster);
     if !takes {
         return;
     }

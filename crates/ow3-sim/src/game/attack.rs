@@ -301,7 +301,6 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                 && expiring
                 && standing(s, a.target)
                 && !super::movement::reaches_at(s, h, a.target, a.swing_q)
-                && !super::follow::contact(s, h, a.target)
             {
                 if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
                     u.attack = None;

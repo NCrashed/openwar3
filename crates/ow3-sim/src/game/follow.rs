@@ -2683,10 +2683,13 @@ pub(super) fn contact(state: &State, h: u32, target: u32) -> bool {
     let class_of = |u: &super::Unit| {
         path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision))
     };
-    let cells = path::occupied_cells(
-        to_cells(super::movement::relative([t.x, t.y], min)),
-        class_of(t),
-    );
+    let cells = match &t.footprint {
+        Some(f) => f.red().to_vec(),
+        None => path::occupied_cells(
+            to_cells(super::movement::relative([t.x, t.y], min)),
+            class_of(t),
+        ),
+    };
     touches(
         &cells,
         to_cells(super::movement::relative([u.x, u.y], min)),

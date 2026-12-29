@@ -6206,14 +6206,29 @@ fn register_ai_natives(
                         })
                     })
                 {
-                    // The hall itself upgrades: its order and task action, the
-                    // upgrade's two parts, then six on the hall as the new type
-                    // (SPEC-0053; c-SEA-4: the Necropolis at 187.429276,
-                    // 83042 .. 83051). The order, its task action and the
-                    // last two go at the end of the tick.
-                    // PROVISIONAL: its duration, its work meanwhile and its
-                    // end are not read.
-                    let made = state.table.take_n(tick, 10, "SetProduce: upgrade");
+                    // The hall itself upgrades (SPEC-0053, "The order"; c-SEA-4: the
+                    // Necropolis at 187.429276, 83042 .. 83051, the Tree of Life at
+                    // 283.599457, 114619 .. 114628): its order and task action, the
+                    // upgrade ability with its value, the night regeneration of the new
+                    // type, the sight change, the attack ability of one that had none, the
+                    // upgrade time with its alarm, and an order and a task that go at the
+                    // end of the tick with the first two.
+                    // PROVISIONAL: its duration, its work meanwhile and its end are not
+                    // read; the tree's nine parts by day were not seen.
+                    let old = state.unit(Some(hall)).map_or(type_id, |u| u.type_id);
+                    let armed = |id: i32| {
+                        state.data.units.get(&id).is_some_and(|t| t.weapon.is_some())
+                    };
+                    let new_attack = armed(type_id) && !armed(old);
+                    let by_night = state.night
+                        && state
+                            .data
+                            .units
+                            .get(&type_id)
+                            .is_some_and(|t| t.regen_type == crate::data::RegenType::Night);
+                    let sight = 4 + usize::from(by_night);
+                    let count = 9 + usize::from(by_night) + usize::from(new_attack);
+                    let made = state.table.take_n(tick, count, "SetProduce: upgrade");
                     // After the first its night regeneration and the record left by its
                     // last wisp go (c-SEA-4: 87525 and 97511 of the Tree of Life at
                     // 283.599548).
@@ -6224,21 +6239,22 @@ fn register_ai_natives(
                         .remove(&player)
                         .unwrap_or_default();
                     let first = [made[1]].into_iter().chain(night).chain(wisp);
-                    for e in first.chain([made[0], made[9], made[8]]) {
+                    for e in first.chain([made[0], made[count - 1], made[count - 2]]) {
                         state.table.defer_at(tick, e, "SetProduce: upgrade");
                     }
-                    // The first part on the new type goes 3.0 s later (c-SEA-4:
-                    // 83046 at 190.429367).
-                    // PROVISIONAL: what the 3 s are is not read.
+                    if by_night {
+                        table::night_part_kept(&mut state, hall, made[4]);
+                    }
+                    // The sight changes to the new type's within 3.0 s (c-SEA-4: 83046
+                    // until 190.429367, 114624 until 286.599548).
                     let q = state.event_time.unwrap_or_else(|| state.timers.time());
                     state.table.free_at_q(
                         ow3_math::add(q, 3.0f32.to_bits()),
-                        made[4],
+                        made[sight],
                         "SetProduce: upgrade",
                     );
                     // The hall is no longer one of its old type, and one of the
                     // new type is under construction (G of c-SEA-4 turn 1873).
-                    let old = state.unit(Some(hall)).map_or(type_id, |u| u.type_id);
                     widgets::type_record(&mut state, player, old, |q| {
                         q[4] = q[4].wrapping_sub(1);
                     });
@@ -6249,10 +6265,7 @@ fn register_ai_natives(
                     // turn 2838 on).
                     // PROVISIONAL: it is not used, no check is read during the
                     // upgrade.
-                    let armed = |id: i32| {
-                        state.data.units.get(&id).is_some_and(|t| t.weapon.is_some())
-                    };
-                    if armed(type_id) && !armed(old) {
+                    if new_attack {
                         state.game_random[crate::random::ATTACK_DICE].fraction();
                     }
                     if let Some(Object::Unit(u)) = state.objects.get_mut(&hall) {

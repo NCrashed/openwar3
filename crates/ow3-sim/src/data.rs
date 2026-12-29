@@ -309,6 +309,9 @@ pub struct Weapon {
     /// `weapTp1` is `normal`: its hits are not ranged (SPEC-0041, "Spiked
     /// carapace"; a rifleman's `instant` is).
     pub melee: bool,
+    /// `weapTp1` is none of `normal`, `instant` and `missile`: a splash, a bounce or a
+    /// line, with an area part of its own (SPEC-0024, "Units").
+    pub area_part: bool,
 }
 
 /// The weapon types of `weapTp1` that matter for the time of the damage.
@@ -840,6 +843,10 @@ impl ObjectData {
                     melee: v[15]
                         .as_deref()
                         .is_some_and(|t| t.trim().eq_ignore_ascii_case("normal")),
+                    area_part: v[15].as_deref().is_some_and(|t| {
+                        let t = t.trim().to_ascii_lowercase();
+                        ["msplash", "mbounce", "mline", "artillery", "aline"].contains(&t.as_str())
+                    }),
                 })
             };
             unit.launch = [real(values[34].as_ref()), real(values[35].as_ref())];

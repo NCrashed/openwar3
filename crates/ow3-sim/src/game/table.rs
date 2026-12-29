@@ -2595,7 +2595,21 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
                 };
                 total.saturating_sub(UNIT.count) + usize::from(trained) + graveyard
             }
-            None => own_abilities(state, type_id).saturating_sub(1) + usize::from(shadowmeld),
+            None => {
+                // A trained one has the area part of its weapon too (c-SEA-4: 115580 of
+                // Huntress 41796 at 287.598450, whose glaive bounces).
+                // PROVISIONAL: read for `mbounce` on a trained unit only.
+                let area = state.table.training_made
+                    && state
+                        .data
+                        .units
+                        .get(&type_id)
+                        .and_then(|t| t.weapon.as_ref())
+                        .is_some_and(|w| w.area_part);
+                own_abilities(state, type_id).saturating_sub(1)
+                    + usize::from(shadowmeld)
+                    + usize::from(area)
+            }
         }
     } else if state.table.training_made
         && crate::data::is_hero(type_id)
@@ -2643,7 +2657,7 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
     // One trained at night whose life regenerates only then has its night
     // regeneration as well, kept as those of the dusk are (c-SEA-4: archer
     // 39111 at 213.596451, wisp 42666 at 213.598969, one more each than by day).
-    // PROVISIONAL: its place among them is not read.
+    // It is the second, after the unit's place (SPEC-0024, "Units").
     let by_night = state.night
         && state.table.training_made
         && state
@@ -2658,9 +2672,8 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
         state.table.ai_shop_parts = entries.get(17).copied().into_iter().collect();
     }
     if by_night {
-        let rate = entries.remove(10);
-        state.table.day.push(rate);
-        state.table.day_of.entry(h).or_default().1.push(rate);
+        let rate = entries.remove(1);
+        night_part_kept(state, h, rate);
     }
     // (The autocast's first: c-SBK-1, 928.)
     for (i, _) in parts.iter().enumerate().filter(|(_, p)| p.0 == 3) {
@@ -3558,6 +3571,19 @@ pub(super) fn ai_captain_ordered(state: &mut super::State, h: u32) {
     });
     let autocast = arrows.then(|| state.table.take(tick, "AI captain: autocast order"));
     let made_kept = state.table.take(tick, "AI captain: kept");
+    // The check of its Sentinel ability comes after it (c-SEA-4: 115618 of Huntress
+    // 41796, every 0.5 s within 800).
+    // PROVISIONAL: when it goes is not read.
+    let sentinel = state.unit(Some(h)).is_some_and(|u| {
+        state
+            .data
+            .units
+            .get(&u.type_id)
+            .is_some_and(|t| t.abilities.contains(&i32::from_be_bytes(*b"Aesn")))
+    });
+    if sentinel {
+        state.table.take(tick, "AI captain: Sentinel check");
+    }
     state.table.defer(task, "AI captain: task");
     state.table.defer(order, "AI captain: order");
     for &e in parts[kept_parts..].iter().rev() {
@@ -11595,6 +11621,12 @@ pub(super) fn night_parts_ended(state: &mut super::State, h: u32) -> Vec<u32> {
     state.table.day.retain(|e| !parts.contains(e));
     state.table.day_rates.retain(|r| !parts.contains(&r.2));
     parts
+}
+
+/// Night regeneration part `e` of unit `h`, kept as those of the dusk are.
+pub(super) fn night_part_kept(state: &mut super::State, h: u32, e: u32) {
+    state.table.day.push(e);
+    state.table.day_of.entry(h).or_default().1.push(e);
 }
 
 /// The first parts of the last change of the hour due by queue time

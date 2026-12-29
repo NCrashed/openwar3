@@ -58,7 +58,7 @@ gives that order; the "list" column says who uses a part.
 | 1 | the candidate is not rooted (no `BEer` buff) and not asleep (a sleeping creep) | B |
 | 2 | big creeps: the candidate is a hero within the rater's weapon range + 150 + both collision sizes, and the rater may prefer heroes (see "Near hero" below); list D: damage multiplier at least 0.7 (0.7 itself counts: a normal attack on a building of fortified armour); list E: the candidate is a Healing Ward or a Stasis Trap (gives 2 and 6) | C, D, E |
 | 3 | the candidate belongs to a non-neutral player (player number below 12) | B |
-| 4 | the candidate is not a summoned unit (an illusion counts as not summoned: read, that flag is a guess) | D |
+| 4 | the candidate is not a summoned unit (an illusion has this part: read) | D |
 | 5 | the candidate is not attacking an enemy of the rater: it is idle, attacks the rater, or attacks an ally of the rater | A |
 | 6 | as 2 for big creeps (the same rule gives both 2 and 6) | C |
 | 7 | constant, equal for every candidate (three parts) | - |
@@ -68,7 +68,7 @@ gives that order; the "list" column says who uses a part.
 | 11 | the candidate is a worker (peon, peasant, wisp, acolyte class) that is busy at a target: repairing, building or casting (needs a game-wide setting of 1 or more; skipped with 16) | B |
 | 12 | damage multiplier at least 2.0, the candidate cannot move | big creeps, under the condition of D |
 | 13 | damage multiplier at least 1.5, the candidate cannot move | as 12 |
-| 14 | the candidate attacks an allied hero of the rater | B |
+| 14 | the candidate attacks an allied hero of the rater; an illusion of a hero is no hero here ("Illusions" below) | B |
 | 15 | the candidate can hit the rater (as 31, copied up) | B |
 | 16 | in range (the range test of SPEC-0019); "no" when part 2 applies (part 2 ranks higher anyway) | C |
 | 17 | the rater has a poison attack and the candidate does not carry its poison buff yet (see "Poison attackers") | B |
@@ -119,6 +119,34 @@ the hero; its running swing at the burrow gives no hit. At its own check of
 In `c-RZJ-1` 1307 the Paladin at 262 from the Ogre Lord (range 100) did not get
 the part, although 262 is within 330. Most likely the switch is off for the
 creeps' player (a guess).
+
+### Illusions
+
+An illusion of a hero does not count as a hero. Two places ask for a hero:
+
+- part 14: a candidate that attacks an illusion does not get it;
+- parts 2 (list C form) and 6, near hero: an illusion as the candidate does
+  not get them, at any distance.
+
+The other parts have no test for an illusion as the candidate's target: 5, 9,
+36 and 37 treat it like any other unit (read in the keys), 10 too (read in the
+rule, no case seen). As a candidate an illusion has part 4.
+
+`c-SEA-4`, image 37960 of Blademaster 43647 (all 33 comparisons with it from
+281.44 to 287.60: vector `c-SEA-4.illusion-ratings-281.40-288.10.tsv`):
+
+- 286.215973, ghoul 42894 (life 130) attacks the image and is offered to
+  grunts 43590 and 38455 and headhunter 43593, whose target 42830 (life 299)
+  attacks the Blademaster. All are out of range. The keys are equal up to
+  part 13; 42830 has part 14, 42894 does not, so they keep 42830. Without
+  part 14, 42894 would win by part 25 (life below 200).
+- 285.793152, the image hits ghoul 42460, 156.5 away; the Blademaster, the
+  ghoul's target, is 170.3 away. Both are within 303, but only the
+  Blademaster has part 6, so the ghoul keeps him, although the image has
+  parts 36 and 37 and he has not.
+- 285.206177, ghoul 42894 has the image as its target and is offered the
+  Blademaster 364.8 away, too far for part 6: equal keys, the nearer image
+  stays.
 
 ### Building priorities
 

@@ -473,15 +473,45 @@ tick from 256 north of their sites; a second peon is ordered to
      (`eden`, collision 144) 43057 at 170.242615: 77431 (radius
      13.875 cells = 444) and 77432 (18.75 cells = 600), both still
      held at 185.0. An Ancient of War (no shop abilities) takes none.
-     Not per item and not related to the item stock. The Arcane Vault
-     and the Voodoo Lounge have the same two abilities and most likely
-     take the same two (radius 350 for collision 50); not read.
-     When the shop-sharing watcher (600) fires for a unit coming into
-     its range, the shop takes one shared-vision record for it, kept
-     (not freed by 185.0): `c-SEA-4` 172.242615 (queue 172.245850),
-     77919, for the Priestess of the Moon 42414 at the Ancient of
-     Wonders. Most likely only heroes count (no record for the wisps
-     and other units around it); not tested.
+     Not per item and not related to the item stock. The Voodoo Lounge
+     (`ovln`, collision 50) 42397 at (8320, 8000) takes the same two at
+     282.431488: 114220 (350) and 114221 (600), both around the centre
+     of the building. The Arcane Vault and the Tomb of Relics have the
+     same two abilities (not read; no such building is finished in
+     `c-SEA-4` by 300.0).
+   - **shop sharing (`Aall`), who becomes the buyer:** the 600 check
+     looks every 2.0 s, the first time 2.0 s after the completion. A
+     unit that comes and goes between two looks is not noticed. A unit
+     is in range while the distance of the centres is below 600 plus
+     the unit's own collision size (a Ghoul, 31, is found at 612.2, a
+     Grunt, 32, at 609.8, a Tree of Life, 144, at 692.3; the Priestess,
+     32, stays in range at 610.5). At a look the shop is told of each
+     unit that was not in range before, one after the other:
+     1. a unit of an enemy player is refused;
+     2. the shop has at most one buyer per player. While that player
+        has a hero as the buyer, the unit is ignored;
+     3. an image and a hidden unit are refused;
+     4. a unit without a usable inventory is refused (`DataB` = 1 of
+        `Aall`; with 0 the unit must be a hero; the 0 case is not seen
+        in a game). Workers, Grunts, Headhunters and buildings
+        all fail here;
+     5. otherwise the unit becomes its player's buyer, and the shop
+        shares its vision with that player.
+     The first time a shop shares its vision with anyone it takes one
+     record. The record belongs to the shop and is used again later:
+     when the buyer is out of range at a look, the sharing ends in that
+     look and nothing is freed, and the next buyer takes no new record.
+     About 0.01 s after the buyer's leaving the shop forgets which
+     units were in range, so the next look tells it of all of them
+     again. `c-SEA-4`
+     (`c-SEA-4.shop-sharing-looks-170.24-300.00.tsv`): Ancient of
+     Wonders 43057, Priestess of the Moon 42414 is the buyer from
+     172.242615 (record 77919) to 298.242615; Voodoo Lounge 42397,
+     Blademaster 43647 from 288.431488 (record 115785) to 292.431488
+     and again from 298.431488 (no record). Neither record is freed by
+     300.0. The Ancient of Wonders is told of all units in range again
+     at some other looks too (214.24, 216.24, ..., 296.24), which
+     changes nothing while the buyer stands; the cause is open.
 5. A second Orc worker cannot help: its `repair` order on the burrow
    under construction is refused (`IssueTargetOrder` returns false).
 6. The burrow's own abilities (workers going in to fight) are not

@@ -355,6 +355,8 @@ pub struct ObjectTable {
     removal_tails: Vec<(u64, Vec<u32>)>,
     /// The takings and freeings, when kept.
     pub log: Option<Vec<TableEvent>>,
+    /// How far the clocks have moved back since the start of the game (`wrap`).
+    pub clock_moved: u32,
     /// The world clock at the start of each tick, kept with the log.
     pub clocks: Option<Vec<(u64, u32)>>,
     /// The number of the script's native calls made so far.
@@ -406,6 +408,22 @@ pub struct ObjectTable {
     pub timer_starts: std::collections::BTreeMap<u32, u32>,
     /// Every native call by name, while the log is kept.
     pub call_log: Vec<&'static str>,
+}
+
+impl ObjectTable {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        use super::wrap::back;
+        self.clock_moved = ow3_math::add(self.clock_moved, by);
+        back(&mut self.captain_clock, by);
+        self.day_rates.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.ai_captain_moves.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.rest_q.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.rest_w.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.timed_q.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.timed_w.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.dispel_marks.iter_mut().for_each(|e| back(&mut e.0, by));
+    }
 }
 
 impl ObjectTable {
@@ -550,6 +568,7 @@ impl ObjectTable {
             ends_late: Vec::new(),
             removal_tails: Vec::new(),
             log: None,
+            clock_moved: 0,
             clocks: None,
             call: 0,
             call_name: "",
@@ -1590,6 +1609,43 @@ pub struct UnitEntries {
     pub old_order: Vec<u32>,
     /// The object of its own attack's current target.
     pub current: Option<u32>,
+}
+
+impl UnitEntries {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        use super::wrap::{back, back_opt};
+        for t in [
+            &mut self.ensnare_until,
+            &mut self.early_walk_q,
+            &mut self.cooldown_chased,
+            &mut self.stun_end_q,
+            &mut self.spell_answer_until,
+            &mut self.watch_base,
+        ] {
+            back(t, by);
+        }
+        for t in [
+            &mut self.dead_listed,
+            &mut self.swing_goal_at,
+            &mut self.slow_end_q,
+        ] {
+            back_opt(t, by);
+        }
+        for e in [&mut self.item_effect, &mut self.fog, &mut self.blizzard_buff] {
+            if let Some((_, until)) = e {
+                back(until, by);
+            }
+        }
+        if let Some((at, _)) = &mut self.guard_retained {
+            back(at, by);
+        }
+        if let Some((at, _)) = &mut self.dead_corpse {
+            back(at, by);
+        }
+        self.order_ending.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.watch_checks.iter_mut().for_each(|e| back(&mut e.1, by));
+    }
 }
 
 /// The objects a unit made by `CreateUnit` takes (SPEC-0024, the analyst's

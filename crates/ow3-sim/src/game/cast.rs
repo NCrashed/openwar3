@@ -1224,6 +1224,13 @@ pub struct WindWalk {
 }
 
 impl WindWalk {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back(&mut self.fade_clock, by);
+    }
+}
+
+impl WindWalk {
     /// Whether it lasts at `tick`.
     pub(super) fn on(&self, tick: u64) -> bool {
         tick < self.until
@@ -4984,6 +4991,47 @@ pub(super) struct Eating {
     lag: u32,
     /// The queue time of its order's end, once at full life.
     end_q: Option<u32>,
+}
+
+/// The times of the areas and waves of spells moved back by `by` (`wrap`).
+pub(super) fn clocks_back(state: &mut State, by: u32) {
+    use super::wrap::back;
+    state.mirrors.iter_mut().for_each(|m| back(&mut m.appear_q, by));
+    state.waves.iter_mut().for_each(|w| back(&mut w.start_q, by));
+    state.bounces.iter_mut().for_each(|b| back(&mut b.q, by));
+    for q in &mut state.quakes {
+        back(&mut q.next, by);
+        back(&mut q.stop, by);
+    }
+    for d in &mut state.decays {
+        for t in [
+            &mut d.step,
+            &mut d.effect,
+            &mut d.next,
+            &mut d.end,
+            &mut d.spawn,
+        ] {
+            back(t, by);
+        }
+    }
+    for s in &mut state.starfalls {
+        back(&mut s.step, by);
+        back(&mut s.end, by);
+        s.streams.iter_mut().for_each(|t| back(&mut t.next, by));
+    }
+    state.tranquilities.iter_mut().for_each(|t| back(&mut t.step, by));
+    for b in &mut state.bladestorms {
+        back(&mut b.next, by);
+        back(&mut b.end, by);
+    }
+}
+
+
+impl Eating {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back_opt(&mut self.end_q, by);
+    }
 }
 
 /// Unit `h` at its corpse heals DataA a second (SPEC-0051, "Channel and

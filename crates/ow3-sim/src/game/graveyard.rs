@@ -16,6 +16,13 @@ pub(super) struct Graveyard {
     places: Vec<Option<(u32, u32)>>,
 }
 
+impl Graveyard {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back_opt(&mut self.next, by);
+    }
+}
+
 pub(super) type Graveyards = BTreeMap<u32, Graveyard>;
 
 /// What `Agyd` says: the time between two corpses, their type and the

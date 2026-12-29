@@ -175,6 +175,23 @@ pub struct Harvest {
     last_hit: Option<u32>,
 }
 
+impl Harvest {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back_opt(&mut self.next_hit, by);
+        super::wrap::back_opt(&mut self.back_at, by);
+        super::wrap::back_opt(&mut self.swing_end, by);
+        super::wrap::back_opt(&mut self.pause_end, by);
+        super::wrap::back(&mut self.pace_timer, by);
+        super::wrap::back_opt(&mut self.starting_mine_reached, by);
+        super::wrap::back_opt(&mut self.pace_at_wait, by);
+        super::wrap::back_opt(&mut self.last_hit, by);
+        if let Some(p) = &mut self.pace_before {
+            super::wrap::back(&mut p.3, by);
+        }
+    }
+}
+
 /// Who is inside a mine, until when, and who waits at it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mine {
@@ -185,6 +202,15 @@ pub struct Mine {
     waiting: Vec<u32>,
     /// Workers that start to wait at their next update, with its tick.
     starting: Vec<(u32, u64)>,
+}
+
+impl Mine {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        if let Some(i) = &mut self.inside {
+            super::wrap::back(&mut i.2, by);
+        }
+    }
 }
 
 /// The numbers of the harvest ability of a worker's type: gold per trip,
@@ -843,6 +869,13 @@ pub(super) struct GhoulCheck {
     at: u32,
     /// Its place among the sleeps of the AI threads, and among the ghouls' timers.
     start: (u64, u64),
+}
+
+impl GhoulCheck {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back(&mut self.at, by);
+    }
 }
 
 fn ghoul_check_started(state: &mut State, h: u32) {
@@ -3406,6 +3439,15 @@ pub struct PayingMine {
     /// (the 4.0 s look-ahead).
     expiry: Option<u32>,
     crossing: bool,
+}
+
+impl PayingMine {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back(&mut self.base, by);
+        super::wrap::back_opt(&mut self.expiry, by);
+        self.joining.iter_mut().for_each(|j| super::wrap::back(&mut j.1, by));
+    }
 }
 
 /// Places round a haunted mine (`Abgm` `DataC`).

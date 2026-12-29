@@ -38,6 +38,21 @@ pub(super) struct Repairs {
 }
 
 impl Repairs {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        self.checks.iter_mut().for_each(|c| super::wrap::back(&mut c.0, by));
+        for w in self.works.values_mut() {
+            for t in [&mut w.gold, &mut w.lumber].into_iter().flatten() {
+                super::wrap::back(&mut t.0, by);
+            }
+        }
+        // The passes come at the even seconds of the queue.
+        let gone = real(by) / real(PASS);
+        self.passes = self.passes.saturating_sub(gone as u32);
+    }
+}
+
+impl Repairs {
     /// Whether worker `h` is at work on a finished building.
     pub(super) fn at_work(&self, h: u32) -> bool {
         self.works.contains_key(&h)

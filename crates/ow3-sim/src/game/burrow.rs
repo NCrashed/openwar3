@@ -54,6 +54,18 @@ pub(super) struct Burrow {
     battle: Battle,
 }
 
+impl Burrow {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back_opt(&mut self.stand_down, by);
+        super::wrap::back_opt(&mut self.order_end, by);
+        super::wrap::back_opt(&mut self.battle.check, by);
+        super::wrap::back_opt(&mut self.battle.cooldown, by);
+        super::wrap::back_opt(&mut self.battle.swing, by);
+        super::wrap::back_opt(&mut self.battle.launch, by);
+    }
+}
+
 /// The attack of a burrow with peons inside. All times are queue times.
 #[derive(Clone, Debug, Default)]
 struct Battle {

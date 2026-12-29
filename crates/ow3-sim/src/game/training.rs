@@ -72,6 +72,13 @@ pub struct Queue {
 }
 
 impl Queue {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back_opt(&mut self.training, by);
+    }
+}
+
+impl Queue {
     /// The unit types queued, the head first.
     pub fn types(&self) -> &[i32] {
         &self.types

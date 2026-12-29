@@ -54,6 +54,15 @@ pub struct Attacking {
 }
 
 impl Attacking {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back_opt(&mut self.hit_at, by);
+        super::wrap::back(&mut self.swing_q, by);
+        super::wrap::back_opt(&mut self.cool_end, by);
+    }
+}
+
+impl Attacking {
     /// Whether its swing has started and its hit is still to come.
     pub(super) fn swinging(&self, state: &State) -> bool {
         self.resume.is_none_or(|r| r <= state.ticks)
@@ -955,6 +964,15 @@ pub struct Missile {
     /// The objects of the engine's table of a spell's missile, kept to
     /// the end of the stun of its hit (SPEC-0024).
     pub(super) objects: Vec<u32>,
+}
+
+impl Missile {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back(&mut self.launched, by);
+        super::wrap::back(&mut self.expiry, by);
+        super::wrap::back_opt(&mut self.stepped_at, by);
+    }
 }
 
 /// 1/32: world units to path cells.

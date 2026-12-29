@@ -63,7 +63,7 @@ const AI_FIRST_PASS: u64 = 21;
 /// 0.0300000012 (one unit in the last place above the nearest float to
 /// 0.03): the time of the first update of the cycle and its period
 /// (SPEC-0018, "Order within an update tick").
-const UPDATE_STEP: u32 = 0x3CF5_C290;
+pub(super) const UPDATE_STEP: u32 = 0x3CF5_C290;
 
 /// At an update tick, the time `U` of the update cycle for it, else
 /// `None`. `U` is 0.03 for the first update and 0.03 more for each next;
@@ -406,6 +406,14 @@ pub struct Moving {
     /// The number of the order, counted over the game: units are handled
     /// newest order first (SPEC-0021).
     pub(super) given: u64,
+}
+
+impl Moving {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back(&mut self.since, by);
+        super::wrap::back_opt(&mut self.reaction_end, by);
+    }
 }
 
 impl Moving {
@@ -1593,7 +1601,10 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         // On the walk to the captain's unit the arrived one still counts (c-SEA-4:
         // grunt 43590 at its place at 257.265167, the Blademaster at its own 300 to the
         // end of its walk at 257.598450, two still under way with it).
-        let own_speeds = arriving || arrived_counted || cluster.first_in;
+        // An alerted member lifts it as well (c-SEA-4: the Orc group of 295.622498, the
+        // Blademaster and its image at their own 300).
+        let told = cluster.members.iter().any(|&h| alerted(state, h));
+        let own_speeds = arriving || arrived_counted || cluster.first_in || told;
         let speed = (!held.iter().any(|&h| h) && !own_speeds && staying >= 2)
             .then(|| {
                 let speeds: Vec<u32> = cluster
@@ -3580,6 +3591,15 @@ pub(super) enum Entangling {
     Walking { tree: u32, mine: u32 },
     Rooting { tree: u32, mine: u32, at: u64 },
     Rooted { tree: u32, mine: u32, until: u32 },
+}
+
+impl Entangling {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        if let Entangling::Uprooting { until, .. } | Entangling::Rooted { until, .. } = self {
+            super::wrap::back(until, by);
+        }
+    }
 }
 
 /// `entangleinstant`: tree of life `h` entangles gold mine `mine`. Near it,
@@ -7997,6 +8017,15 @@ pub struct AttackMove {
     resume_q: Option<u32>,
     /// Its periodic check, kept through that backswing.
     periodic: Option<u32>,
+}
+
+impl AttackMove {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back(&mut self.next_check, by);
+        super::wrap::back_opt(&mut self.resume_q, by);
+        super::wrap::back_opt(&mut self.periodic, by);
+    }
 }
 
 fn set_attack_move(state: &mut State, h: u32, attack_move: Option<AttackMove>) {

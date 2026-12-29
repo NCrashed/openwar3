@@ -65,6 +65,18 @@ pub struct Creep {
     pub(super) wake_check: Option<u32>,
 }
 
+impl Creep {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back_opt(&mut self.checks_next, by);
+        super::wrap::back_opt(&mut self.return_time, by);
+        super::wrap::back_opt(&mut self.wake_check, by);
+        if let Some((_, until)) = &mut self.fled_from {
+            super::wrap::back(until, by);
+        }
+    }
+}
+
 /// Whether unit `h` is a creep.
 fn is_creep(state: &State, h: u32) -> bool {
     state.unit(Some(h)).is_some_and(|u| u.owner == CREEPS)

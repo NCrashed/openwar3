@@ -74,6 +74,7 @@ mod revive;
 pub mod table;
 mod training;
 mod widgets;
+mod wrap;
 
 /// The first handle id (SPEC-0006).
 const FIRST_HANDLE: u32 = 0x0010_0000;
@@ -2506,6 +2507,14 @@ impl AiSleepQueue {
         self.sleepers.insert((expiry, order), thread);
     }
 
+    /// The expiries moved back by `by` (`wrap`).
+    fn clocks_back(&mut self, by: u32) {
+        self.sleepers = std::mem::take(&mut self.sleepers)
+            .into_iter()
+            .map(|((at, order), thread)| ((wrap::key(at, by), order), thread))
+            .collect();
+    }
+
     /// The threads whose expiry satisfies `due`, taken out.
     fn due(&mut self, due: impl Fn(u32) -> bool) -> Vec<((u32, u64), Thread)> {
         let keys: Vec<(u32, u64)> = self
@@ -2648,6 +2657,11 @@ impl AiEngine {
         self.contexts.push(context);
         self.contexts.sort_by_key(|c| c.player);
         Ok(())
+    }
+
+    /// The times of its sleeping threads moved back by `by` (`wrap`).
+    fn clocks_back(&mut self, by: u32) {
+        self.contexts.iter_mut().for_each(|c| c.sleeps.clocks_back(by));
     }
 
     /// Resumes the threads whose expiry satisfies `due_at`, in the order of
@@ -3066,8 +3080,9 @@ impl<'a> Game<'a> {
             widgets::idle_fades_seen(&mut state);
             // The world clock of this tick, for the lists of the game.
             let clock = state.timers.time();
+            let moved = state.table.clock_moved;
             if let Some(c) = state.table.clocks.as_mut() {
-                c.push((tick, clock));
+                c.push((tick, add(clock, moved)));
             }
             // The dispels of finished Human AI buildings due in this tick
             // (`table::construction_finished`).
@@ -3322,7 +3337,7 @@ impl<'a> Game<'a> {
         // update tick"), and with them the buildings they start and the
         // events of those (SPEC-0026).
         let at = movement::update_time(&mut self.state.borrow_mut());
-        let mut tick = self.state.borrow_mut().timers.begin_tick();
+        let mut tick = self.state.borrow_mut().timers.begin_whole_tick();
         if let Some(at) = at {
             loop {
                 let fired = self
@@ -3834,6 +3849,12 @@ impl<'a> Game<'a> {
         self.state.borrow_mut().objects_due();
         self.park();
         self.state.borrow_mut().in_tick = false;
+        // Past 300 s the queue's time starts over (SPEC-0002).
+        let moved = self.state.borrow_mut().timers.start_over();
+        if let Some(by) = moved {
+            self.state.borrow_mut().clocks_back(by);
+            self.ai.borrow_mut().clocks_back(by);
+        }
     }
 
     fn fire(&mut self, fired: Fired<Slot>) {
@@ -4524,6 +4545,12 @@ impl<'a> Game<'a> {
     /// with its log.
     pub fn table_clocks(&self) -> Vec<(u64, u32)> {
         self.state.borrow().table.clocks.clone().unwrap_or_default()
+    }
+
+    /// Sets the time after which the queue starts over, 300 s in the game
+    /// (SPEC-0002), for tests.
+    pub fn set_queue_length(&mut self, seconds: f32) {
+        self.state.borrow_mut().timers.set_length(seconds.to_bits());
     }
 
     /// The next entry and the next creation number of the object table.

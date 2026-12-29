@@ -88,6 +88,11 @@ pub struct TimerQueue<T> {
     next_start: u64,
     pending: BTreeMap<(u32, u64), T>,
     expiries: HashMap<TimerId, u32>,
+    /// The length of the queue's time, 300 s; a test may set a shorter one.
+    length: u32,
+    /// The timers started past the end of it in the tick that passes it:
+    /// their start and timeout.
+    past_end: BTreeMap<u64, (u32, u32)>,
 }
 
 impl<T> Default for TimerQueue<T> {
@@ -97,6 +102,8 @@ impl<T> Default for TimerQueue<T> {
             next_start: 0,
             pending: BTreeMap::new(),
             expiries: HashMap::new(),
+            length: WRAP,
+            past_end: BTreeMap::new(),
         }
     }
 }
@@ -134,6 +141,7 @@ impl<T> TimerQueue<T> {
     pub fn start_from(&mut self, time: u32, timeout: u32, payload: T) -> TimerId {
         let expiry = add(time, clamp_timeout(timeout));
         let id = TimerId(self.next_start);
+        self.noted(time, timeout, id);
         self.next_start += 1;
         self.pending.insert((expiry, id.0), payload);
         self.expiries.insert(id, expiry);
@@ -145,9 +153,20 @@ impl<T> TimerQueue<T> {
     /// the number of its first start (SPEC-0002, "Order").
     pub fn start_as(&mut self, timeout: u32, payload: T, id: TimerId) -> TimerId {
         let expiry = add(self.time, clamp_timeout(timeout));
+        self.noted(self.time, timeout, id);
         self.pending.insert((expiry, id.0), payload);
         self.expiries.insert(id, expiry);
         id
+    }
+
+    /// Notes a timer started past the end of the queue's time: its expiry
+    /// counts from its start moved back.
+    fn noted(&mut self, time: u32, timeout: u32, id: TimerId) {
+        if real(time) >= real(self.length) {
+            self.past_end.insert(id.0, (time, clamp_timeout(timeout)));
+        } else {
+            self.past_end.remove(&id.0);
+        }
     }
 
     /// Removes a pending timer and returns its payload.
@@ -188,6 +207,30 @@ impl<T> TimerQueue<T> {
                 after_wrap: None,
             }
         }
+    }
+
+    /// Starts a tick that runs to its end on the old times when the queue
+    /// passes 300 s in it. After [`TimerQueue::end_tick`],
+    /// [`TimerQueue::start_over`] moves the times back.
+    pub fn begin_whole_tick(&mut self) -> Tick {
+        Tick {
+            limit: add(self.time, TICK),
+            after_wrap: None,
+        }
+    }
+
+    /// Past the end of its time after a whole tick, moves the queue back and
+    /// returns by how much.
+    pub fn start_over(&mut self) -> Option<u32> {
+        (real(self.time) >= real(self.length)).then(|| {
+            self.shift_back();
+            self.length
+        })
+    }
+
+    /// Sets the length of the queue's time, for tests.
+    pub fn set_length(&mut self, length: u32) {
+        self.length = length;
     }
 
     /// The next timer that expires within the tick, removed from the queue,
@@ -258,13 +301,18 @@ impl<T> TimerQueue<T> {
 
     /// Moves the queue and every pending expiry back by 300 s.
     fn shift_back(&mut self) {
+        let length = self.length;
         let pending = std::mem::take(&mut self.pending);
+        let past_end = std::mem::take(&mut self.past_end);
         for ((expiry, start), payload) in pending {
-            let shifted = sub(expiry, WRAP);
+            let shifted = match past_end.get(&start) {
+                Some(&(time, timeout)) => add(sub(time, length), timeout),
+                None => sub(expiry, length),
+            };
             self.pending.insert((shifted, start), payload);
             self.expiries.insert(TimerId(start), shifted);
         }
-        self.time = sub(self.time, WRAP);
+        self.time = sub(self.time, length);
     }
 }
 

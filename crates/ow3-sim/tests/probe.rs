@@ -68,6 +68,9 @@ fn table() {
     with_replay(|replay, map, program| {
         let table = ObjectTable::new(640, Vec::new(), 640);
         let mut playback = Playback::with_table(program, map, replay, Some(table)).unwrap();
+        if let Some(length) = var("OW3_WRAP") {
+            playback.game.set_queue_length(length);
+        }
         let every = std::env::var("OW3_FREE").is_ok();
         while playback.game.ticks() <= to && playback.step_tick() {
             let t = playback.game.ticks();

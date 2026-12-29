@@ -147,6 +147,13 @@ pub(super) struct Crossing {
     key: Key,
 }
 
+impl Crossing {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::back_opt(&mut self.at, by);
+    }
+}
+
 /// An event waiting for its slot on the timer queue.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Queued {

@@ -62,6 +62,13 @@ pub struct Fog {
     time: u32,
 }
 
+impl Fog {
+    /// Its times moved back by `by` (`wrap`).
+    pub(super) fn clocks_back(&mut self, by: u32) {
+        super::wrap::chain(&mut self.time, UPDATE_STEP, by);
+    }
+}
+
 impl Default for Fog {
     fn default() -> Fog {
         Fog {

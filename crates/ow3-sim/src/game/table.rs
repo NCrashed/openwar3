@@ -9636,8 +9636,11 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         state.table.defer(e, "death order queue");
     }
     // The range check of its inventory and its Cannibalize's alarm.
-    let meal = entries(state, h).and_then(|e| e.meal_alarm.take());
-    for e in inventory.into_iter().chain(meal) {
+    // (The check is taken with the unit's first captain order: c-SEA-4, 73220 of ghoul 42460.)
+    let (check, meal) = entries(state, h)
+        .map(|e| (e.made_kept.take(), e.meal_alarm.take()))
+        .unwrap_or_default();
+    for e in inventory.into_iter().chain(check).chain(meal) {
         state.table.defer(e, "unit death");
     }
     // Its spell steps' objects still on, then its Earthquake's (c-SBW-1:

@@ -641,11 +641,11 @@ time to time:
   is 0.49.
   The target count: at each cluster update whose order has a unit as
   its target, a test of the target against the walking unit's player
-  is made (read in part; it behaves as "the target is not visible to
-  that player", which is presumably what it is). While the test passes
+  is made: the target is invisible to that player or in fog for it (see
+  "No new goal while the target is not seen"). While the test passes
   the count goes up by one per update; when it fails (or the target is
-  not a unit: a tree, a point) the count is 0. The count changes only
-  the reach: the places follow the waypoints of the cluster's path in
+  not a unit: a tree, a point) the count is 0. The count changes
+  the reach (and holds back new goals, below): the places follow the waypoints of the cluster's path in
   both cases, the target's point being the last one. A unit with a flag not seen set counts as
   within reach always. An arrived unit gets speed 0 at that update,
   keeps its heading, and its path is
@@ -765,6 +765,33 @@ time to time:
   `c-RXD-1` the creeps searched at 1567, 1573, 1585 and 1609 and took
   their next goals 102 ticks later (1669, 1675, 1687, 1711) and again
   102 ticks after that.
+- **No new goal while the target is not seen.** At every update of the
+  chase, before the countdown is looked at, the target is tested against
+  the walking unit: an invisible target, or one that stands in fog for the
+  unit's player, is not seen (the count of "The target count", above in
+  this section). While it is not seen, no goal is taken: the chase path,
+  its waypoint and the unit's own path stay, nothing is searched, and the
+  last goal is the place where the target was at the last goal taken while
+  it was seen. The countdown goes on down and stays at 0. At the first
+  update that sees the target again the count is 0, and with the countdown
+  at 0 a goal is taken at that update (read, not met in a replay).
+  `c-SEA-4`, grunts 43590 and 38455 behind Crypt Lord 43213
+  (`c-SEA-4.grunt-chases-281.47-284.12.tsv`):
+
+  | Update | 43590 | 38455 |
+  |---|---|---|
+  | 281.475403 | goal (8857.08, 7669.88), countdown 20 | same goal, 21 |
+  | 282.107147 | goal (8795.73, 7502.11), 17; same waypoint | - |
+  | 282.136993 | - | goal (8792.96, 7494.54), 18; new waypoint, own search |
+  | 282.465302 | not seen, countdown 6 | not seen, countdown 8 |
+  | 282.644379 | countdown 0: no goal | - |
+  | 282.704071 | - | countdown 0: no goal |
+  | 284.116791 | still the goal of 282.107147 | still the goal of 282.136993 |
+
+  At 282.435455 the Crypt Lord steps from y 7426.43 to 7418.86, over the
+  edge at 7424 into a fog cell that is dark for the Orc player. The groups
+  test before the units step, so the first update that misses it is
+  282.465302.
 - **A new goal ends a wait.** A wait of SPEC-0021 belongs to the path
   that a new goal replaces, so the attacker walks on at the update of
   its new goal: in `c-RXD-1` creep 9 began a 5-update wait for kobold 6

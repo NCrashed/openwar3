@@ -8894,10 +8894,15 @@ fn attack_checks(state: &mut State) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     for (t, h, target) in due {
         let switched = state.switch_checks.remove(&h);
+        // By the clock of the tick that holds the end (`chase`).
+        let end = state.unit(Some(h)).map_or(0, |u| u.backswing_end);
+        let clock = if real_of(end) > real_of(state.move_clock) {
+            state.move_clock
+        } else {
+            state.last_move_clock
+        };
         let at = match state.objects.get(&target) {
-            Some(Object::Unit(u)) => u
-                .movement
-                .map(|m| absolute(m.position(state.last_move_clock), min)),
+            Some(Object::Unit(u)) => u.movement.map(|m| absolute(m.position(clock), min)),
             _ => None,
         };
         let Some(at) = at.or_else(|| position_of(state, target)) else {
@@ -8925,7 +8930,9 @@ fn attack_checks(state: &mut State) {
         let end = real_of(u.backswing_end);
         let swinging = end > real_of(state.update_time)
             && end <= real_of(add(state.move_clock, crate::timers::TICK));
-        if !reached && swinging && switched {
+        // In reach too (c-SEA-4: headhunter 38423, end at q 289.968933 after the update of
+        // q 289.968719, turning at the next to ghoul 42460's place of 289.966644).
+        if swinging && switched {
             state.swing_switches.push((h, target, u.backswing_end));
             continue;
         }
@@ -8955,6 +8962,32 @@ fn attack_checks(state: &mut State) {
             m.chase = Some(u32::MAX);
         }
     }
+}
+
+/// Unit `h`, its backswing over, faces `target`, taken in it, where that one is now, when it
+/// is in reach. Whether it is.
+pub(super) fn faced_after_swing(state: &mut State, h: u32, target: u32) -> bool {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    if !reaches(state, h, target) {
+        return false;
+    }
+    let clock = state.move_clock;
+    let at = match state.objects.get(&target) {
+        Some(Object::Unit(u)) => u.movement.map(|m| absolute(m.position(clock), min)),
+        _ => None,
+    };
+    let Some(at) = at.or_else(|| position_of(state, target)) else {
+        return false;
+    };
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+        && let Some(m) = u.movement.as_mut()
+        && m.order == (Order::Attack { target })
+    {
+        m.target = at;
+        m.faced = true;
+        m.chase = Some(u32::MAX);
+    }
+    true
 }
 
 /// The target of unit `h`'s attack order, if it has one.

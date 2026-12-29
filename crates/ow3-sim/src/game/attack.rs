@@ -2425,7 +2425,9 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
     state.swing_switches = later;
     for (h, target, end) in switches {
         state.table_at(end);
-        super::movement::chase_anew(state, h, target);
+        if !super::movement::faced_after_swing(state, h, target) {
+            super::movement::chase_anew(state, h, target);
+        }
         state.table.now = tick;
     }
     for (h, end) in ending {
@@ -2474,12 +2476,25 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         // goal is taken now and searched at that update (c-SEA-4: the Crypt Lord,
         // backswing end 278.955444, turning from 278.958374).
         let missing = super::movement::next_update_tick(state) == tick + 1;
+        // So too with an update still to come in this tick, also in reach (c-SEA-4: the
+        // image 37960, backswing end at q 291.257111, turning at the update of q 291.258667).
+        let ahead = state.update_now
+            && state.updates_started != tick
+            && f32::from_bits(end) < f32::from_bits(state.update_time);
         let resumed = state
             .unit(Some(h))
             .and_then(|u| u.attack)
-            .filter(|a| missing && !in_reach && !halted && a.resume == Some(tick + 1));
-        if let Some(a) = resumed {
-            super::movement::chase(state, h, a.target, a.order_id, a.renew_at, false);
+            .filter(|a| {
+                !halted
+                    && (missing && !in_reach && a.resume == Some(tick + 1)
+                        || ahead && a.resume == Some(tick))
+            });
+        if let Some(mut a) = resumed {
+            super::movement::chase(state, h, a.target, a.order_id, a.renew_at, in_reach);
+            if in_reach && let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                a.resume = None;
+                u.attack = Some(a);
+            }
         }
     }
     // A unit that took a new target in its backswing (by a check or a

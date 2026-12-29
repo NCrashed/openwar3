@@ -5117,10 +5117,18 @@ fn cannibalize_ended(s: &mut State, h: u32, mut eating: Eating, tick: u64) {
     s.table.now = tick;
 }
 
+/// Unit `h` died: the corpse it was eating is used up.
+pub(super) fn eater_died(s: &mut State, h: u32) {
+    if let Some(mut eating) = s.eating.remove(&h) {
+        cannibalize_heal_over(s, h, &mut eating);
+    }
+}
+
 /// The Cannibalizes ended by something else since the last tick: another
 /// order, a stop, a death. Each corpse is used up too (SPEC-0051, "Other
 /// ends").
-/// PROVISIONAL: no case seen; the records may come up to a tick late.
+/// PROVISIONAL: seen at a death only (`eater_died`); the records of the others may come
+/// up to a tick late.
 fn cannibalize_stopped(s: &mut State) {
     let stopped: Vec<u32> = s
         .eating

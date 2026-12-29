@@ -4094,7 +4094,15 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             .into_iter()
             .filter(|r| !r.is_empty())
             .collect();
-        let split = requests.len() > 1;
+        // One request can split as well, by the paths between its members (c-SEA-4: the Night
+        // Elf one of 296.000000, two walks 119041 .. 119044).
+        // PROVISIONAL: for an attack group all of whose members are ready.
+        let whole = key >= ATTACK_CAPTAIN
+            && requests.len() == 1
+            && n > 1
+            && ordered.iter().all(|h| state.table.captain_counted.contains(h));
+        let split = requests.len() > 1
+            || whole && super::movement::walk_clusters(state, &ordered, (90, 150)).len() > 1;
         let mut records: Vec<Option<u32>> = vec![None; requests.len()];
         let mut clusters: Vec<Vec<u32>> = Vec::new();
         let mut pairs: Vec<(u32, Vec<u32>)> = Vec::new();
@@ -9513,6 +9521,11 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
             .insert(h, copy.into_iter().skip(5).collect());
         return;
     }
+    // The corpse it was eating goes first (SPEC-0051, "Other ends"; c-SEA-4: 118784 and
+    // 118785 before the death of ghoul 42894, 118786 .., at 295.622498).
+    let from = state.table.deferred_count();
+    super::cast::eater_died(state, h);
+    let meal = state.table.deferred_since(from);
     // Its death order: a record and 9 queue objects, and for a unit not
     // of the creeps 1 more (SPEC-0024, "Unit death").
     // A hero's: 3 more before them, freed with the record (c-SBP-1: the
@@ -9585,7 +9598,9 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     // The order that waits behind its move away from an attacker (c-SEA-4: 116580 of ghoul
     // 42460 at 291.906738).
     let waiting = entries(state, h).and_then(|e| {
-        (e.flee_order && e.order.len() == 8 && !e.computer_kept.is_empty())
+        // Or behind its Cannibalize (117894 of 42894 at 295.622589).
+        let eater = !meal.is_empty() && e.order.len() == 6;
+        (e.flee_order && e.order.len() == 8 && !e.computer_kept.is_empty() || eater)
             .then(|| e.order.pop())
             .flatten()
     });
@@ -9706,6 +9721,7 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     for e in computer {
         state.table.defer(e, "unit death");
     }
+    state.table.deferred_again(meal);
     for e in first {
         state.table.defer(e, "unit death");
     }
@@ -18681,6 +18697,14 @@ pub(super) fn beetles_corpse_removed(state: &mut super::State, h: u32, corpse: u
         state.table.defer(e, "beetles: corpse");
     }
     state.table.defer(parts[1], "beetles: corpse removal");
+    // Those of a net it was held by go 0.0001 s after them (c-SEA-4: 78314 and 78315 of
+    // ghoul 42460 at 295.622681).
+    let seen = entries(state, corpse)
+        .map(|e| std::mem::take(&mut e.ensnare_seen))
+        .unwrap_or_default();
+    if !seen.is_empty() {
+        state.table.removal_tails.push((tick, seen));
+    }
 }
 
 /// The numbers of unit `h`'s poisoned attack (Envenomed Weapons, `Aven`),

@@ -1644,9 +1644,14 @@ of its workers the job it gave or counted in the previous pass.
 - **Ghouls and captain groups.** For new wood workers the AI goes through
   its units in the same list order. A unit is taken when it is not hidden,
   was not given a job in this pass, can gather wood, and is idle or
-  gathering; a ghoul (`ugho`) also when it is walking or on an
-  attack-move without an attack target. A ghoul that attacks a unit,
-  casts or cannibalizes is not taken. Being in a captain's group does not
+  gathering; a ghoul (`ugho`) also when it is walking, that is while its
+  order is `move` (851986) or the AI move (851988). A ghoul with the
+  attack order (851983), to a unit or to a point, counts as attacking
+  from the start of that order, whether it has found an attack target or
+  not, and is not taken; nor is an idle one that has taken a target, or
+  one that casts or cannibalizes. A ghoul held by Ensnare when the attack
+  order starts counts as walking instead, until it takes a target after
+  the net. Being in a captain's group does not
   protect it: it is removed from the group at that moment and gets the
   wood order. Only when the script has set `SetSlowChopping(true)` is a
   group member left alone (from the code, not seen; it was off here).
@@ -1655,6 +1660,13 @@ of its workers the job it gave or counted in the previous pass.
     Crypt Lord (cannot gather), 42460, 42894, 33702, 43329, 43414 (taken),
     the acolytes, 42830 (cannibalizing, not taken). The captain keeps 3
     members of 8.
+  - `c-SEA-4` 294.095367, Undead `HarvestWood(0, 1)`, none counted: 38997,
+    41748, 33702, 43329 and 43414 walk with the attack captain on 851983
+    to (8959.11, 8047.14), all without an attack target, and are left;
+    42894 cannibalizes and is left; 42830 walks to the defense captain on
+    851986 and is taken. Vectors
+    `c-SEA-4.undead-harvestwood-pass-294.095.tsv` and
+    `c-SEA-4.ghoul-activity-160-191-291.5-294.3.tsv`.
   - At the 18 `HarvestWood` calls of 158.095 .. 189.096 the count was 0,
     so none was taken, although ghouls walked with the group at several
     of them. The count comes from the script. Vector

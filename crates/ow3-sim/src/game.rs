@@ -2254,11 +2254,13 @@ impl State {
                 .total_cmp(&f32::from_bits(kb.0))
                 .then(ka.1.cmp(&kb.1))
         });
-        // Those due before these frees come ahead of them (c-SEA-4: the Blademaster's at
-        // 287.812805, 0.00006 s into its tick).
+        // Those due before these frees come ahead of them, with their own frees (c-SEA-4: the
+        // Blademaster's at 287.812805 and 287.812897).
+        let from = self.table.deferred_count();
         for &h in &checked {
             table::watches_checked(self, h, first);
         }
+        self.table.flush_since(from, tick);
         self.table.flush(tick);
         // The watches' checks come after the 0.0001 s frees (c-SAK-1: the
         // Mountain King's watch at 7903 after the frees of 7902).

@@ -122,6 +122,9 @@ pub(super) fn captain_moved(state: &mut State, key: i32, at: [u32; 2]) {
     state.table.attack_targets.remove(&key);
     state.table.attack_next.remove(&key);
     state.ai_attack_targets.remove(&key);
+    // The unit its script named too (c-SEA-4: the Orc captain moved at 268.119232 has
+    // no order at 292.000000 from nmrm 36371).
+    state.ai_attack_held.remove(&key);
     let spot = super::widgets::agent_place(state, at);
     if let Some(agent) = state.captain_agents.get_mut(&key) {
         agent.origin = movement::relative(spot, min);

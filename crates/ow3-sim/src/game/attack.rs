@@ -113,6 +113,11 @@ pub(super) fn begin(state: &mut State, h: u32, target: u32, tick: u64, order_id:
         let swing_q = if f32::from_bits(u.cooldown_end) > f32::from_bits(start) {
             u.cooldown_end
         } else {
+            // Its timers start here: of swings of one update the unit visited first
+            // hits first (c-SEA-4: ghoul 42830 before 42894, whose last swing is the
+            // older one, both from 285.827972 with their hits at 286.215973).
+            state.cooldown_starts += 1;
+            u.cooldown_seq = state.cooldown_starts;
             now
         };
         let hit_at = add(swing_q, point);

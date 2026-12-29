@@ -3303,6 +3303,10 @@ impl<'a> Game<'a> {
             self.state.borrow_mut().timers.move_to(at);
             table::recycled_guards_arrived(&mut self.state.borrow_mut());
         }
+        // The looks of the shops come before the hits (c-SEA-4: the Voodoo Lounge's
+        // 115785 at q 288.4315, then ghoul 42460 hit and moving away, 115786 ..).
+        // PROVISIONAL: not interleaved with them by expiry.
+        table::shop_scans(&mut self.state.borrow_mut());
         // The hits whose timers expire before `U` come before the updates
         // (SPEC-0018; c-RZJ-1: the Paladin's hit at 31.4073 killed kobold 8
         // before the update at 31.4103 in tick 6283, where footman 4 went
@@ -3384,7 +3388,6 @@ impl<'a> Game<'a> {
             captain_targets_checked(&mut self.state.borrow_mut(), Some(at));
         }
         table::captain_agent_arrivals(&mut self.state.borrow_mut());
-        table::shop_scans(&mut self.state.borrow_mut());
         // They go at an update cycle alone (c-SEA-4: 91385, then the walk
         // 90919, 90918, then 90785, 90784 at 214.278442, the order of
         // 214.263474).

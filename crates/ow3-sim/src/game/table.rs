@@ -15554,6 +15554,7 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         return;
     }
     super::follow::agent_group_walk(state, key);
+    super::follow::agent_watch(state, key);
     {
         let members = state
             .table

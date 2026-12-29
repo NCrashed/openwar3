@@ -10168,7 +10168,10 @@ fn retaliate_hit(
     // step with the attacker (SPEC-0027; c-SEA-4: the Crypt Lord, 43414, 33702
     // and 42894 onto troll 39916 at 220.575348).
     // PROVISIONAL: before the other units' answers, no case of both read.
-    let called = call_order(state, called);
+    // The one hit answers first, before those it calls (c-SEA-4: Blademaster 43647 at
+    // 288.867310, then its image 37960 and headhunter 40122 onto ghoul 42830).
+    let mut called = call_order(state, called);
+    called.sort_by_key(|&h| h != victim);
     let told_at = state.event_time.unwrap_or_else(|| state.timers.time());
     for &h in &called {
         alert(state, h, told_at);

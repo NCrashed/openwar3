@@ -3151,6 +3151,40 @@ pub(super) fn agent_group_walk(state: &mut State, key: i32) {
     }
 }
 
+/// The new walk of captain `key`'s agent at its arrival goes to the place its target has by
+/// now: within its reach it only turns there (SPEC-0027, "Arrival near the target"; c-SEA-4:
+/// the Undead agent at 278.326630, to (9008, 8208), Blademaster 43647 gone on from
+/// (9000.14, 8271.11)).
+/// PROVISIONAL: the cost of its high-level search is not counted.
+pub(super) fn agent_watch(state: &mut State, key: i32) {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(place) = state
+        .table
+        .attack_targets
+        .get(&key)
+        .and_then(|&t| state.unit(Some(t)).filter(|u| u.alive))
+        .map(|u| super::movement::relative([u.x, u.y], min))
+    else {
+        return;
+    };
+    let Some(agent) = state.captain_agents.get_mut(&key) else {
+        return;
+    };
+    if agent.goal == Some(place) {
+        return;
+    }
+    agent.goal = Some(place);
+    agent.arrived = true;
+    agent.ready = false;
+    agent.searched = true;
+    agent.reblocked = false;
+    agent.local.clear();
+    agent.walk = vec![to_cells(place)];
+    agent.w = 0;
+    agent.advance = false;
+    agent.done = false;
+}
+
 /// Captain `key`'s agent goes to `unit` of its script's call, at `place` (absolute
 /// world), its captain keeping a target of its own (SPEC-0027, "Which unit the agent
 /// goes to"; c-SEA-4: the Undead agent to nmrm 36014 from 254.429947 to 254.998764,

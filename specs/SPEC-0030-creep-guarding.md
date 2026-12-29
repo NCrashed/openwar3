@@ -514,6 +514,113 @@ target unit. The native returns nothing: its JASS type is `nothing`,
 and the value left in the result register is not a boolean. The AI
 script then waits with its own `Sleep`.
 
+### The melee AI's expansions
+
+Read in `c-SEA-4`, 0 to 600 s, all four AIs. Vectors:
+`c-SEA-4.expansion-natives-0-600.tsv`,
+`c-SEA-4.expansion-choices-283-600.tsv` (17 choices),
+`c-SEA-4.night-elf-ai-calls-292.59-298.60.tsv`.
+
+**Places.** The game keeps a list of the gold mine places of the map (28
+in `c-SEA-4`), in a fixed order. A place holds one or two mines: four of
+the 28 have a second one. An AI has up to four towns, numbered 0 to 3;
+each is one of these places.
+
+**The expansion place** is one choice per AI, shared by
+`GetNextExpansion`, `GetExpansionFoe`, `GetExpansionPeon` and
+`SetExpansion`. It is kept for 10.0 s from the moment it was made. A call
+within that time takes the kept place if its first mine still exists
+and holds more than 600 gold. Any other call chooses anew and starts the
+10.0 s again. The choice goes through the places in list order:
+
+1. The place needs a first mine with more than 600 gold; if it holds
+   less, the gold of the second mine is added. (All mines had more in the
+   calls read.)
+2. A place that is already a town of this AI, or of the AI of a player
+   allied with it, is left out.
+3. A place more than 20000 in a straight line from the start is left out.
+   The start is the gold mine of the AI's town 0 (all 17 choices).
+4. A place is left out if a town hall or a Haunted Gold Mine of the
+   player or an ally stands within 1200 of the mine. (Rule read; it left
+   out nothing here, and "town hall" is the likely meaning of the mark
+   tested.)
+5. Its distance is the path length of `GetCreepCamp`, step 3 above, from
+   the start to the first mine. The iteration limit is 5000 at first;
+   after a place that passes step 6 as free it becomes min(limit,
+   iterations used + 100).
+6. If a unit of an enemy player (players 0 to 11, no creeps) is within
+   1500 of the mine, the place is "enemy near", else it is free.
+
+The result is the free place with the shortest path; if there is none,
+the nearest "enemy near" place; if there is none, the place nearest in a
+straight line among those without a path; else none (-1). A tie keeps
+the earlier one. Creeps at the mine do not count against a place.
+
+Example, Night Elf AI, 283.599457, start (8800, -5984): place 27 (6208,
+-6400) with path 96 is chosen; place 3 (8896, -9888) with path 144 has
+Human units near; place 5 (4736, -10048) has path 178.
+
+**`GetNextExpansion()`** returns the number of the place in the list, or
+-1. **`GetExpansionX`/`GetExpansionY`** return its coordinates (rule
+read; never called here).
+
+**`GetExpansionFoe()`** returns the unit nearest to the first mine of the
+expansion place, or none:
+
+- Candidates are living units within 1500 of the mine whose owner is not
+  the player and not allied with it. Creeps count. Level, sleep, air and
+  strength are not tested. Two more marks leave a unit out; their
+  meaning was not read (hidden units are the likely one).
+- The measure is the path length (as above) from the unit to the mine,
+  not the straight distance. A unit without a path within the limit is
+  left out. The limit is 128 at first, and min(limit, iterations used +
+  32) after each new nearest unit.
+- The shortest path wins; a tie keeps the unit met first.
+
+292.598083: 39310 has 18, 38252 has 15, 39338 has 20, 39366 has 14: the
+result is 39366. The rule gives the result of all 24 calls. It makes no
+record and no draw; its only trace is the kept place.
+
+**`GetExpansionPeon()`** (rule read, 6 calls): workers of the AI that are
+not hidden and can build. The nearest to the mine by path (limit 700)
+among those that are idle or only walking; if there is none, the nearest
+of those set to wood; if there is none, the nearest other gathering one.
+
+**`SetExpansion(worker, type)`** orders the building at the expansion
+place by the site rules of SPEC-0026. It returns false, and orders
+nothing, when another worker of the AI is already on its way to build,
+when the worker cannot build the type now, or when no site is found.
+After "no site" it refuses every call for 10.0 s (rule read).
+
+**The town natives.**
+
+- `GetMinesOwned`: the number of mines, second ones included, of the
+  AI's towns. Night Elf: 1 until the town at place 27, then 3.
+- `GetGoldOwned`: the gold left in the same mines.
+- `TownHasMine(town)`: 1 if one of its mines exists.
+- `TownHasHall(town)`: 1 if a hall is recorded for it; whether it is
+  finished is not tested.
+- `TownWithMine`: the first town that can be mined, or -1. Its first mine
+  exists, and: for Human and Orc the hall is finished; for Night Elf the
+  mine is a finished Entangled Gold Mine; for Undead the mine is no
+  unfinished building.
+
+**How the melee script uses them.**
+
+- The build pass that wants one more hall asks `GetNextExpansion`. If
+  there is a place, the script sets its mark "expansion wanted", even if
+  the gold is not there. If the gold is there, it asks `GetExpansionFoe`:
+  with a foe it does nothing more, without one it takes
+  `GetExpansionPeon` and calls `SetExpansion`.
+- The attack loop asks `GetExpansionFoe` before all other targets, when
+  the mark is set and the group is strong enough (Night Elf: force level
+  9 or more, or less than 2000 gold in its mines). The unit becomes the
+  alliance target, the group is formed (first test 3 s later), and
+  `AttackMoveKill` gets the unit. The upper creep level of
+  `GetCreepCamp` plays no part.
+- When that attack is over, the script waits 20 s and clears the mark.
+- The hall is started by `SetExpansion`, not by `SetProduce`.
+
 ## Edge cases
 
 - The knight that hit a kobold was not hit back while it fled at 350

@@ -55,6 +55,21 @@ From 0 this gives, exactly as read in `c-SEA-4`:
 So update 425 runs before the captains' checks of 170.000000 (queue time
 170.000519).
 
+### Dead units
+
+A dead unit goes on revealing, from the place where it died and with the
+radius it had, until its `death` time of `Units\UnitData.slk` has passed
+(beetle `ucs1` 3.03, ghoul 1.67). The first fog update after that no longer
+has its cells. Read in `c-SEA-4`:
+
+| Unit | Dies | End of `death` | Last update with it | First without |
+|---|---|---|---|---|
+| beetle 39552 | 294.145111 | 297.175 | 296.791 | 297.189 |
+| ghoul 42894 | 295.622498 | 297.293 | 297.189 | 297.587 |
+
+The beetle was read as the unit that shows its cells at 295.996, 296.394
+and 296.791; for the ghoul the rule fits the map of visible cells.
+
 ### Radius
 
 A unit's radius in fog cells is its sight (`sight` of
@@ -293,7 +308,7 @@ until the next update: the cells no unit sees become fogged again.
 1. The cells of `CreateFogModifierRect` and `SetFogStateRect` for a
    rectangle smaller than the map; the fogged and masked kinds of
    modifiers.
-2. Units inside buildings or transports; dead units; what of a building
+2. Units inside buildings or transports; what of a building
    under fog is kept (its upgrades, the construction progress).
 3. Doodads that block sight, destructables other than trees, and what
    a unit on a destructable bridge sees.

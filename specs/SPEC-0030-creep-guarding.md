@@ -539,13 +539,15 @@ and holds more than 600 gold. Any other call chooses anew and starts the
 2. A place that is already a town of this AI, or of the AI of a player
    allied with it, is left out.
 3. A place more than 20000 in a straight line from the start is left out.
-   The start is the gold mine of the AI's town 0 (all 17 choices).
+   The start is the midpoint of the hall and the mine of the AI's town
+   0, the mine marker of SPEC-0021 (all 17 choices).
 4. A place is left out if a town hall or a Haunted Gold Mine of the
    player or an ally stands within 1200 of the mine. (Rule read; it left
    out nothing here, and "town hall" is the likely meaning of the mark
    tested.)
 5. Its distance is the path length of `GetCreepCamp`, step 3 above, from
-   the start to the first mine. The iteration limit is 5000 at first;
+   the start to the centre of the first mine, with the blocks round that
+   mine freed (below). The iteration limit is 5000 at first;
    after a place that passes step 6 as free it becomes min(limit,
    iterations used + 100).
 6. If a unit of an enemy player (players 0 to 11, no creeps) is within
@@ -571,7 +573,11 @@ expansion place, or none:
   the player and not allied with it. Creeps count. Level, sleep, air and
   strength are not tested. Two more marks leave a unit out; their
   meaning was not read (hidden units are the likely one).
-- The measure is the path length (as above) from the unit to the mine,
+- The search starts at the mine's centre and its goal is the unit's place
+  (the other way round than in the choice), with the blocks round the
+  mine freed (below). The start matters: the position of a node is the
+  block that found it.
+- The measure is the path length (as above) between the unit and the mine,
   not the straight distance. A unit without a path within the limit is
   left out. The limit is 128 at first, and min(limit, iterations used +
   32) after each new nearest unit.
@@ -580,6 +586,27 @@ expansion place, or none:
 292.598083: 39310 has 18, 38252 has 15, 39338 has 20, 39366 has 14: the
 result is 39366. The rule gives the result of all 24 calls. It makes no
 record and no draw; its only trace is the kept place.
+
+**The blocks round the mine.** In both searches the 9 x 9 blocks from the
+mine's centre block - 4 to + 4 (blocks of 64, SPEC-0020; the 16 x 16 cells
+of the mine's texture reach into them) all count as free, whatever closes
+them: the mine itself, trees, and also the terrain. Read for the seven
+places searched at 283.599457: all 81 blocks are free in each. Place 27,
+centre block (289, 92): the mine's 4 x 4 blocks (287..290, 90..93) are
+open, and so are the tree blocks (293, 88), (293, 89), (293, 92),
+(293, 93), (293, 96); the tree blocks of column 294 stay closed. Place
+22, centre block (192, 118): the blocks (188..193, 122), closed by the
+terrain (`.wpm` byte 0xCA), are open. Nothing beyond the edge 4 changes.
+The larger squares follow from the changed blocks. After the search all is as before. Nothing round the
+start of the choice is freed. Granularity 1 (size class 0 and 1).
+
+The path of place 27 at 283.599457, from the goal back, in blocks:
+(289, 92), (290, 99), (291, 100), (295, 100), (299, 100), (302, 100),
+(304, 100), (311, 96), (315, 94), (317, 94), (319, 94), (321, 95),
+(321, 96), (322, 97), (323, 98), (325, 98), (327, 98), (329, 98); steps
+14, 2, 8, 8, 6, 4, 16, 8, 4, 4, 4, 2, 2, 2, 4, 4, 4 = 96. That of 39366 at
+292.598083: (282, 93), (289, 92), one step of 14. All paths:
+`c-SEA-4.expansion-region-paths-283.60-293.60.tsv`.
 
 **`GetExpansionPeon()`** (rule read, 6 calls): workers of the AI that are
 not hidden and can build. The nearest to the mine by path (limit 700)

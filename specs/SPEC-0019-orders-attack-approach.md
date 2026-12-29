@@ -818,6 +818,13 @@ time to time:
   edge at 7424 into a fog cell that is dark for the Orc player. The groups
   test before the units step, so the first update that misses it is
   282.465302.
+  A renewal can pass without a trace on the track. `c-SEA-4`, ghoul 43414
+  behind headhunter 38423 (`c-SEA-4.ghoul43414-chase-294.16-297.98.tsv`):
+  goals are taken at 294.165009, 294.766907, 295.304138 (same goal),
+  295.816498 and 296.323883 with countdowns 19, 17, 16, 16, 16. The
+  waypoint of the chase path stays (8368, 7216) up to the fourth, so the
+  ghoul keeps its own path; the fifth changes it to (8496, 7728), and only
+  then the ghoul searches and turns. From 296.716858 the target is unseen.
 - **A new goal ends a wait.** A wait of SPEC-0021 belongs to the path
   that a new goal replaces, so the attacker walks on at the update of
   its new goal: in `c-RXD-1` creep 9 began a 5-update wait for kobold 6

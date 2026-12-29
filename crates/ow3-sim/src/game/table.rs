@@ -9473,6 +9473,13 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         day.retain(|e| !timed.contains(e));
         state.table.day_of.insert(h, (Vec::new(), timed));
     }
+    // The order that waits behind its move away from an attacker (c-SEA-4: 116580 of ghoul
+    // 42460 at 291.906738).
+    let waiting = entries(state, h).and_then(|e| {
+        (e.flee_order && e.order.len() == 8 && !e.computer_kept.is_empty())
+            .then(|| e.order.pop())
+            .flatten()
+    });
     let held = entries(state, h).map(|e| {
         let death = std::mem::take(&mut e.death);
         // The last two of a creep's (its pair) before its order, the
@@ -9573,6 +9580,7 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         .map(|e| std::mem::take(&mut e.computer_kept))
         .unwrap_or_default();
     let inventory = (computer.len() > 2).then(|| computer.remove(2));
+    computer.extend(waiting);
     // Then the order waiting behind its current one; the current one's from the last.
     let mut own = own;
     if !computer.is_empty()
@@ -16866,6 +16874,12 @@ pub(super) fn order_let_go(state: &mut super::State, h: u32, gave_up: bool) {
             let second = state.table.take_n(tick, 3, "captain: at home");
             order.extend([second[1], second[2], second[0]]);
         }
+    } else if order.first().map(|&e| state.table.creation_of(e))
+        < order.last().map(|&e| state.table.creation_of(e))
+    {
+        // Without that arrival they go from the last (c-SEA-4: the Crypt Lord's 113213 ..
+        // 113208, 113206 at 291.528687).
+        order.reverse();
     }
     for e in order {
         state.table.defer(e, "order let go");

@@ -1543,6 +1543,17 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
   1 is needed; at the arrival (193.282104) 0 were inside, because the
   captain is faster than its group. The Crypt Lord entered at 194.000000
   and the state was cleared then.
+- The arrival can clear it when enough members are inside then. Undead,
+  home order of 279.605042: the agent reached its goal at 285.798126 at
+  (8606.6758, 5557.5898), 485.9 from the home (8643.8604, 5073.1055). It
+  had 2 members, Crypt Lord 43213 and beetle 39552, so 1 was needed. The
+  Crypt Lord was counted inside, and the state was cleared
+  (`CaptainRetreating` true at 284.430176, false at 286.429871). At
+  286.000000 the Crypt Lord was found outside the inner range and came
+  back in at 287.000000, so an arrival after 286.0 would have cleared
+  the state only at 287.0. The Undead script asks every 2 s here, and the
+  answer changes its wood count from 8 to 2 (vector
+  `c-SEA-4.undead-ai-calls-286.09-287.10.tsv`).
 - Mortar teams, catapults, meat wagons and ballistae are not counted as
   inside (rule read, no case seen).
 - **An own town hall moves the home.** When the small range check hands a

@@ -3426,6 +3426,10 @@ impl<'a> Game<'a> {
                 widgets::critters_before(&mut self.state.borrow_mut(), blight);
                 widgets::blight_checks_before(&mut self.state.borrow_mut(), Some(at));
             }
+            // So do the hits on trees and the workers turning back from them (c-SEA-4:
+            // peasant 33669 at q 293.058533, before the walks freed at the update of q
+            // 293.058594).
+            harvest::trees_hit_before(&mut self.vm, &self.state, Some(at), true);
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
             movement::builders_sent_back(&mut self.state.borrow_mut(), Some(at));
             harvest::felled_swings_over(&mut self.state.borrow_mut(), at);
@@ -3601,7 +3605,17 @@ impl<'a> Game<'a> {
         if first_wander.is_some() {
             attack::after_swing_walks(&mut self.state.borrow_mut(), first_wander);
         }
-        widgets::critters_before(&mut self.state.borrow_mut(), None);
+        // Those due after the tick's first check come after the checks (c-SEA-4:
+        // headhunter 43593's at q 292.916626 before nsea 40862's wander at q
+        // 292.919403).
+        // Between the checks by its time (112071 at q 276.576202, before those of q
+        // 276.576416).
+        // PROVISIONAL: with a payment of a mine in the tick they stay ahead of the checks.
+        let wander_late = movement::first_check(&self.state.borrow()).filter(|&c| {
+            first_wander.is_some_and(|w| f32::from_bits(c) < f32::from_bits(w))
+                && !harvest::payment_due(&self.state.borrow())
+        });
+        widgets::critters_before(&mut self.state.borrow_mut(), wander_late);
         // A payment comes at the end of the tick's queue, after its hits
         // (c-SEA-4: footman 43219's launch at q 248.170883 before the payment of
         // Tree 42760 at q 248.172958).
@@ -3686,8 +3700,13 @@ impl<'a> Game<'a> {
             // 23.769983 before a goal at 23.769987 in 4754).
             let walk = attack::first_swing_walk(&self.state.borrow(), None)
                 .filter(|&w| hit.is_none_or(|h| f32::from_bits(w) < f32::from_bits(h)));
+            // A critter's wander held back bounds them as well.
+            let wander = wander_late
+                .and_then(|_| widgets::first_critter_due(&self.state.borrow()))
+                .filter(|&c| walk.or(hit).is_none_or(|b| f32::from_bits(c) < f32::from_bits(b)));
+            let bound = wander.or(walk).or(hit);
             let acquired =
-                movement::acquisitions(&mut self.state.borrow_mut(), walk.or(hit), first_batch);
+                movement::acquisitions(&mut self.state.borrow_mut(), bound, first_batch);
             if first_batch {
                 // Reaction delays that end after the first check, after the
                 // acquisitions of the checks before them (c-RZH-1: a reaction
@@ -3702,6 +3721,10 @@ impl<'a> Game<'a> {
                 widgets::acquired(&mut self.vm, &self.state, &after);
             } else {
                 widgets::acquired(&mut self.vm, &self.state, &acquired);
+            }
+            if let Some(c) = wander {
+                widgets::critters_before(&mut self.state.borrow_mut(), Some(c + 1));
+                continue;
             }
             if let Some(w) = walk {
                 // The workers out of their mines before it first (c-SEA-4: peon
@@ -3738,6 +3761,9 @@ impl<'a> Game<'a> {
         if check.is_some() {
             harvest::trees_hit_before(&mut self.vm, &self.state, None, true);
             harvest::mines_left_before(&mut self.vm, &self.state, None);
+        }
+        if wander_late.is_some() {
+            widgets::critters_before(&mut self.state.borrow_mut(), None);
         }
         builders_released(&mut self.state.borrow_mut(), None);
         // The creep spells decided at the checks' calls are ordered by

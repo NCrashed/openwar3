@@ -4396,8 +4396,11 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
 fn captain_order_renewed(state: &mut super::State, h: u32) -> Option<u32> {
     let order = state.table.take(state.table.now, "AI captain: order");
     let e = entries(state, h)?;
-    let at = e.captain_cleanup.len().checked_sub(7)?;
-    Some(std::mem::replace(&mut e.captain_cleanup[at], order))
+    // The record comes first where the order has fewer parts (c-SEA-4: 112669 of beetle
+    // 39552 at 292.200134).
+    let at = e.captain_cleanup.len().saturating_sub(7);
+    let kept = e.captain_cleanup.get_mut(at)?;
+    Some(std::mem::replace(kept, order))
 }
 
 /// The agent of captain `key` starts its walk of a group order, whose records are
@@ -6694,7 +6697,9 @@ pub(super) fn walk_made_at_order(state: &mut super::State, h: u32) {
         && let Some(walk) = entries(state, h).map(|e| e.walk.clone())
     {
         for e in &walk {
-            state.table.walk_key.remove(e);
+            // With no such movement it goes by the one it has (c-SEA-4: 117098, 117097
+            // of headhunter 40122 at 292.215057).
+            state.table.walk_key.insert(*e, given);
         }
         state.table.walk_pending.insert(h, (walk, Some(given)));
     }

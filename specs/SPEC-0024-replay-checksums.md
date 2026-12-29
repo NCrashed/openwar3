@@ -552,6 +552,7 @@ the record, the last 4 queue objects (from the last) and the extra
 one. Of the first 5 queue objects 2 are freed 3.0 s after the death
 (600 ticks), 1 about 5.0 s after, and 2 stay (with the corpse; not read
 further). Four objects of the second pool also come with a death.
+The order of these frees and what goes later is in "Frees at a death".
 An attacker whose own order was an attack on the dead unit takes 1
 object, freed deferred, and its order ends. An attacker on attack-move
 takes none: it takes a new goal at once (walk objects) to go on with
@@ -559,6 +560,59 @@ its attack-move. Read on c-SBE (four kills at separate times: no
 attacker, an attack-move attacker, a direct-order attacker, an idle
 kobold) and in `c-SAK-1` (kobold 9: death 2753, frees 3353, 3353,
 3753).
+
+**Frees at a death.** Read in `c-SEA-4` with the kind of each object, for
+ghouls 42460 and 42894 and beetle 39552; vector
+`c-SEA-4.death-frees-291.90-300.00.tsv`. Five earlier deaths of neutral
+hostile trolls (188.502045, 232.360840, 241.117630, 249.939285, 255.213318)
+have the same order in the entries tables. At the end of the tick, in this
+order:
+
+1. the unit list and the unit's data of the computer player, then the unit
+   list of a buff if there is one (beetle);
+2. the order 851974 that waits behind the current order, if there is one;
+3. what the current ability had running (Cannibalize: full life alarm, life
+   change, mark on the corpse);
+4. the record of the death;
+5. the current order from its last object to its first: the tasks taken with a
+   target, the older tasks, the order itself. This does not depend on the
+   order (move away, attack to a point with a target, Cannibalize, a troll's
+   attack). An order replaced by another one goes the same way;
+6. the last three queue objects of the death, from the last;
+7. the state parts of the unit: range check of the unit inventory, alarm of
+   Cannibalize, buffs, running life regeneration, life alarm;
+8. the fourth queue object from the end.
+
+Of the first five queue objects (1 .. 5) the later frees are:
+
+| objects | freed | 42460 | 42894 |
+|---|---|---|---|
+| 5, 4 | `death` of `UnitData.slk` after the death (ghoul 1.67) | 293.573151 | 297.293976 |
+| 3 | `DecayTime` (2.0) later | 294.135254 | 299.293671 |
+| 2, 1 | with the corpse | 294.135254 | 317.997993 |
+
+42460 was taken as food at 294.135162, so 3, 2 and 1 went at once.
+
+At the end of the corpse go, in this order: the abilities from the last to the
+first (blight regeneration ability included), the five movement values from
+the last, the place, the two regions from the first, the position, the unit.
+A unit that leaves no corpse (beetle, `deathType` 0) takes no objects 2 and 3.
+Its 5 and 4 and then the unit's own parts go together after its `death` time
+(3.03), object 1 last.
+
+Who has the state parts (all units of `c-SEA-4` alive at 260.0 or made later):
+
+- unit list and data of the computer player (offsets 21 and 22 of a ghoul):
+  units and buildings of the four computers and of the neutral hostile
+  player; not those of the user's player and of the neutral passive player;
+- life alarm: all three units and all the trolls whose death was read;
+- blight regeneration ability: Undead workers, fighting units, the hero and
+  the beetle, not the buildings. Its running part is taken when the unit is on
+  blight and freed when it leaves it (SPEC-0013), with no link to day or
+  night;
+- range check of the unit inventory, radius 180: units and heroes of the
+  computers with an inventory ability; no worker, no building, no beetle.
+  Whether the user's units have it was not seen (it had only peasants).
 
 **Hits.** The swing and the hit take no objects of their own (c-SBC,
 no damage registration). In `c-SAK-1` the two objects of each hit are

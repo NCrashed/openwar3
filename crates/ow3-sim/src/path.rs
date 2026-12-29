@@ -873,7 +873,13 @@ impl<'a> HighLevel<'a> {
                         q,
                     ),
                 );
-                let (du, dv) = (i64::from(q.0 - self.goal.0), i64::from(q.1 - self.goal.1));
+                // By the node's position, that of its first query, even one that was
+                // refused (c-SEA-4: the Crypt Lord's place of 292.215057 moved to
+                // block (324, 289), found from (324, 288)).
+                let (du, dv) = (
+                    i64::from(position.0 - self.goal.0),
+                    i64::from(position.1 - self.goal.1),
+                );
                 if du * du + dv * dv < self.closest.1 {
                     self.closest = (n, du * du + dv * dv);
                 }

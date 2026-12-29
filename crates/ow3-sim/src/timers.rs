@@ -367,6 +367,33 @@ mod tests {
         }
     }
 
+    /// A whole tick over 300 s leaves the queue as the tick cut at 300 s does.
+    #[test]
+    fn a_whole_tick_past_the_end() {
+        let run = |whole: bool| {
+            let mut queue = TimerQueue::new();
+            queue.time = 0x4395_FFFE;
+            queue.start(bits(0.001), "in the tick");
+            queue.start(bits(0.5), "after it");
+            queue.start_from(bits(299.6), bits(0.5), "from before");
+            let mut fired = Vec::new();
+            let mut tick = if whole {
+                queue.begin_whole_tick()
+            } else {
+                queue.begin_tick()
+            };
+            while let Some(f) = queue.next_due(&mut tick) {
+                fired.push(f.payload);
+                queue.start_as(bits(0.1), f.payload, f.id);
+            }
+            queue.end_tick(tick);
+            assert_eq!(queue.start_over(), whole.then_some(WRAP));
+            (queue.time(), queue.pending, fired)
+        };
+        assert_eq!(run(true), run(false));
+        assert_eq!(run(true).0, 0x3BA1_0000);
+    }
+
     /// A periodic timer started again keeps the number of its first start:
     /// with the same expiry it fires before a timer started after that
     /// first start (c-SAK-1: the script's 0.5 s timer before Wind Walk's

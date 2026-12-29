@@ -14337,21 +14337,6 @@ fn members_told(state: &mut super::State, key: i32, at: u32) {
     }
 }
 
-/// Whether unit `h` walks in its attack captain's formation to a target that lives.
-pub(super) fn in_attack_formation(state: &super::State, h: u32) -> bool {
-    super::movement::on_group_move(state, h)
-        && captain_key(state, h).is_some_and(|key| {
-            key >= ATTACK_CAPTAIN
-                && state.table.captain_formations.contains_key(&key)
-                && !state.captains_retreating.contains(&key)
-                && state
-                    .table
-                    .attack_targets
-                    .get(&key)
-                    .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive))
-        })
-}
-
 /// Whether captain `key`'s agent stands within 200 of its target, with the
 /// target's collision size added: the group step then has its members first
 /// and its agent's walk last (SPEC-0027, "The group step: walk first or

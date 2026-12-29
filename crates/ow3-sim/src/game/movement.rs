@@ -11529,6 +11529,20 @@ pub(super) fn on_group_move(state: &State, h: u32) -> bool {
     })
 }
 
+/// Whether the order of unit `h` is the attack (851983), on a unit or to a point,
+/// with or without a target found (SPEC-0029, "Ghouls and captain groups").
+/// PROVISIONAL: one held by a net counts as walking; the rule is for one held as
+/// the order starts.
+pub(super) fn on_attack_order(state: &State, h: u32) -> bool {
+    !super::attack::held(state, h)
+        && state.unit(Some(h)).is_some_and(|u| {
+            // The shown order can be an older one (c-SEA-4: the ghouls on their way
+            // home at 190.098724).
+            u.movement
+                .map_or(u.attack_move.is_some(), |m| m.order_id == ORDER_ATTACK)
+        })
+}
+
 /// Unit `h`, walking or not, stops where it is at queue time `at`.
 pub(super) fn stopped_at(state: &mut State, h: u32, at: u32) {
     let min = [state.world_bounds[0], state.world_bounds[1]];

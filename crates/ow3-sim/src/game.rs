@@ -9205,8 +9205,11 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
         .table
         .captain_members
         .get(&key)
-        .cloned()
-        .unwrap_or_default();
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.alive))
+        .collect();
     // Not those still on their way to the captain from AddAssault (c-SEA-4:
     // the four ghouls sent at 162.431259, the attack order of that tick
     // giving the Crypt Lord and ghouls 33702, 42460 alone).

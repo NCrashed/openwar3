@@ -12271,7 +12271,9 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             _ => point,
         };
         let mut members = state.table.captain_members[&owner].clone();
-        members.retain(|&h| state.unit(Some(h)).is_some());
+        // The dead are no members (c-SEA-4: beetle 43808, dead at 256.170807, not in the
+        // range of 950 for six at 292.000000).
+        members.retain(|&h| state.unit(Some(h)).is_some_and(|u| u.alive));
         state.table.captain_members.insert(owner, members.clone());
         if members.is_empty() {
             continue;

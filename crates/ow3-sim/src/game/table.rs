@@ -13384,8 +13384,10 @@ fn captain_home(state: &super::State, key: i32) -> Option<[u32; 2]> {
 /// (within 500) with at least half their members, rounded down, inside
 /// the inner range, the retreat ends (SPEC-0027, "The retreat state"; c-SEA-4:
 /// the Undead captain at 194.000000, the Crypt Lord inside, one of 3).
-/// PROVISIONAL: the members inside are counted where they stand, those of the
-/// last whole second not kept; no siege unit is left out of the count.
+/// The members inside are those of the last inner check, wherever they stand
+/// now (c-SEA-4: the Undead captain at 285.798126, the Crypt Lord counted at
+/// 285.0 and found outside at 286.0).
+/// PROVISIONAL: no siege unit is left out of the count.
 /// Members count to the edge of the captain's checks (c-SEA-4: the Human
 /// captain's at 220.000000, footman 41519 926 away with a range of 900).
 pub(super) fn captain_retreats_end(state: &mut super::State, only: Option<i32>) {
@@ -13408,7 +13410,11 @@ pub(super) fn captain_retreats_end(state: &mut super::State, only: Option<i32>) 
             let at = super::movement::absolute(agent.origin, min);
             let home = captain_home(state, key);
             let members = state.table.captain_members.get(&key).map_or(0, |m| m.len());
-            let inside = captain_within(state, key, captain_inner(state, key)).len();
+            let inside = state.table.captain_members.get(&key).map_or(0, |m| {
+                m.iter()
+                    .filter(|h| state.table.captain_in_range.contains(h))
+                    .count()
+            });
             home.is_some_and(|h| near(at, h, 500.0)) && inside >= members / 2
         })
         .copied()

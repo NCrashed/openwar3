@@ -37,12 +37,40 @@ listener, order, task):
 1. on the Necropolis (42703): order 83042, task action 83043;
 2. the upgrade-in-progress ability: 83044, 83045 (the second with a
    value part);
-3. on the hall as `unp1`: a continuous part 83046, an attack ability
-   83047, a continuous part 83048 and its threshold listener 83049
-   (the progress), order 83050, task 83051.
+3. on the hall as `unp1`: the sight change 83046, an attack ability
+   83047, the upgrade time 83048 (falls by 1 per second) and its done
+   alarm 83049, order 83050, task 83051.
 
 At the end of the tick 83043, 83042, 83051 and 83050 are freed, after
-the Crypt's 83037, 83036, 83041 and 83040. 83044 .. 83049 stay.
+the Crypt's 83037, 83036, 83041 and 83040. 83044 .. 83049 stay; 83046
+goes 3.0 s later.
+
+The parts of step 3 in general, in the order they are taken:
+
+1. **Night regeneration**, only at night and only for a new type with
+   `regenType` `night`: `regenHP` per second, no end. The old type's one
+   is freed at the end of the tick.
+2. **Sight change**, always: (new radius - old radius) / 3 per second
+   for 3.0 s, with `sight` by day and `nsight` at night. It is taken
+   also when both are equal (rate 0) and is freed after 3.0 s.
+3. **Attack ability**, for `unp1` (`unpl` has no weapon, `unp1` has
+   one). Most likely only when the old type has none: the Tree of Life
+   has one and takes none.
+4. The upgrade time and its done alarm, then the order and the task.
+
+| | Necropolis 42703, 187.429276 (day) | Tree of Life 43000, 283.599457 (night) |
+|---|---|---|
+| order, task | 83042, 83043 | 114619, 114620 |
+| upgrade ability and its value | 83044, 83045 | 114621, 114622 |
+| night regeneration | none | 114623 (0.5 per second) |
+| sight change | 83046 (900 -> 1200, 100 per second) | 114624 (600 -> 600, 0) |
+| attack ability | 83047 | none |
+| upgrade time, done alarm | 83048, 83049 | 114625, 114626 |
+| order, task | 83050, 83051 | 114627, 114628 |
+
+The sight change is freed at 190.429367 and 286.599548. At the end of the
+tree's tick its regeneration from dusk (87525) is freed too, and 97511,
+held by the tree since 233.597382 (kind not read).
 
 ### While it upgrades
 

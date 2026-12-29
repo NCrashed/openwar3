@@ -370,6 +370,26 @@ The parts by position `k`, as each is made (`c-RXI-1`):
   24 Return resources, 25 Rally, then the rally point (second pool),
   26 and 27 the two building abilities, 28 and 29 the start order
   objects (deferred).
+- a trained unit of a computer player, first part of the set (`c-SEA-4`,
+  `c-SEA-4.record-kinds-train-hall.tsv`), in this order:
+  1. its place;
+  2. its life regeneration, only while it runs: `regenType` `always` at
+     any time, `night` only when it is trained at night (Archers take 40
+     objects by day and 41 at night, Wisps 59 and 60);
+  3. its life alarm;
+  4. Move, then Attack;
+  5. one area part for a weapon whose `weapTp1` is not `normal`,
+     `instant` or `missile` (read for the Huntress, `mbounce`, where it
+     holds `Farea1` 400; for the splash and line kinds it follows from
+     the rule and was not seen);
+  6. its abilities in the order of the data, some with an alarm right
+     after them (seen: `Aco2`, `Aesn`, `Adtn`, `Aren`; not `Ashm`,
+     `Amgl`, `Aien`, `Ault`);
+  7. two short-lived objects, freed at the end of the tick. The computer
+     player's part follows.
+  The set ends with a range check per ability that has one: `Aien`
+  (radius 180), then for the Huntress `Aesn` (radius 800), both every
+  0.5 s. The Huntress `esen` takes 44 at night.
 - `CreateDestructable` (a tree) takes 7: the destructable, three parts
   of it, and three pathing parts (the kind of a building's 11 .. 13).
   The pathing parts are freed when the tree falls (`c-RYP-1` tree 2 at

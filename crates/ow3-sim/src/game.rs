@@ -5258,32 +5258,38 @@ fn ai_tree_list_check(state: &mut State, worker: u32) {
 /// pass had on wood is sent to the next tree of the list at once (SPEC-0029, "A
 /// marked worker that becomes idle"; c-SEA-4: ghouls 41748 at 256.966705 and 38997
 /// at 257.115936, 43329 with no mark at 256.608551).
-/// PROVISIONAL: called at the end of the return order of `AddAssault` alone; the
-/// gold mark is not built.
+/// PROVISIONAL: called at the end of the return order of `AddAssault` and of a move away
+/// (`table::flee_arrived`) alone; the gold mark is not built.
 fn ai_worker_idle(state: &mut State, h: u32) {
-    let Some(owner) = state.unit(Some(h)).map(|u| u.owner) else {
-        return;
-    };
+    if let Some(tree) = ai_idle_tree(state, h) {
+        ai_idle_sent(state, h, tree);
+    }
+}
+
+/// The tree that such a worker gets, taken from the list.
+fn ai_idle_tree(state: &mut State, h: u32) -> Option<u32> {
+    let owner = state.unit(Some(h))?.owner;
     let marked = state
         .ai_job_marks
         .get(&owner)
         .is_some_and(|m| m.borrow().get(&h) == Some(&harvest::Resource::Lumber));
     let grouped = state.table.captain_members.values().any(|m| m.contains(&h));
     if !marked || grouped {
-        return;
+        return None;
     }
     // Its list is not looked over (c-SEA-4: tree 20920 of place 0, felled at
     // 252.498962, places 5 .. 7 as before at 256.966705 .. 257.115936).
-    if let Some(tree) = ai_wood_tree_picked(state, h, false)
-        && harvest::can_harvest(state, h, tree)
-    {
-        // The records of its order are those of a released builder's (c-SEA-4:
-        // 105717 kept, 105729 .. 105725 freed), its job the AI's own.
-        state.table.ai_builder_released = true;
-        harvest::order_harvest(state, h, tree);
-        state.table.ai_builder_released = false;
-        harvest::given_by_ai(state, h);
-    }
+    ai_wood_tree_picked(state, h, false).filter(|&tree| harvest::can_harvest(state, h, tree))
+}
+
+/// It is sent there.
+fn ai_idle_sent(state: &mut State, h: u32, tree: u32) {
+    // The records of its order are those of a released builder's (c-SEA-4:
+    // 105717 kept, 105729 .. 105725 freed), its job the AI's own.
+    state.table.ai_builder_released = true;
+    harvest::order_harvest(state, h, tree);
+    state.table.ai_builder_released = false;
+    harvest::given_by_ai(state, h);
 }
 
 /// `AddAssault(qty, id)` of `player`'s AI (SPEC-0027, "Which units

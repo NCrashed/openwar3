@@ -7559,6 +7559,9 @@ pub(super) fn acquired(state: &mut super::State, h: u32) {
     }
     if let Some(e) = entries(state, h) {
         e.reaction = vec![a[n - 3]];
+        // An earlier acquisition's mark is over: this delay's end makes a walk (c-SEA-4:
+        // ghoul 42830's 114514 .. 114516 at 283.335815).
+        e.walk_at_acquire = false;
         if own {
             // The first three go with the order, the next three at the
             // target's death, the seventh when the target changes.
@@ -18459,6 +18462,27 @@ pub(super) fn flee_arrived(state: &mut super::State, h: u32, gave_up: bool) {
         for e in frees.chain(transient.iter().rev().copied()).collect::<Vec<_>>() {
             state.table.defer(e, "flee: arrived");
         }
+        return;
+    }
+    // A worker its AI has on wood goes to the next tree at once (SPEC-0029, "A marked
+    // worker that becomes idle"; c-SEA-4: ghoul 42894 at 283.485046, 114580 .. 114597;
+    // frees 114342 .. 114337, 114335, 114580, 114352, 114594 .. 114590).
+    if worker && let Some(tree) = super::ai_idle_tree(state, h) {
+        let task = state.table.take(tick, "flee: order end");
+        let old = entries(state, h)
+            .map(|e| {
+                e.flee_order = false;
+                std::mem::take(&mut e.order)
+            })
+            .unwrap_or_default();
+        let (target, kept, record) = match old.as_slice() {
+            [t, k @ .., r] if k.len() == 6 => (Some(*t), k.to_vec(), Some(*r)),
+            _ => (None, old.clone(), None),
+        };
+        for e in kept.iter().rev().copied().chain(target).chain([task]).chain(record) {
+            state.table.defer(e, "flee: arrived");
+        }
+        super::ai_idle_sent(state, h, tree);
         return;
     }
     let end = state.table.take_n(tick, 3, "flee: order end");

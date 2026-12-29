@@ -16298,7 +16298,7 @@ pub(super) fn member_attacked(state: &mut super::State, target: u32, attacker: u
         // again, at 182.634247), nor one an Ensnare holds out of its reach (ghoul
         // 42460 there).
         let takes = h != target
-            && (!super::attack::held(state, h) || super::movement::reaches(state, h, attacker))
+            && (!super::attack::held(state, h) || super::movement::within_range(state, h, attacker))
             && state.unit(Some(h)).is_some_and(|u| {
                 u.alive && u.casting.is_none() && u.attack_move.is_some()
             })
@@ -16806,7 +16806,6 @@ pub(super) fn order_let_go(state: &mut super::State, h: u32, gave_up: bool) {
 /// last, the task, the notice and the last six parts.
 /// PROVISIONAL: a member outside the inner range is left out (case 1).
 pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
-    let tick = state.table.now;
     let alive = |state: &super::State, t: u32| state.unit(Some(t)).is_some_and(|u| u.alive);
     let mut members = Vec::new();
     for (key, list) in &state.table.attack_members {
@@ -16815,6 +16814,9 @@ pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
             .attack_targets
             .get(key)
             .is_some_and(|&t| t != dead && alive(state, t));
+        // A captain whose next target it was is told in its own turn
+        // (`captain_next_died`).
+        let other = other && state.table.attack_next.get(key) != Some(&dead);
         if other && !state.captains_retreating.contains(key) {
             members.extend(list.iter().copied());
         }
@@ -16827,53 +16829,96 @@ pub(super) fn captain_member_target_died(state: &mut super::State, dead: u32) {
                 .is_some_and(|u| u.alive && u.casting.is_none() && u.entries.captain_attack)
     });
     for h in members {
-        let Some(point) = captain_attack_place(state, h) else {
-            continue;
-        };
-        let notice = state.table.take(tick, "captain: own target died");
-        let order = state.table.take(tick, "captain: own target died");
-        let task = state.table.take(tick, "captain: own target died");
-        let parts = state.table.take_n(tick, 12, "captain: attack order parts");
-        // A swing whose damage point is due keeps its cooldown, as at any death
-        // (SPEC-0016; c-SEA-4: ghoul 42460 on peon 42556 at 271.874878, its next swing
-        // at 272.789).
-        let now = state.event_time.unwrap_or_else(|| state.timers.time());
-        super::attack::swing_cut(state, h, now);
-        super::movement::captain_attack_point(state, h, point);
-        walk_made_at_order(state, h);
-        // The record of its captain's step goes first, made after its order's parts
-        // (c-SEA-4: 109872 and 109873 of 271.0 at 271.874969).
-        let made = entries(state, h)
-            .and_then(|e| Some((e.captain_cleanup.first().copied()?, e.captain_cleanup.last().copied()?)));
-        if let Some((first, last)) = made
-            && (first == last || state.table.creation_of(first) > state.table.creation_of(last))
-            && let Some(e) = entries(state, h)
-        {
-            let record = e.captain_cleanup.remove(0);
-            state.table.defer(record, "captain: own target died");
+        if let Some(point) = captain_attack_place(state, h) {
+            member_ordered_again(state, h, dead, point);
         }
-        let old = entries(state, h)
-            .map(|e| {
-                let mut old: Vec<u32> = e.current.take().into_iter().collect();
-                let (gone, kept): (Vec<_>, Vec<_>) =
-                    std::mem::take(&mut e.target_death).into_iter().partition(|d| d.0 == dead);
-                e.target_death = kept;
-                old.extend(gone.into_iter().map(|d| d.1));
-                old.extend(std::mem::take(&mut e.captain_tasks).into_iter().rev());
-                old.extend(std::mem::replace(&mut e.order, parts[..6].to_vec()).into_iter().rev());
-                old.extend(std::mem::take(&mut e.captain_cleanup).into_iter().rev());
-                old
-            })
-            .unwrap_or_default();
-        state.table.defer(order, "captain: own target died");
-        for e in old {
-            state.table.defer(e, "captain: own target died");
+    }
+}
+
+/// The next target `dead` of captain `key` dies while its target lives (SPEC-0027,
+/// "The dead unit was only the next target"; c-SEA-4: the Orc defense captain at
+/// 291.906647, ghoul 42460 its next target, beetle 39552 its target): its members
+/// on the dead unit are given the attack to the place of the captain's target, and
+/// the slot is emptied. Whether it is such a captain.
+fn captain_next_died(state: &mut super::State, key: i32, members: &[u32], dead: u32) -> bool {
+    if state.table.attack_next.get(&key) != Some(&dead) || state.captains_retreating.contains(&key) {
+        return false;
+    }
+    let target = state
+        .table
+        .attack_targets
+        .get(&key)
+        .copied()
+        .or_else(|| super::base::target_of(state, key));
+    let Some(point) = target
+        .filter(|&t| t != dead && state.unit(Some(t)).is_some_and(|u| u.alive))
+        .and_then(|t| super::movement::position_of(state, t))
+    else {
+        return false;
+    };
+    for &h in members {
+        // PROVISIONAL: a member of an attack captain outside the inner range is left
+        // out, as in `captain_member_target_died`.
+        let goes = attack_target_of(state, h) == Some(dead)
+            && (key < ATTACK_CAPTAIN || state.table.captain_in_range.contains(&h))
+            && state
+                .unit(Some(h))
+                .is_some_and(|u| u.alive && u.casting.is_none() && u.entries.captain_attack);
+        if goes {
+            member_ordered_again(state, h, dead, point);
         }
-        state.table.defer(task, "captain: own target died");
-        state.table.defer(notice, "captain: own target died");
-        for &e in parts[6..].iter().rev() {
-            state.table.defer(e, "captain: attack order parts");
-        }
+    }
+    state.table.attack_next.remove(&key);
+    true
+}
+
+/// Member `h`, whose target `dead` died, is given its captain's attack to `point`
+/// again (`captain_member_target_died`).
+fn member_ordered_again(state: &mut super::State, h: u32, dead: u32, point: [u32; 2]) {
+    let tick = state.table.now;
+    let notice = state.table.take(tick, "captain: own target died");
+    let order = state.table.take(tick, "captain: own target died");
+    let task = state.table.take(tick, "captain: own target died");
+    let parts = state.table.take_n(tick, 12, "captain: attack order parts");
+    // A swing whose damage point is due keeps its cooldown, as at any death
+    // (SPEC-0016; c-SEA-4: ghoul 42460 on peon 42556 at 271.874878, its next swing
+    // at 272.789).
+    let now = state.event_time.unwrap_or_else(|| state.timers.time());
+    super::attack::swing_cut(state, h, now);
+    super::movement::captain_attack_point(state, h, point);
+    walk_made_at_order(state, h);
+    // The record of its captain's step goes first, made after its order's parts
+    // (c-SEA-4: 109872 and 109873 of 271.0 at 271.874969).
+    let made = entries(state, h)
+        .and_then(|e| Some((e.captain_cleanup.first().copied()?, e.captain_cleanup.last().copied()?)));
+    if let Some((first, last)) = made
+        && (first == last || state.table.creation_of(first) > state.table.creation_of(last))
+        && let Some(e) = entries(state, h)
+    {
+        let record = e.captain_cleanup.remove(0);
+        state.table.defer(record, "captain: own target died");
+    }
+    let old = entries(state, h)
+        .map(|e| {
+            let mut old: Vec<u32> = e.current.take().into_iter().collect();
+            let (gone, kept): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut e.target_death).into_iter().partition(|d| d.0 == dead);
+            e.target_death = kept;
+            old.extend(gone.into_iter().map(|d| d.1));
+            old.extend(std::mem::take(&mut e.captain_tasks).into_iter().rev());
+            old.extend(std::mem::replace(&mut e.order, parts[..6].to_vec()).into_iter().rev());
+            old.extend(std::mem::take(&mut e.captain_cleanup).into_iter().rev());
+            old
+        })
+        .unwrap_or_default();
+    state.table.defer(order, "captain: own target died");
+    for e in old {
+        state.table.defer(e, "captain: own target died");
+    }
+    state.table.defer(task, "captain: own target died");
+    state.table.defer(notice, "captain: own target died");
+    for &e in parts[6..].iter().rev() {
+        state.table.defer(e, "captain: attack order parts");
     }
 }
 
@@ -16947,6 +16992,7 @@ pub(super) fn defense_members_stopped(state: &mut super::State, player: i32, dea
 /// each tick: a new one counts as taken before the last tick's orders.
 pub(super) fn captain_watches_noted(state: &mut super::State) {
     let before = std::mem::replace(&mut state.table.orders_noted, state.orders_given);
+    let based = super::base::with_target(state);
     let t = &mut state.table;
     let held: std::collections::BTreeSet<(i32, u32)> = t
         .attack_targets
@@ -16954,7 +17000,20 @@ pub(super) fn captain_watches_noted(state: &mut super::State) {
         .chain(&t.attack_next)
         .map(|(&key, &unit)| (key, unit))
         .collect();
-    t.captain_watches.retain(|k, _| held.contains(k));
+    // A captain keeps its place among those who watch a unit when it replaces it in
+    // both slots, and when it takes it again (SPEC-0027, "A captain keeps its place,
+    // a member loses it"; c-SEA-4: the Orc attack captain on ghoul 42460 from 280.0).
+    // PROVISIONAL: one left without any target watches none.
+    let holds: std::collections::BTreeSet<i32> = held
+        .iter()
+        .map(|k| k.0)
+        .chain(based)
+        .collect();
+    let objects = &state.objects;
+    t.captain_watches.retain(|k, _| {
+        holds.contains(&k.0)
+            && matches!(objects.get(&k.1), Some(super::Object::Unit(u)) if u.alive)
+    });
     for k in held {
         t.captain_watches.entry(k).or_insert(before);
     }
@@ -17053,6 +17112,9 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             .any(|held| held.get(&key) == Some(&dead))
         {
             state.table.captain_hands_all.insert(key);
+        }
+        if captain_next_died(state, key, &members, dead) {
+            continue;
         }
         let hit: Vec<u32> = members
             .iter()

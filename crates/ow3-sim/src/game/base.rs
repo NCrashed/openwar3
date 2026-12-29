@@ -209,6 +209,12 @@ pub(super) fn agent_arrived(state: &mut State, player: i32) -> bool {
     put
 }
 
+/// The defense captains with a target taken from what their AI knows.
+pub(super) fn with_target(state: &State) -> Vec<i32> {
+    let held = state.bases.iter().filter(|(_, b)| b.target.is_some());
+    held.map(|(&player, _)| player).collect()
+}
+
 /// Whether a defense captain has unit `h` as the target it took from what its AI
 /// knows.
 pub(super) fn is_target(state: &State, h: u32) -> bool {

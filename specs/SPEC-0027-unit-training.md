@@ -1440,9 +1440,42 @@ taken it after their captain, and all got the stop. At 255.213318 this is
 also seen with two captains: the Human defense captain is told after the
 attack captain, and its members 38346 and 38799 get their stop only then.
 39976 was the attack captain's target, then its next target, then its target
-again; 43219 had it since 241.117630 and still came after the captain. So the
-captain's place in the order seems to stay when the unit moves between the
-two slots (one case).
+again; 43219 had it since 241.117630 and still came after the captain.
+
+**A captain keeps its place, a member loses it.** Read in `c-SEA-4` at every
+update of 268.5 .. 291.92; vector
+`c-SEA-4.death-watch-order-268.50-291.92.tsv`.
+
+- A captain begins to watch a unit when it first makes it its target or its
+  next target. It keeps watching when it replaces the unit in both slots, and
+  it keeps its place when it takes the unit again. The place is lost when the
+  captain's 1.0 s timer drops the unit (42830, Orc defense captain, at
+  248.996246: seen once).
+- A member watches its attack target only while it has it. When it takes
+  another target it leaves the order, and when it comes back it goes to the
+  end.
+- An offer of the target that a member already has changes nothing: at
+  288.867310, 290.000000 and 291.498749 no such member moved.
+
+Example, ghoul 42460, which dies at 291.906647. The attack captain watches it
+since 280.000000 (target for a moment, then next target), also between
+289.454285 and 290.000000, when its slots hold 39552 and 42830. The defense
+captain watches it since 286.500000 (next target). All members left it by
+288.867310 and came back from 289.509003 on. The order at the death: attack
+captain, defense captain, 38423, 43590, 38455, 43647, 37960, 43593, 40122.
+
+**The dead unit was only the next target.** Same death, Orc defense captain:
+target 39552 (alive), next target 42460, one member, 40122, which attacks
+42460. In the event of the death:
+
+1. 40122 has the dead unit as target: stop, then the attack order 851983 to
+   the present place of the captain's target, (9008.043, 7996.994).
+2. The next-target slot is emptied. The target stays.
+3. Nothing else: no group order, no group step, no offer, no walk of the
+   agent, which stands at (9055.996, 7894.834).
+
+At 291.916595 the own check of 40122 finds ghoul 42894 and reports it; the
+slot is empty, so 42894 becomes the next target.
 
 **Nothing, record only or full order.** A member that is casting (also
 while it eats with Cannibalize) is left out of the group step: no record and

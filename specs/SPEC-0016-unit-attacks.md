@@ -63,6 +63,18 @@ Example (custom map, `SetRandomSeed(777)`, target with medium armor 10,
   swing at that time with its hit timer at 4.9399971 (the damage in the
   tick whose queue interval holds it). The cooldown is kept when the
   target changes (SPEC-0019, "A new target and the old cooldown").
+- **To the bit.** `cool1`, `dmgpt1` and `backSw1` are read from the table
+  with `s2r` (SPEC-0004: 0.44 is `0x3EE147AF`, 0.84 `0x3F570A3E`), then
+  each is divided by the attack speed factor with `div` of SPEC-0004.
+  The hit timer is due at `h = add(start, dmgpt)`, the backswing timer is
+  started when the hit timer fires, so it is due at `add(h, backsw)`:
+  two sums, in this order. A timer due exactly at the queue's time at the
+  end of the tick fires in that tick (SPEC-0002, `e <= q1`); the events
+  carry the world clock of the tick's start. In `c-SEA-4` four backswings
+  end exactly there (`c-SEA-4.swing-timer-bits.tsv`): ghoul 33702
+  (180.613449), footman 41519 (254.250320), ghoul 42830 (269.009644) and
+  image 37960 (288.832489, factor 1.46 = `0x3FBAE147`, damage point
+  `0x3E6773BD`, backswing `0x3F1349A7`).
 - A swing arms its cooldown only if `cool1` is longer than what is left
   of the running cooldown.
 - When the attack ends (the target dies, a new order, or any other

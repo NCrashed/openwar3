@@ -7140,6 +7140,11 @@ fn register_ai_natives(
                                     // c-SEA-4: five of them at 190.098724).
                                     && u.attack.is_none()
                                     && u.casting.is_none()
+                                    // Nor is one on the way to its attack captain's target
+                                    // in formation (c-SEA-4: ghouls 38997, 41748, 33702,
+                                    // 43329 and 43414 at 294.095367, 42830 walking to its
+                                    // captain taken).
+                                    && !table::in_attack_formation(&state, h)
                                     && !u.movement.is_some_and(|m| {
                                         matches!(m.order, movement::Order::Attack { .. })
                                     })

@@ -14337,6 +14337,21 @@ fn members_told(state: &mut super::State, key: i32, at: u32) {
     }
 }
 
+/// Whether unit `h` walks in its attack captain's formation to a target that lives.
+pub(super) fn in_attack_formation(state: &super::State, h: u32) -> bool {
+    super::movement::on_group_move(state, h)
+        && captain_key(state, h).is_some_and(|key| {
+            key >= ATTACK_CAPTAIN
+                && state.table.captain_formations.contains_key(&key)
+                && !state.captains_retreating.contains(&key)
+                && state
+                    .table
+                    .attack_targets
+                    .get(&key)
+                    .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive))
+        })
+}
+
 /// Whether captain `key`'s agent stands within 200 of its target, with the
 /// target's collision size added: the group step then has its members first
 /// and its agent's walk last (SPEC-0027, "The group step: walk first or
@@ -15935,7 +15950,17 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
         // (c-SEA-4: 96968, 96967 after ghoul 43414's 98001, 98000 at
         // 234.740891).
         if let Some(before) = state.table.agent_walks.insert(key, walk) {
+            // One a defense captain's order since has replaced already goes now (c-SEA-4:
+            // the Orc one's 115674, 115673 at 292.548340, its order of 292.518494).
+            // PROVISIONAL: read on this one.
+            let made = |w: &[u32]| w.first().map(|&e| state.table.creation_of(e));
+            let replaced = key < ATTACK_CAPTAIN
+                && state.table.attack_pairs.get(&key).is_some_and(|p| made(p) > made(&before));
             for &e in before.iter().rev() {
+                if replaced {
+                    state.table.free(tick, e, "captain: agent walk");
+                    continue;
+                }
                 state.table.cluster_walks.push(e);
                 state.table.late_frees.push((state.ticks + 6, e));
             }
@@ -16752,9 +16777,16 @@ pub(super) fn cannibalize_ordered(state: &mut super::State, h: u32) {
         .map(|e| {
             e.captain_walk_gone = !e.captain_walk.is_empty();
             e.captain_attack = false;
+            // An attack of its own ends with all its records (c-SEA-4: ghoul 42894's 117728
+            // .. 117722 at 293.911316).
+            let mut tasks = std::mem::take(&mut e.captain_tasks);
+            if std::mem::take(&mut e.own_attack) {
+                tasks.extend(e.current.take());
+                tasks.extend(std::mem::take(&mut e.target_death).into_iter().map(|(_, o)| o));
+            }
             (
                 std::mem::take(&mut e.captain_cleanup),
-                std::mem::take(&mut e.captain_tasks),
+                tasks,
                 std::mem::take(&mut e.order),
             )
         })
@@ -17000,6 +17032,46 @@ fn captain_next_died(state: &mut super::State, key: i32, members: &[u32], dead: 
     true
 }
 
+/// The target `dead` of the defense captain `key`, taken from what its AI knows, dies
+/// with a next target alive: the captain takes that one, and its group gets the step,
+/// near by the place of the enemy its AI keeps, the dead one too; the AI forgets it
+/// then, before the captains told later (SPEC-0027, "Which unit the agent goes to";
+/// c-SEA-4: the Orc one at 294.145111, beetle 39552, then ghoul 42894, 117985 ..
+/// 117989, the attack captain's step after it with its agent's walk first). Whether it
+/// did.
+/// PROVISIONAL: read on this one, its only member on the next target already.
+fn defense_takes_next(state: &mut super::State, key: i32, dead: u32, at: [u32; 2]) -> bool {
+    if key >= ATTACK_CAPTAIN || super::base::target_of(state, key) != Some(dead) {
+        return false;
+    }
+    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    let next = state
+        .table
+        .attack_next
+        .get(&key)
+        .copied()
+        .filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+    let Some(next) = next.filter(|_| !members.is_empty()) else {
+        return false;
+    };
+    if members.iter().any(|&h| attack_target_of(state, h) == Some(dead)) {
+        return false;
+    }
+    state.table.attack_members.insert(key, members);
+    state.table.attack_next.remove(&key);
+    state.table.attack_targets.insert(key, next);
+    let gone = (super::base::kept_by(state, key) == Some(dead)).then_some(dead);
+    let near = agent_near(state, key, gone.unwrap_or(next));
+    let after = AfterDeath {
+        gone,
+        at,
+        ..AfterDeath::default()
+    };
+    captain_step_after(state, key, near, Vec::new(), &after);
+    super::base::target_forgotten(state, key, dead);
+    true
+}
+
 /// Member `h`, whose target `dead` died, is given its captain's attack to `point`
 /// again (`captain_member_target_died`).
 fn member_ordered_again(state: &mut super::State, h: u32, dead: u32, point: [u32; 2]) {
@@ -17121,12 +17193,18 @@ pub(super) fn defense_members_stopped(state: &mut super::State, player: i32, dea
 pub(super) fn captain_watches_noted(state: &mut super::State) {
     let before = std::mem::replace(&mut state.table.orders_noted, state.orders_given);
     let based = super::base::with_target(state);
+    // The target a defense captain took from what its AI knows is watched as well.
+    let taken: Vec<(i32, u32)> = based
+        .iter()
+        .filter_map(|&p| Some((p, super::base::target_of(state, p)?)))
+        .collect();
     let t = &mut state.table;
     let held: std::collections::BTreeSet<(i32, u32)> = t
         .attack_targets
         .iter()
         .chain(&t.attack_next)
         .map(|(&key, &unit)| (key, unit))
+        .chain(taken)
         .collect();
     // A captain keeps its place among those who watch a unit when it replaces it in
     // both slots, and when it takes it again (SPEC-0027, "A captain keeps its place,
@@ -17229,6 +17307,13 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         .iter()
         .map(|(&k, m)| (k, m.clone()))
         .collect();
+    for player in super::base::with_target(state) {
+        if super::base::target_of(state, player) == Some(dead)
+            && !groups.iter().any(|&(k, _)| k == player)
+        {
+            groups.push((player, Vec::new()));
+        }
+    }
     // The captain that took it first is told first (c-SEA-4: troll 39976 at
     // 255.213318, the Human attack captain, then the defense captain).
     groups.sort_by_key(|&(k, _)| {
@@ -17242,6 +17327,9 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             state.table.captain_hands_all.insert(key);
         }
         if captain_next_died(state, key, &members, dead) {
+            continue;
+        }
+        if defense_takes_next(state, key, dead, at) {
             continue;
         }
         let hit: Vec<u32> = members

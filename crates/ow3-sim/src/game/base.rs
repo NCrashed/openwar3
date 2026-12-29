@@ -221,6 +221,18 @@ pub(super) fn is_target(state: &State, h: u32) -> bool {
     state.bases.values().any(|b| b.target == Some(h))
 }
 
+/// The AI of `player` and its defense captain forget the dead unit `dead`.
+pub(super) fn target_forgotten(state: &mut State, player: i32, dead: u32) {
+    if let Some(base) = state.bases.get_mut(&player) {
+        if base.kept == Some(dead) {
+            base.kept = None;
+        }
+        if base.target == Some(dead) {
+            base.target = None;
+        }
+    }
+}
+
 /// Unit `dead` died: it is kept no longer.
 pub(super) fn enemy_died(state: &mut State, dead: u32) {
     let mut lost = Vec::new();

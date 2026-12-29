@@ -3983,6 +3983,24 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 state.table.cluster_walks.push(e);
             }
         }
+        // One that attacks keeps what it does and takes the one record, in its place
+        // among the others (SPEC-0027, "An attacking member keeps what it does";
+        // c-SEA-4: beetle 39552's 117258 at 292.200134, between ghoul 43329 and the
+        // Crypt Lord). Each with the number of the members before it.
+        let mut same = same;
+        let mut busy: Vec<(usize, u32)> = Vec::new();
+        let mut fresh = Vec::new();
+        for (at, h) in group {
+            if on_target && key >= ATTACK_CAPTAIN && attack_target_of(state, h).is_some() {
+                busy.push((fresh.len(), h));
+            } else {
+                fresh.push((at, h));
+            }
+        }
+        let group = fresh;
+        if group.is_empty() {
+            same.extend(busy.drain(..).map(|(_, h)| h));
+        }
         if (key >= ATTACK_CAPTAIN || sent.is_some()) && group.is_empty() && !same.is_empty() {
             captain_group_walk(state, key);
         }
@@ -4033,6 +4051,9 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                         frees.extend(e.order.pop());
                         e.order.push(waiting);
                     }
+                }
+                for &(_, h) in busy.iter().filter(|&&(n, _)| n == 0) {
+                    frees.extend(captain_order_renewed(state, h));
                 }
             }
             let target = state.table.take(tick, "AI captain: order target");
@@ -4307,6 +4328,9 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                     state.table.walk_key.insert(e, given);
                 }
             }
+            for &(_, h) in busy.iter().filter(|&&(n, _)| n == i + 1) {
+                frees.extend(captain_order_renewed(state, h));
+            }
         }
         if near && let Some(at) = ordered_at {
             let arrival = state.table.take_n(tick, 3, "AI captain: arrival");
@@ -4354,15 +4378,18 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             state.ai_group_orders.insert(given);
         }
         for h in same {
-            let order = state.table.take(tick, "AI captain: order");
-            if let Some(e) = entries(state, h)
-                && let Some(at) = e.captain_cleanup.len().checked_sub(7)
-            {
-                frees.push(std::mem::replace(&mut e.captain_cleanup[at], order));
-            }
+            frees.extend(captain_order_renewed(state, h));
         }
     }
     frees
+}
+
+/// Member `h` keeps its order and takes one record for the group's; the one before.
+fn captain_order_renewed(state: &mut super::State, h: u32) -> Option<u32> {
+    let order = state.table.take(state.table.now, "AI captain: order");
+    let e = entries(state, h)?;
+    let at = e.captain_cleanup.len().checked_sub(7)?;
+    Some(std::mem::replace(&mut e.captain_cleanup[at], order))
 }
 
 /// The agent of captain `key` starts its walk of a group order, whose records are

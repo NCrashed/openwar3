@@ -6203,8 +6203,18 @@ fn register_ai_natives(
                     // PROVISIONAL: its duration, its work meanwhile and its
                     // end are not read.
                     let made = state.table.take_n(tick, 10, "SetProduce: upgrade");
-                    for i in [1, 0, 9, 8] {
-                        state.table.defer_at(tick, made[i], "SetProduce: upgrade");
+                    // After the first its night regeneration and the record left by its
+                    // last wisp go (c-SEA-4: 87525 and 97511 of the Tree of Life at
+                    // 283.599548).
+                    let night = table::night_parts_ended(&mut state, hall);
+                    let wisp = state
+                        .table
+                        .ai_worker_completion_retained
+                        .remove(&player)
+                        .unwrap_or_default();
+                    let first = [made[1]].into_iter().chain(night).chain(wisp);
+                    for e in first.chain([made[0], made[9], made[8]]) {
+                        state.table.defer_at(tick, e, "SetProduce: upgrade");
                     }
                     // The first part on the new type goes 3.0 s later (c-SEA-4:
                     // 83046 at 190.429367).
@@ -6223,15 +6233,15 @@ fn register_ai_natives(
                     });
                     widgets::type_record(&mut state, player, type_id, |q| q[2] += 1);
                     // The attack ability of the new type draws the phase of its
-                    // acquisition checks as a new unit's (R of the same turn).
+                    // acquisition checks as a new unit's (R of the same turn), not where
+                    // the old one had an attack too (c-SEA-4: the Tree of Ages, R from
+                    // turn 2838 on).
                     // PROVISIONAL: it is not used, no check is read during the
                     // upgrade.
-                    if state
-                        .data
-                        .units
-                        .get(&type_id)
-                        .is_some_and(|t| t.weapon.is_some())
-                    {
+                    let armed = |id: i32| {
+                        state.data.units.get(&id).is_some_and(|t| t.weapon.is_some())
+                    };
+                    if armed(type_id) && !armed(old) {
                         state.game_random[crate::random::ATTACK_DICE].fraction();
                     }
                     if let Some(Object::Unit(u)) = state.objects.get_mut(&hall) {

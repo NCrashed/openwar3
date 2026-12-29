@@ -11581,6 +11581,15 @@ pub(super) fn takeover_done(state: &mut super::State, h: u32, building: u32, ord
     }
 }
 
+/// The parts of unit `h` of the last change of the hour, over with its type.
+pub(super) fn night_parts_ended(state: &mut super::State, h: u32) -> Vec<u32> {
+    let parts = state.table.day_of.get_mut(&h).map(|(_, rest)| std::mem::take(rest));
+    let parts = parts.unwrap_or_default();
+    state.table.day.retain(|e| !parts.contains(e));
+    state.table.day_rates.retain(|r| !parts.contains(&r.2));
+    parts
+}
+
 /// The first parts of the last change of the hour due by queue time
 /// `limit`: each still kept by its unit is freed 3.0 s after the change,
 /// in the order they were made (c-SCC-1: 286 of call 1844 at 3.000100,

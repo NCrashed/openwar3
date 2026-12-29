@@ -252,6 +252,19 @@ local searches are taken on that list, not on the cluster's. Replay
 the unit's 400 search to that point went through (207.75, 200.75)
 instead (4 removals), and its local search went to (207.75, 200.75)
 (legs 1.29, 10.63 on its own list), (415.5, 401.5) in cells.
+The goal block of the own search is the block that contains the
+waypoint's point, not the block of the waypoint's node. With gran 2 the
+point is the node's position + 1.25, so the goal block is one further in
+both directions, and this can change the route. Replay `c-SEA-4`,
+headhunter 43593 at 284.146637: the cluster's list ran over the node
+(312, 309) to the node (320, 312), point (321.25, 313.25); the own
+search therefore went to the block (321, 313). From its start block
+(306, 309) the node (312, 312) had the key 160 + 217 = 377 and the node
+(312, 309) 144 + 236 = 380, so the own list was (313.25, 313.25),
+(317.25, 313.25), (321.25, 313.25), with legs 7.87 and 4.0, and the
+segment goal was (317.25, 313.25). With the goal block (320, 312) the
+keys would be 352 and 349, the order the other way round. All steps:
+`game-data/1.27b/replays/c-SEA-4.hlsearch-headhunter43593-284.146.tsv`.
 For a worker going to a tree, the goal point is the tree's position,
 and for the search the 3 x 3 level-0 blocks centred on the block of
 that point count as free, whatever covers them; the larger squares are

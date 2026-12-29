@@ -4664,6 +4664,31 @@ pub(super) fn first_turn_back(state: &State) -> Option<u32> {
         .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
 }
 
+/// The turns back from the trees due in this tick before queue time `before`, with the
+/// exits from the mines due ahead of each, in the order of their timers (c-SEA-4: peon
+/// 42019 out at q 295.858521, between the turns of peasant 33659 at 295.858398 and peon
+/// 42416 at 295.858704).
+pub(super) fn turns_and_exits_before(
+    vm: &mut Vm,
+    state: &Rc<RefCell<State>>,
+    before: Option<u32>,
+) {
+    let mut last = f32::NEG_INFINITY;
+    loop {
+        let turn = first_turn_back(&state.borrow()).filter(|&b| {
+            let b = f32::from_bits(b);
+            // One that stayed due does not come again.
+            b > last && before.is_none_or(|c| b < f32::from_bits(c))
+        });
+        let Some(turn) = turn else {
+            return;
+        };
+        last = f32::from_bits(turn);
+        mines_left_before(vm, state, Some(turn));
+        trees_hit_before(vm, state, Some(turn + 1), true);
+    }
+}
+
 /// Whether worker `h` is in its gathering cycle (past its first work).
 pub(super) fn cycling(state: &State, h: u32) -> bool {
     get(state, h).is_some_and(|g| g.cycling)

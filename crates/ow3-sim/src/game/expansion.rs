@@ -57,6 +57,8 @@ const FREED: i32 = 4;
 /// The iterations and the length of the high-level path from `a` to `b` with
 /// iteration limit `limit`, as in `GetCreepCamp`, the blocks round `mine` free
 /// ("The blocks round the mine").
+/// PROVISIONAL: up to 9 off the lengths of c-SEA-4 (93 for 96, 502 for 507): some blocks
+/// near the Night Elf town are closed in the game and free here.
 fn path(
     state: &mut State,
     a: [u32; 2],

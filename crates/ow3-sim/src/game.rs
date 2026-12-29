@@ -3448,6 +3448,7 @@ impl<'a> Game<'a> {
             // So do the hits on trees and the workers turning back from them (c-SEA-4:
             // peasant 33669 at q 293.058533, before the walks freed at the update of q
             // 293.058594).
+            harvest::turns_and_exits_before(&mut self.vm, &self.state, Some(at));
             harvest::trees_hit_before(&mut self.vm, &self.state, Some(at), true);
             widgets::critters_before(&mut self.state.borrow_mut(), Some(at));
             movement::builders_sent_back(&mut self.state.borrow_mut(), Some(at));
@@ -3542,12 +3543,7 @@ impl<'a> Game<'a> {
             self.state.borrow_mut().table.mark_early(from);
             self.state.borrow_mut().table.queue_before(fired.expiry);
             // So do the hits on trees (c-SDE-1, hub #15).
-            let back = harvest::first_turn_back(&self.state.borrow());
-            if let Some(back) = back
-                && f32::from_bits(back) < f32::from_bits(fired.expiry)
-            {
-                harvest::mines_left_before(&mut self.vm, &self.state, Some(back));
-            }
+            harvest::turns_and_exits_before(&mut self.vm, &self.state, Some(fired.expiry));
             harvest::trees_hit_before(&mut self.vm, &self.state, Some(fired.expiry), true);
             harvest::mines_left_before(&mut self.vm, &self.state, Some(fired.expiry));
             harvest::building_steps_before(&mut self.state.borrow_mut(), Some(fired.expiry));
@@ -3569,6 +3565,7 @@ impl<'a> Game<'a> {
         // after the checks (c-SEA-4: footman 42667's check at q 185.822968
         // before peasant 43733's felling hit at q 185.826172).
         let check = movement::first_check(&self.state.borrow());
+        harvest::turns_and_exits_before(&mut self.vm, &self.state, check);
         harvest::trees_hit_before(&mut self.vm, &self.state, check, true);
         // So do the workers coming out of their mines (c-SEA-4: murloc 36720's
         // check at q 189.241669 before peasant 43619 out at q 189.244217).
@@ -3750,6 +3747,7 @@ impl<'a> Game<'a> {
                 // 42416 at q 174.903458, ghoul 43329's walk at 174.903519).
                 // And the workers turning back from their trees (c-SEA-4: peasant
                 // 33135 before footman 43219's walk at 242.908905).
+                harvest::turns_and_exits_before(&mut self.vm, &self.state, Some(w));
                 harvest::trees_hit_before(&mut self.vm, &self.state, Some(w), true);
                 harvest::mines_left_before(&mut self.vm, &self.state, Some(w));
                 self.effects_before_walks(Some(w + 1));
@@ -3778,6 +3776,7 @@ impl<'a> Game<'a> {
             }
         }
         if check.is_some() {
+            harvest::turns_and_exits_before(&mut self.vm, &self.state, None);
             harvest::trees_hit_before(&mut self.vm, &self.state, None, true);
             harvest::mines_left_before(&mut self.vm, &self.state, None);
         }
@@ -9224,6 +9223,9 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
         return;
     }
     state.captain_targets_at = second.to_bits();
+    // The blight checks of the same time are the older timers (c-SEA-4: ghoul 42830's
+    // 119422 before the Undead order of q 298.000000).
+    widgets::blight_checks_before(state, Some(second.to_bits() + 1));
     table::captain_groups_weighed(state, second.to_bits());
     base::passed(state, second);
     let held: Vec<(i32, u32)> = state.ai_attack_held.iter().map(|(&k, &t)| (k, t)).collect();

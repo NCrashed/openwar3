@@ -15048,6 +15048,10 @@ fn captain_step_after(
         let current = state.unit(Some(h)).and_then(|u| u.attack.map(|a| a.target));
         if hidden {
             if again.contains(&h) {
+                // It stops where the order finds it (c-SEA-4: ghoul 43414 at (8416.025,
+                // 7136.711) at 297.995270).
+                let clock = super::movement::order_clock(state);
+                super::movement::halt_at(state, h, clock);
                 super::movement::captain_attack_point(state, h, *at);
                 if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
                     u.attack = None;
@@ -17535,7 +17539,11 @@ pub(super) fn captain_targets_timed(state: &mut super::State, second: u32) {
         }
         if *runs >= TARGET_RUNS {
             state.table.captain_runs.remove(&key);
+            // The queue stands at the second itself (c-SEA-4: ghoul 43414's check at q
+            // 298.009979, after the updates of q 298.008392).
+            let before = state.event_time.replace(second);
             captain_targets_gone(state, target, vec![(key, members)], true);
+            state.event_time = before;
         }
     }
 }

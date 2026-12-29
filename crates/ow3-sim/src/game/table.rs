@@ -9437,7 +9437,7 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         for (_, b) in buffs {
             state.table.defer(b, "aura buff");
         }
-        for b in buff {
+        if let Some(b) = buff {
             state.table.defer(b, "beetles: buff");
         }
         // The first of the two a plain unit keeps to its death goes with the corpse's.

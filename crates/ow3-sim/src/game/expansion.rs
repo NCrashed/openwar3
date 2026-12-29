@@ -51,20 +51,30 @@ fn near(state: &State, h: u32, point: [u32; 2], range: f32) -> bool {
     at(state, h).is_some_and(|p| squared(p, point) <= range * range)
 }
 
+/// The blocks freed round the mine for the searches: this far from its centre block.
+const FREED: i32 = 4;
+
 /// The iterations and the length of the high-level path from `a` to `b` with
-/// iteration limit `limit`, as in `GetCreepCamp`.
-/// PROVISIONAL: the lengths come out up to 3 off those of c-SEA-4 (93 for 96, 15 for 14).
-fn path(state: &mut State, a: [u32; 2], b: [u32; 2], limit: u32) -> Option<(u32, u32)> {
+/// iteration limit `limit`, as in `GetCreepCamp`, the blocks round `mine` free
+/// ("The blocks round the mine").
+fn path(
+    state: &mut State,
+    a: [u32; 2],
+    b: [u32; 2],
+    mine: [u32; 2],
+    limit: u32,
+) -> Option<(u32, u32)> {
     let world = [state.world_bounds[0], state.world_bounds[1]];
     let cells = |p: [u32; 2]| {
         movement::relative(p, world).map(|c| ow3_math::mul(c, (1.0f32 / 32.0).to_bits()))
     };
-    let (a, b) = (cells(a), cells(b));
-    // The mine's own blocks free, as for a walk to it (SPEC-0020).
+    let (a, b, mine) = (cells(a), cells(b), cells(mine));
     state
         .grid
         .as_mut()?
-        .with_free_around(b, |grid| crate::path::high_level_path_cost(grid, a, b, 1, limit))
+        .with_free_blocks(mine, FREED, |grid| {
+            crate::path::high_level_path_cost(grid, a, b, 1, limit)
+        })
 }
 
 /// The gold mine places of the map, each its one or two mines: those with one mine
@@ -149,7 +159,7 @@ fn chosen(state: &mut State, player: i32) -> Option<(i32, u32)> {
         if around.iter().any(|(owner, hall)| *hall && friends.contains(owner)) {
             continue;
         }
-        let found = path(state, start, point, limit);
+        let found = path(state, start, point, point, limit);
         let Some((iterations, length)) = found else {
             if line.is_none_or(|(d, ..)| distance < d) {
                 line = Some((distance, n, mine));
@@ -211,7 +221,7 @@ pub(super) fn expansion_foe(state: &mut State, player: i32) -> Option<u32> {
             continue;
         }
         let Some(from) = at(state, h) else { continue };
-        let Some((iterations, length)) = path(state, from, point, limit) else {
+        let Some((iterations, length)) = path(state, point, from, point, limit) else {
             continue;
         };
         if best.is_none_or(|(l, _)| length < l) {

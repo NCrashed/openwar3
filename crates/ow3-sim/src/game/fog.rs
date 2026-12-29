@@ -341,12 +341,17 @@ fn reveal(state: &mut State, unit: u32) {
     let Some(Object::Unit(unit)) = state.objects.get(&unit) else {
         return;
     };
-    if !unit.alive || unit.hidden {
-        return;
-    }
     let Some(data) = state.data.units.get(&unit.type_id) else {
         return;
     };
+    // A dead one goes on revealing for its death time ("Dead units").
+    let lit = unit.alive
+        || unit
+            .died_at
+            .is_some_and(|t| t + super::attack::ticks(data.death_time) > state.ticks);
+    if !lit || unit.hidden {
+        return;
+    }
     let Some((ci, cj)) = state.heights.cell_of(unit.x, unit.y) else {
         return;
     };

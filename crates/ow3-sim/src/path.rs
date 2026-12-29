@@ -256,10 +256,20 @@ impl Grid {
     /// taken from them (SPEC-0020, "Two searches, and a target's
     /// footprint").
     pub fn with_free_around<R>(&mut self, p: [u32; 2], f: impl FnOnce(&Grid) -> R) -> R {
+        self.with_free_blocks(p, 1, f)
+    }
+
+    /// The same with the blocks up to `reach` from that of `p`.
+    pub fn with_free_blocks<R>(
+        &mut self,
+        p: [u32; 2],
+        reach: i32,
+        f: impl FnOnce(&Grid) -> R,
+    ) -> R {
         let c = (floor(p[0]) >> 1, floor(p[1]) >> 1);
         let saved = self.levels.clone();
-        let blocks: Vec<(i32, i32)> = (c.1 - 1..=c.1 + 1)
-            .flat_map(|v| (c.0 - 1..=c.0 + 1).map(move |u| (u, v)))
+        let blocks: Vec<(i32, i32)> = (c.1 - reach..=c.1 + reach)
+            .flat_map(|v| (c.0 - reach..=c.0 + reach).map(move |u| (u, v)))
             .filter(|&(u, v)| u >= 0 && v >= 0)
             .collect();
         for l in 0..4 {

@@ -530,7 +530,15 @@ fn others(state: &State, h: u32) -> Others {
                     | super::movement::Order::Repair { .. }
             )
         });
-    if super::harvest::passes_through(state, h) && !building && !off_work {
+    // So does one that brings a load home after a building, in no cycle before it
+    // (c-SEA-4: peon 43046, out of its Voodoo Lounge with 9 lumber, through the cells of
+    // headhunter 38423 on its way to the War Mill, 284.241150 .. 284.778381).
+    // PROVISIONAL: others still see it as anyone, not read.
+    let bringing = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_some_and(|m| matches!(m.order, super::movement::Order::Return { .. }));
+    if (super::harvest::passes_through(state, h) || bringing) && !building && !off_work {
         // So are the workers working at a tree (c-RYP-1: peasant 2 at its
         // tree in peasant 5's search of 3537).
         // Waiting from the update after its arrival (c-SDE-1: unit 3,

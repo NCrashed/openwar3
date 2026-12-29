@@ -413,9 +413,35 @@ found in that update counts from the second update on. A member that
 only searches (134.000381 below) does not suspend the rule.
 
 Another such state: a member whose place `W` plus offset was replaced
-at an earlier step because the short high-level check of that place
-(a search from `W` with a limit of 30 steps) cost more than 20 or found
-no path (the place then becomes `W` or a fallback point). The mark is
+at an earlier step by the short check of that place.
+
+**The short check of a place.** When a member's place is computed anew
+and its offset is not zero, a high-level search (SPEC-0020) goes from
+`W` to `W` plus offset, with a limit of 30:
+
+- The place is found, or the straight way to it is free: the length of
+  the way is the sum of `isqrt((2 du)^2 + (2 dv)^2)` over its steps, in
+  blocks (for the free straight way one step, from the block of `W` to
+  the block of the place). Up to 20 the place stays; above 20 it becomes
+  `W`.
+- The place is not found: it becomes the centre of the search's closest
+  node, `(u + 0.5, v + 0.5)` blocks. If the closest node is still the
+  start, it becomes `W`.
+
+The replaced place is the member's place in everything that follows: its
+searches, its arrival test, the direction it turns to while it stands
+blocked. Cases read in `c-SEA-4` (world units):
+
+| update | member | `W` | `W` + offset | place |
+|---|---|---|---|---|
+| 292.215057 | 43213 | (8400, 6224) | (8488.63, 6293.29) | (8480, 6240) |
+| 295.637421 | 38423 | (7632, 7888) | (7756.07, 8173.16) | (7904, 8096) |
+| 295.637421 | 43647 | (7632, 7888) | (7580.12, 8177.30) | `W` |
+| 295.637421 | 37960 | (7632, 7888) | (7575.61, 7985.35) | `W` |
+| 298.995117 | 38423 | (7120, 8272) | (7386.67, 8431.99) | (7328, 8480) |
+
+For the two that became `W`, which of the two reasons applied was not
+read. The mark is
 cleared each time the member's place is computed anew (first update of
 the order, change of the waypoint) and may be set again right there; it
 does not pass to the next group order. Read in
@@ -540,9 +566,9 @@ occupy x 0 to 96 (same y).
 Each member computes its own speed for the update as a single unit
 would (SPEC-0018). The cluster then limits it:
 
-- If no member is held and no member has reached its place, the group
-  speed is the smallest speed limit (`spd`) of the members; otherwise
-  there is no group speed. (A shared limit over the clusters of one
+- If no member is held, no member has reached its place and no member is
+  alerted ("Alerted" above), the group speed is the smallest speed limit
+  (`spd`) of the members; otherwise there is no group speed. (A shared limit over the clusters of one
   captain order also exists; in the one split order read, `c-SEA-4`
   217.5, it had no effect, all members having speed 270.)
   "Reached its place" includes the arrival tests of this same update
@@ -560,6 +586,15 @@ would (SPEC-0018). The cluster then limits it:
   135.981262. The cluster went on to its next waypoint after that
   update; the new angle and the cleared marks are in place at the
   cluster step of 136.011200.
+- One alerted member is enough to lift the limit for all. `c-SEA-4`, Orc
+  attack group, order of 295.622498 (hero 43647 and image 37960 have 300,
+  headhunters and grunts 270): all six are alerted, nobody is held or at
+  its place, and the two walk at 300. The alerted state of five members
+  ends at 298.263885, that of grunt 38455 at 298.622040; the two still
+  get 300 at 298.607117 and 270 from 298.636963 on. The same group
+  between 241.5 and 259 had no alerted member, and 43647 walked at 270
+  except while a member was held or at its place.
+  Vector: `c-SEA-4.orc-attack-cluster-295.637-296.03.tsv`.
 - Each member's speed is `s = min(own speed, group speed)`, and its
   velocity is set from `s` as in SPEC-0018, step 5:
   `w = (mul(s, cos H), mul(s, sin H))`. The limit of step 5 still uses
@@ -782,8 +817,12 @@ waypoint) and runs along the cluster's path. It does not start at the
 member's position. Each member's own local search has a goal of its
 own: the segment goal of its high-level path (limit 400) to its place,
 with the sum taken from its position. The two can differ.
-A blocked or throttled member that stands turns towards its place, not
-towards the goal of its local search (SPEC-0020, step 3).
+A blocked or throttled member that stands turns towards its place (the
+replaced one, if the short check replaced it), not towards the goal of
+its local search (SPEC-0020, step 3). `c-SEA-4` 292.548340: Crypt Lord
+43213, blocked at (8614.457, 5124.758), turns from 2.0498 to 1.6908, the
+direction of its place (8480, 6240); `W` = (8400, 6224) would give
+1.7635.
 
 `c-SEA-4` peon 43261 (a cluster of one, harvest order; arrival radius
 = its harvest reach 4.125 cells), read in the game, in cells:

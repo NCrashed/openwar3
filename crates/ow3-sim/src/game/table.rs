@@ -388,6 +388,9 @@ pub struct ObjectTable {
     /// The attack captains whose target or next target is gone: their next small
     /// check hands everything (`captain_small_checks`).
     pub captain_hands_all: std::collections::BTreeSet<i32>,
+    /// The runs of the attack captains' own timers on their targets
+    /// (`captain_targets_timed`).
+    pub captain_runs: std::collections::BTreeMap<i32, i32>,
     /// The captains and the units they hold as target or next target, each with
     /// the count of orders before it took it, and that count at the last tick
     /// (`captain_watches_noted`).
@@ -581,6 +584,7 @@ impl ObjectTable {
             agent_walks_gone: Vec::new(),
             death_walks: Default::default(),
             captain_hands_all: Default::default(),
+            captain_runs: Default::default(),
             captain_watches: Default::default(),
             home_orders: Vec::new(),
             formed_walks: Default::default(),
@@ -1304,6 +1308,9 @@ pub struct UnitEntries {
     /// (c-SEA-4: headhunter 40122 after the attack group at 291.916595).
     pub order_check_seq: u64,
     pub order_check_now: bool,
+    /// The movement of an AI move on which it keeps its own checks for enemies
+    /// (`movement::move_checks_start`), by its `given`.
+    pub move_checks: Option<u64>,
     /// Its walk goes at its next update (an acquisition that stopped it;
     /// c-SEA-4: ghoul 42460's 81297, 81296 at 183.622192).
     pub walk_stops: bool,
@@ -4124,7 +4131,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             let task = state.table.take(tick, "AI captain: task");
             // One with mana that is no real hero has a task less (SPEC-0027, "The AI move
             // (851988) of a member with mana"; c-SEA-4: image 37960 at 295.622498).
-            // PROVISIONAL: its own checks for enemies on that order are not built.
+            // It keeps its own checks for enemies (`movement::move_checks_start`).
             let mana = !(on_target && key >= ATTACK_CAPTAIN)
                 && state.unit(Some(h)).is_some_and(|u| {
                     f32::from_bits(u.mana.value()) > 0.0
@@ -4360,6 +4367,9 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 });
             if let Some(captain) = captain {
                 super::movement::captain_reordered(state, h, at, captain);
+                if mana {
+                    super::movement::move_checks_start(state, h);
+                }
                 // On an attack target a member has the attack to its place,
                 // with checks of its own (c-SEA-4: the order of 253.392105, the
                 // burrow taken by beetle 39552 at 261.402100 and by the Crypt
@@ -14392,6 +14402,14 @@ pub(super) fn captain_enemy_step(state: &mut super::State, key: i32, enemy: u32,
     false
 }
 
+/// The queue time of a captain's step made now.
+fn step_time(state: &super::State) -> u32 {
+    state
+        .event_time
+        .or(state.captain_second)
+        .unwrap_or_else(|| state.timers.time())
+}
+
 /// Attack captain `key` tells its members of an enemy at queue time `at`, taken or
 /// not (SPEC-0025, "Alerted"; c-SEA-4: the Orc group at 268.5, told of 39552, 43414,
 /// 42894 and 43213).
@@ -14596,6 +14614,10 @@ fn captain_step_after(
     let Some(point) = super::movement::position_at_order(state, new) else {
         return;
     };
+    // The captain offers its target to every member at each step on it (c-SEA-4: the Orc
+    // group's 42894 at 295.264343, the Undead one's 43647 at 297.995270).
+    let told_at = step_time(state);
+    members_told(state, key, told_at);
     // One casting, or eating a corpse, is left out: no record and no order
     // (c-SEA-4: ghoul 42460 at 253.392105, 254.429947 and 254.998764).
     // PROVISIONAL: one still on its way to the cast is not.
@@ -17276,6 +17298,12 @@ pub(super) fn captain_watches_noted(state: &mut super::State) {
         holds.contains(&k.0)
             && matches!(objects.get(&k.1), Some(super::Object::Unit(u)) if u.alive)
     });
+    // A new target starts its captain's count (SPEC-0027, "In combat").
+    let targets = &t.attack_targets;
+    t.captain_runs.retain(|k, _| targets.contains_key(k));
+    for &k in targets.keys().filter(|&&k| k >= ATTACK_CAPTAIN) {
+        t.captain_runs.entry(k).or_insert(NEW_TARGET_RUNS);
+    }
     for k in held {
         t.captain_watches.entry(k).or_insert(before);
     }
@@ -17412,8 +17440,6 @@ fn captain_goes_on(
 /// of the death first"; c-SEA-4: footmen 42456 and 41519 at 249.939285).
 /// PROVISIONAL: the later frees of the kept records are not built.
 pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
-    let tick = state.table.now;
-    let at = super::movement::position_of(state, dead).unwrap_or_default();
     let mut groups: Vec<(i32, Vec<u32>)> = state
         .table
         .attack_members
@@ -17432,6 +17458,83 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
     groups.sort_by_key(|&(k, _)| {
         state.table.captain_watches.get(&(k, dead)).copied().unwrap_or(u64::MAX)
     });
+    captain_targets_gone(state, dead, groups, false);
+}
+
+/// The runs of an attack captain's timer after which it drops its target, and the
+/// count a new target starts with (SPEC-0027, "In combat").
+const TARGET_RUNS: i32 = 3;
+const NEW_TARGET_RUNS: i32 = -3;
+
+/// The attack captains' own 1.0 s timers at whole second `second`: a run counts while the
+/// target can move and either walks without a target of its own or is more than 800 from
+/// the captain; above 0 a member's running cooldown sets the count to 0 again, and at 3
+/// the target is treated as gone (SPEC-0027, "In combat"; c-SEA-4: the Undead captain's
+/// headhunter 38423 at 298.000000, 119422 .. 119451, the count from Blademaster 43647
+/// taken at 292.200134).
+pub(super) fn captain_targets_timed(state: &mut super::State, second: u32) {
+    let targets: Vec<(i32, u32)> = state
+        .table
+        .attack_targets
+        .iter()
+        .filter(|&(&k, _)| k >= ATTACK_CAPTAIN)
+        .map(|(&k, &t)| (k, t))
+        .collect();
+    for (key, target) in targets {
+        let Some(u) = state.unit(Some(target)).filter(|u| u.alive) else {
+            continue;
+        };
+        let moves = state
+            .data
+            .units
+            .get(&u.type_id)
+            .is_some_and(|d| f32::from_bits(d.speed) > 0.0);
+        let free = u.movement.is_some_and(|m| {
+            !matches!(m.order, super::movement::Order::Attack { .. })
+        });
+        let far = state.captain_agents.get(&key).is_some_and(|agent| {
+            let min = [state.world_bounds[0], state.world_bounds[1]];
+            let at = super::movement::absolute(agent.place_at(second), min);
+            super::movement::position_at_order(state, target).is_some_and(|p| {
+                let (dx, dy) = (
+                    f32::from_bits(p[0]) - f32::from_bits(at[0]),
+                    f32::from_bits(p[1]) - f32::from_bits(at[1]),
+                );
+                dx * dx + dy * dy > 800.0 * 800.0
+            })
+        });
+        if !moves || !(free || far) {
+            continue;
+        }
+        let members = state.table.attack_members.get(&key).cloned().unwrap_or_default();
+        let cooling = members.iter().any(|&h| {
+            state
+                .unit(Some(h))
+                .is_some_and(|u| u.alive && f32::from_bits(u.cooldown_end) > f32::from_bits(second))
+        });
+        let runs = state.table.captain_runs.entry(key).or_insert(NEW_TARGET_RUNS);
+        *runs += 1;
+        if *runs > 0 && cooling {
+            *runs = 0;
+        }
+        if *runs >= TARGET_RUNS {
+            state.table.captain_runs.remove(&key);
+            captain_targets_gone(state, target, vec![(key, members)], true);
+        }
+    }
+}
+
+/// The captains of `groups`, each with its members, lose `dead`: it died
+/// (`captain_target_died`; it can be marked as living still), or one of them `dropped` it
+/// (`captain_targets_timed`).
+fn captain_targets_gone(
+    state: &mut super::State,
+    dead: u32,
+    groups: Vec<(i32, Vec<u32>)>,
+    dropped: bool,
+) {
+    let tick = state.table.now;
+    let at = super::movement::position_of(state, dead).unwrap_or_default();
     for (key, members) in groups {
         if [&state.table.attack_targets, &state.table.attack_next]
             .iter()
@@ -17463,7 +17566,7 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 })
             })
             .collect();
-        if hit.is_empty() {
+        if hit.is_empty() && !dropped {
             continue;
         }
         let mut end_frees: Vec<u32> = Vec::new();
@@ -17484,7 +17587,11 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
             .attack_next
             .get(&key)
             .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+        let told_at = step_time(state);
         for &h in &hit {
+            // Its captain's target is offered to it once more (c-SEA-4: grunt 38455
+            // at 295.622498, alerted to 298.622040).
+            super::movement::alert(state, h, told_at);
             let notice = state.table.take(tick, "captain: death notice");
             let order = state.table.take(tick, "captain: attack order");
             let task = state.table.take(tick, "captain: attack order task");
@@ -17610,7 +17717,9 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 .is_some_and(|k| k == dead)
                 .then_some(dead);
             let near = agent_near(state, key, gone.unwrap_or(next));
-            if near || !stopped.is_empty() || !walking.is_empty() || !swinging.is_empty() {
+            // The next target starts its count at 0.
+            state.table.captain_runs.insert(key, 0);
+            if dropped || near || !stopped.is_empty() || !walking.is_empty() || !swinging.is_empty() {
                 state.table.attack_next.remove(&key);
                 let again: Vec<u32> =
                     hit.iter().copied().filter(|h| !stopped.contains(h)).collect();

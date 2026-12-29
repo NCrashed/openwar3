@@ -7994,7 +7994,7 @@ pub(super) fn chase(
 const RANGE_SLACK: u32 = 0x3A83_126F;
 
 /// The player that never fights (SPEC-0019: not an enemy of anyone).
-const NEUTRAL_PASSIVE: i32 = 15;
+pub(super) const NEUTRAL_PASSIVE: i32 = 15;
 
 /// Whether units of `a` take units of `b` for enemies.
 pub(super) fn enemies(state: &State, a: i32, b: i32) -> bool {
@@ -8642,6 +8642,17 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             due.push((expiry, seq, h, Check::Attacking { current }));
             continue;
         }
+        // One on the AI's move to its captain's place that keeps its own checks
+        // (`move_checks_start`).
+        if let Some(expiry) = expired
+            && u.attack.is_none()
+            && u.casting.is_none()
+            && u.entries.move_checks.is_some()
+            && u.movement.map(|m| m.given) == u.entries.move_checks
+        {
+            due.push((expiry, seq, h, Check::AttackMove { expiry }));
+            continue;
+        }
         // Nor one that casts or is stunned (SPEC-0035, SPEC-0037).
         if u.attack.is_some()
             || u.movement.is_some_and(|m| m.ordered() && !m.going_back())
@@ -8725,6 +8736,8 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         // A better target than the one attacked: taken at once, without a
         // reaction delay or a call for help (SPEC-0019).
         if let Check::Attacking { current, .. } = check {
+            // It finds an enemy, a better one or that it has (SPEC-0025, "Alerted").
+            alert(state, h, expiry);
             if let Some(better) = targets.better_than(state, h, current) {
                 // Also in its backswing: the unit turns to the new target at
                 // its updates while the backswing ends (c-RXD-1: creep 7
@@ -8817,6 +8830,14 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         let standing = state.unit(Some(h)).is_some_and(|u| u.movement.is_none());
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.called = false;
+        }
+        // On the AI's move it takes the target as on its captain's attack.
+        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+            && u.entries.move_checks.take().is_some()
+            && !idle
+        {
+            u.entries.captain_attack = true;
+            u.entries.captain_point = true;
         }
         freeze(state, h);
         state.beetles_quiet = true;
@@ -12450,6 +12471,22 @@ fn order_time(state: &State) -> u32 {
         .event_time
         .filter(|_| !state.impact_now)
         .unwrap_or_else(|| state.timers.time())
+}
+
+/// Unit `h`, with mana and no real hero, was given the AI's move to its captain's place:
+/// it keeps its own checks for enemies, the first 0.01 s after the order, then every
+/// 0.5 s (SPEC-0027, "The AI move (851988) of a member with mana"; c-SEA-4: image 37960
+/// from 295.622498, ghoul 43414 found at 299.134399).
+pub(super) fn move_checks_start(state: &mut State, h: u32) {
+    let at = add(order_time(state), AFTER_DEATH);
+    state.acquire_starts += 1;
+    let seq = state.acquire_starts;
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.next_acquire = at;
+        u.acquire_seq = seq;
+        u.entries.skip_check = false;
+        u.entries.move_checks = u.movement.map(|m| m.given);
+    }
 }
 
 /// Unit `h` of a captain's group is given its group attack to `point` again

@@ -179,6 +179,7 @@ impl State {
         self.wisp_trees.values_mut().for_each(|e| back(&mut e.1, by));
         self.ghoul_checks.values_mut().for_each(|c| c.clocks_back(by));
         self.graveyards.values_mut().for_each(|g| g.clocks_back(by));
+        self.ai_expansions.values_mut().for_each(|c| c.clocks_back(by));
         self.burrows.values_mut().for_each(|b| b.clocks_back(by));
         self.repairs.clocks_back(by);
         self.eating.values_mut().for_each(|e| e.clocks_back(by));

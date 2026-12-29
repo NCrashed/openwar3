@@ -56,6 +56,7 @@ mod blight;
 mod creeps;
 mod defend;
 mod enumerate;
+mod expansion;
 mod facing;
 pub mod fog;
 pub mod follow;
@@ -1477,6 +1478,8 @@ pub struct State {
     /// The units of `AttackMoveKill` the attack captains still hold
     /// (`captain_targets_checked`).
     ai_attack_held: BTreeMap<i32, u32>,
+    /// The expansion place each melee AI has chosen (`expansion`).
+    ai_expansions: BTreeMap<i32, expansion::Choice>,
     /// And its target point, where its group goes.
     pub(super) ai_attack_points: BTreeMap<i32, [u32; 2]>,
     /// The captains' own agents by captain key (SPEC-0027).
@@ -1982,6 +1985,7 @@ impl State {
             ai_alliance_targets: BTreeMap::new(),
             ai_attack_targets: BTreeMap::new(),
             ai_attack_held: BTreeMap::new(),
+            ai_expansions: BTreeMap::new(),
             ai_attack_points: BTreeMap::new(),
             captain_agents: BTreeMap::new(),
             assault_return_kept: BTreeMap::new(),
@@ -5744,6 +5748,22 @@ fn register_ai_natives(
             Ok(None)
         }),
     );
+    let expansions = state.clone();
+    add(
+        "native GetNextExpansion takes nothing returns integer",
+        Rc::new(move |_, _| {
+            let place = expansion::next_expansion(&mut expansions.borrow_mut(), player);
+            Ok(Some(Value::Integer(place)))
+        }),
+    );
+    let foes = state.clone();
+    add(
+        "native GetExpansionFoe takes nothing returns unit",
+        Rc::new(move |_, _| {
+            let foe = expansion::expansion_foe(&mut foes.borrow_mut(), player);
+            Ok(Some(Value::Handle(foe)))
+        }),
+    );
     // The creep group the AI's attack goes for (SPEC-0030, "The melee AI's
     // creep targets").
     let camps = state.clone();
@@ -9238,6 +9258,7 @@ fn captain_targets_checked(state: &mut State, bound: Option<u32>) {
             state.late_due.extend(due.into_iter().map(|(_, e)| e));
         }
     }
+    table::captain_targets_timed(state, second.to_bits());
     base::defense_timers(state);
     table::captain_idle_called(state, second.to_bits());
     table::captain_idle_called_home(state, second.to_bits());

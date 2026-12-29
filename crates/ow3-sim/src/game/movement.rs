@@ -8676,6 +8676,12 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         // that it can be seen) is not known.
         let remembered = || {
             let u = state.unit(Some(h))?;
+            // A worker takes none on its own (SPEC-0056, "Rule 1"; c-SEA-4: peon 43046,
+            // idle after its delivery of 284.778381 with ghoul 42830 near and told of
+            // it by a call, stands until 286.096588).
+            if state.data.units.get(&u.type_id).is_some_and(|t| t.worker) {
+                return None;
+            }
             let r = u.remembered?;
             let o = state
                 .unit(Some(r))
@@ -9181,8 +9187,12 @@ fn rating(
         })
         .and_then(|t| state.unit(Some(t)).filter(|t| t.alive));
     let attacks_enemy = target.is_some_and(|t| enemies(state, u.owner, t.owner));
+    // An illusion is no hero here either (c-SEA-4: 43590, 38455 and 43593 keep 42830,
+    // which hits the Blademaster, at the call of 286.215973 against 42894, which hits
+    // its image and has less life).
     let attacks_allied_hero = target.is_some_and(|t| {
         crate::data::is_hero(t.type_id)
+            && t.illusion.is_none()
             && (t.owner == u.owner || state.setup.is_ally(u.owner, t.owner))
     });
     // A unit whose attack ability was removed attacks nobody (c-SBI-1: the

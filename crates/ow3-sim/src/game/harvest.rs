@@ -3030,6 +3030,9 @@ fn take_tree(state: &mut State, h: u32, tree: u32) {
         g.wisp_switch = None;
         g.target = Some(tree);
         g.ready = false;
+        // Its first arrival is ahead of it, so its local search ends touching
+        // the tree (c-SEA-4: peasant 43689's to 9678 at 293.478546).
+        g.at_tree = false;
         // A new tree has no walks again left (c-RYP-1: peasant 0 dropping
         // tree 9 at 62.87366).
         g.retries = 0;

@@ -9128,6 +9128,11 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
             || members
                 .iter()
                 .all(|h| state.table.captain_counted.contains(h)));
+    let busy: Vec<u32> = members
+        .iter()
+        .copied()
+        .filter(|&h| key < table::ATTACK_CAPTAIN && movement::attacks_now(state, h))
+        .collect();
     let ordered: Vec<u32> = members
         .iter()
         .copied()
@@ -9137,6 +9142,10 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
                 .get(h)
                 .is_none_or(|&r| r == movement::GROUP_CAPTAIN_REACH)
         })
+        // Nor, of a defense group, one that attacks: it keeps what it does and takes a
+        // record (SPEC-0027, "An attacking member keeps what it does"; c-SEA-4:
+        // headhunter 40122's 114756 at 284.116791).
+        .filter(|h| !busy.contains(h))
         // Nor, in a group not ready, those on such an order already (SPEC-0027,
         // "When a member gets the order in full"; c-SEA-4: the Orc group from
         // 235.998276 on).
@@ -9224,6 +9233,9 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
     // are made all the same (c-SEA-4: the Orc 90684 .. 90687 at 211.264709).
     if ordered.is_empty() && !members.is_empty() {
         table::captain_group_walk(state, key);
+    }
+    for h in busy {
+        table::busy_member_record(state, h);
     }
     let tick = state.table.now;
     let Some(spot) = spot else {

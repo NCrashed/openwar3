@@ -15742,6 +15742,22 @@ pub(super) fn creep_ensnare_refused(state: &mut super::State, h: u32) {
     state.table.defer(order, "ensnare order: target");
 }
 
+/// The record a member that attacks takes at its group's order, the one of the order before
+/// going at the end of the tick.
+pub(super) fn busy_member_record(state: &mut super::State, h: u32) {
+    let record = state.table.take(state.table.now, "captain: member record");
+    // The records of an order without one stay behind it.
+    let old = entries(state, h).and_then(|e| {
+        let without = std::mem::take(&mut e.captain_no_record) || e.captain_cleanup.is_empty();
+        let old = (!without).then(|| e.captain_cleanup.remove(0));
+        e.captain_cleanup.insert(0, record);
+        old
+    });
+    if let Some(e) = old {
+        state.table.defer(e, "captain: member record");
+    }
+}
+
 /// Hero `h` is ordered to use its Town Portal scroll: the records of an order on a
 /// unit, as `creep_ensnare_ordered`, then the hero's record of its captain's order
 /// (c-SEA-4: Blademaster 43647 at 268.119232, 108878 .. 108895; freed 105394, 108879,

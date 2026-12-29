@@ -3325,6 +3325,14 @@ pub(super) fn end_cast_at(state: &mut State, h: u32, now: u32) {
     halt(state, h);
 }
 
+/// Whether unit `h` is on an attack: in a swing, or after a target.
+pub(super) fn attacks_now(state: &State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        u.attack.is_some()
+            || u.movement.is_some_and(|m| matches!(m.order, Order::Attack { .. }))
+    })
+}
+
 /// Whether unit `h`'s own check for enemies would find one.
 pub(super) fn finds_enemy(state: &State, h: u32) -> bool {
     Targets::new(state).nearest_enemy(state, h).is_some()
@@ -10100,15 +10108,19 @@ fn retaliate_hit(
     for &h in &called {
         alert(state, h, told_at);
     }
+    let mut reported = !(computer && calls);
     for &h in &called {
+        // The first building or worker reached tells the AI at its turn (SPEC-0027, "An
+        // enemy at the base: which captain goes"; c-SEA-4: Blacksmith 41864 at
+        // 247.060272; peon 43046 at 284.116791, after headhunter 38423's answer and
+        // before that of 37960).
+        if !reported && super::base::reports(state, owner, h) {
+            reported = true;
+            super::base::reported(state, owner, attacker, &called);
+        }
         if !responders.contains(&h) && super::table::captain_member_call_takes(state, h, attacker) {
             super::table::captain_member_call_answered(state, h, attacker);
         }
-    }
-    // A building or worker reached tells the AI (SPEC-0027, "An enemy at the
-    // base: which captain goes"; c-SEA-4: Blacksmith 41864 at 247.060272).
-    if computer && calls {
-        super::base::reported(state, owner, attacker, &called);
     }
     if calls
         && (impact.is_none() || creep_victim)

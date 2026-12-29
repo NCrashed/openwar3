@@ -254,6 +254,19 @@ pub(super) fn alarmed(state: &mut State, building: u32, enemy: u32) {
     reported(state, owner, enemy, &reached);
 }
 
+/// Whether unit `h` reached by a call for help of `owner`'s tells its AI: a building or a
+/// worker does.
+pub(super) fn reports(state: &State, owner: i32, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        u.owner == owner
+            && state
+                .data
+                .units
+                .get(&u.type_id)
+                .is_some_and(|t| t.building || t.worker)
+    })
+}
+
 /// A call for help of a unit of the computer player `owner` against `enemy`
 /// reached the units `reached`: the first building or worker among them reports
 /// it to the AI. Of the reports of one period the first alone counts; an enemy
@@ -262,16 +275,7 @@ pub(super) fn alarmed(state: &mut State, building: u32, enemy: u32) {
 /// PROVISIONAL: the attack captain's target set by an alliance and the reports
 /// to allies are not built.
 pub(super) fn reported(state: &mut State, owner: i32, enemy: u32, reached: &[u32]) {
-    let Some(&first) = reached.iter().find(|&&h| {
-        state.unit(Some(h)).is_some_and(|u| {
-            u.owner == owner
-                && state
-                    .data
-                    .units
-                    .get(&u.type_id)
-                    .is_some_and(|t| t.building || t.worker)
-        })
-    }) else {
+    let Some(&first) = reached.iter().find(|&&h| reports(state, owner, h)) else {
         return;
     };
     let base = state.bases.entry(owner).or_default();

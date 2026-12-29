@@ -1148,6 +1148,24 @@ vectors
   - While it walks, a new goal means new searches in the same update; it
     stands and turns for one or more updates if the new aim is not
     within its start window of 0.1.
+  - The same window counts when it goes on to the next point of its local
+    path. In the update whose next place is within 15.68 of the aim, it
+    takes that place, turns by up to 0.4 toward the next aim and has
+    velocity 0 if the heading *before* that turn was 0.1 or more off,
+    even when the turn is finished in the same update. `c-SEA-4` Undead
+    agent, 278.958374: at (9173.55, 8195.17), 13.97 from the aim
+    (9168, 8208), next aim (9168, 8240) 0.285 off: heading exact at once,
+    but no step in the next update. 279.525452: 0.56 off, two standing
+    updates.
+  - Its look-ahead follows SPEC-0021 with its own footprint of one cell.
+    `c-SEA-4` 278.988220: cell (670, 641) ahead is covered by ghoul 42830
+    (2 x 2 cells, walking at 270, its update comes later in the tick, so
+    it counts at its old place). The agent has velocity 0 at that
+    moment, so the ghoul is not slower and the agent waits 5 updates
+    (278.988220 .. 279.107605), turning to its goal from the second on.
+    It looks again at 279.137451, turns back to its aim (three updates)
+    and walks at 279.226990. Vector
+    `c-SEA-4.undead-captain-agent-278.29-279.62.tsv`.
   - A captain order on a target (190.0, 190.248413, 191.241348,
     191.600601) makes a new walk with its own count of 17 updates.
 - **Members.** Each member makes its own searches to its own point of

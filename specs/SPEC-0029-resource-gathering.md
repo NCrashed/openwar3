@@ -1523,6 +1523,8 @@ of its workers the job it gave or counted in the previous pass.
   it `smart` (851971) on the tree at the list's cursor, as for a new worker.
   A worker marked as on gold gets the gold order in the same way (rule
   read, no case seen). Without a mark a ghoul waits for the next pass.
+  This does not happen at the end of a 852660 with nothing waiting behind it
+  ("A job for a worker that carries a load").
   A peon differs: with a load it gets 852660, and without a load and without
   the wood mark it gets 852018 on the town's gold mine at once, whether or
   not it is marked as on gold (four peons put out of a burrow, `c-SEA-4`
@@ -1661,6 +1663,20 @@ of its workers the job it gave or counted in the previous pass.
   delivered at 190.008911, no order; 190.098724 `HarvestWood(0, 15)`
   gives it a tree. (In `c-SEA-2` two such workers, 11051 and 12272,
   ended idle at the hall too; whether they delivered was not read.)
+  - "At once" needs another order that waits behind 852660. The AI gives
+    work when a unit starts an order such as 851974, not when 852660
+    ends. The ghouls of 254.429947 had their 852660 with an 851974
+    waiting behind it (most likely put there by the captain): it starts
+    at the delivery and brings the work. In the hand-out the 851974 comes
+    first and 852660 is given out of it, so nothing waits. The worker
+    then stands after the delivery until the next hand-out, up to 3.0 s.
+  - `c-SEA-4` peon 43046 (vector
+    `c-SEA-4.peon43046-track-282.43-290.68.tsv`): builds the Voodoo
+    Lounge with 9 lumber, released at 282.431488 with 852660 to War Mill
+    43266, 852660 again at the hand-out of 283.097046, delivers at
+    284.778381 (160.0 from the mill), no order; tree 4995 at the hand-out
+    of 286.096588. Peon 43345 stood in the same way after 276.675140
+    (SPEC-0056).
 - `c-SEA-4` 2.099996, Orc HarvestGold(0, 4):
   - peon 42626 builds (the Orc Altar, hidden): not counted;
   - 42556 waits at mine 31997, 42486 is inside it (hidden), and 42416

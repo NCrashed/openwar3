@@ -319,6 +319,23 @@ fn next_segment(waypoints: &[[u32; 2]], current: usize) -> (Option<usize>, Optio
     (None, None)
 }
 
+/// A chase's own list to waypoint W of its group's `list`, when that list has a segment
+/// goal of its own before W, with W and its index (SPEC-0020, "Two searches, and a
+/// target's footprint"; c-SEA-4: headhunter 43593 at 284.146637, W (8272, 7760), its own
+/// list by (7760, 7760) to (8016, 7760)). `None` when it walks to W all the same.
+fn own_way(
+    grid: &Grid,
+    at: [u32; 2],
+    list: &[[u32; 2]],
+    class: u8,
+) -> Option<(usize, [u32; 2], path::Found)> {
+    let (j, w) = next_segment(list, 0);
+    let (j, w) = (j?, w?);
+    let own = path::high_level(grid, at, w, class)?;
+    next_segment(&own.points, 0).1.filter(|&g| own.reached && g != w)?;
+    Some((j, w, own))
+}
+
 /// The segment goals of a path from `from` to `order` (cells) for a unit
 /// of class `class`, in cells, ending at the order point: the waypoints a
 /// cluster walks (SPEC-0025, "Following the cluster's path").
@@ -1249,10 +1266,19 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         } else if walker.tree.is_some() {
             path::high_level_to_target(grid, search_at, order_cells, class)
         } else {
-            (
-                path::high_level_cost(grid, search_at, order_cells, class),
-                path::high_level(grid, search_at, order_cells, class),
-            )
+            let cost = path::high_level_cost(grid, search_at, order_cells, class);
+            let found = path::high_level(grid, search_at, order_cells, class);
+            let own = found
+                .as_ref()
+                .filter(|_| walker.chase.is_some() && !walker.cast)
+                .and_then(|f| own_way(grid, search_at, &f.points, class));
+            match own {
+                Some((j, w, own)) => {
+                    plan = (found.map(|f| f.points).unwrap_or_default(), j, Some(w));
+                    (cost, Some(own))
+                }
+                None => (cost, found),
+            }
         };
         if wander {
             state.budget.high_wander += cost;
@@ -1669,6 +1695,17 @@ fn decide(
         follow.take_segment(order);
         if follow.final_goal || old_final || follow.goal != old_goal {
             follow.next = Next::Search;
+            // To another waypoint it goes by its own list.
+            if !walker.cast
+                && let Some((j, w, own)) = own_way(grid, at, &follow.waypoints, class)
+            {
+                follow.cluster = std::mem::replace(&mut follow.waypoints, own.points);
+                follow.reached = own.reached;
+                follow.w = j;
+                follow.stop_at = Some(w);
+                follow.current = 0;
+                follow.take_segment(order);
+            }
         }
         if follow.waypoints.is_empty() {
             return Steer::Walk(walker.order);

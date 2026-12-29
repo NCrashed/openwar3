@@ -1737,10 +1737,7 @@ pub struct State {
     /// The sleeping creeps near one hit in this event, waking after its answer
     /// (`movement::retaliate`).
     camp_woken: Vec<u32>,
-    /// The heroes each shop with shop sharing has taken a shared-vision
-    /// record for (`table::shop_vision`).
-    shop_seen: std::collections::BTreeSet<(u32, u32)>,
-    /// The shop sharing watchers' first looks due: clock and shop
+    /// The next looks of the shop sharing watchers: clock and shop
     /// (`table::shop_scans`).
     shop_scans: Vec<(u32, u32)>,
     /// The computer players whose AI has the option "heroes take items".
@@ -2068,7 +2065,6 @@ impl State {
             ensnare_runs: Vec::new(),
             ensnare_pause: 0,
             camp_woken: Vec::new(),
-            shop_seen: std::collections::BTreeSet::new(),
             shop_scans: Vec::new(),
             heroes_take_items: std::collections::BTreeSet::new(),
             units_flee: std::collections::BTreeSet::new(),

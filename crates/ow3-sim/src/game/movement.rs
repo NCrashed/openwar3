@@ -5357,7 +5357,6 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             continue;
         }
         super::table::captain_walk_freed(state, h);
-        super::table::shop_vision(state, h);
         let ai_standing = std::mem::take(&mut m.ai_standing);
         let ai_restart = std::mem::take(&mut m.ai_restart);
         let restart_walks = std::mem::take(&mut m.ai_restart_walks);

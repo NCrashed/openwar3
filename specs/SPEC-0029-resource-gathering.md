@@ -427,7 +427,7 @@ tree, and in that same update:
   since the last refill. The order then names the felled tree, and the
   harvest makes the search of "Another tree" at once, with the circle of
   900 and the start of the paths at that tree's point; the felled tree
-  becomes the remembered one (one case, 43689 below);
+  becomes the remembered one (two cases, 43689 below);
 - every other worker (a computer player's with some lumber; read, not
   seen: a human player's with any load) makes the search of "Another
   tree" above at once, with the circle of 900 and the start of the paths
@@ -451,6 +451,19 @@ at 217.097580 when 9692 still stood), and the search round 9692 takes
 9629 (cost 4; 9636 has the same cost and is visited later). It works
 there from 218.988647, vector
 `c-SEA-4.peasant43689-felled-to-9629-218.21-218.99.tsv`.
+
+The same worker once more: 9629 at (7808, -10304) falls at 293.22 while
+43689 walks to it with no lumber. At 293.443726 the arrival test passes
+127.35 from the felled tree's point. The worker is idle and stands; the
+AI's cursor moves to place 7 of its list, which still holds 9629, so the
+order 851971 names the felled tree, and the search round it (40
+candidates) takes 9678 at (7872, -10432). The walk: local search at
+293.478546, two iterations, path to (7920, -10320), where it touches the
+tree; end of that path at 293.597931, 136.39 from the tree's point; by
+the mark it arrives at 293.627777 (range fails, touch passes, walk given
+again); second search 293.657623; the work starts at 293.717316, 131.75
+from the point. Vector
+`c-SEA-4.peasant43689-tree-9678-293.32-293.72.tsv`.
 
 Read in the game, `c-SEA-4` Human peasant 33135 (vector
 `c-SEA-4.peasant33135-felled-tree-208.46-211.76.tsv`): sent to

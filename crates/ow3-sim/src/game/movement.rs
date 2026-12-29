@@ -959,6 +959,11 @@ pub struct Cluster {
 }
 
 impl Cluster {
+    /// Whether waypoints are left after the one its members walk to.
+    fn on_its_way(&self) -> bool {
+        self.current + 1 < self.waypoints.len()
+    }
+
     /// Keeps the members `keep` says, each with its offset (the offsets,
     /// once laid out, go by the members' places in the list).
     fn keep(&mut self, keep: impl Fn(u32) -> bool) {
@@ -1291,7 +1296,9 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         }
         cluster.keep(|h| state.unit(Some(h)).is_some_and(|u| u.alive));
         let (members, ordered) = cluster_members(state, &cluster.members, min);
-        if members.len() < 2 {
+        // One left on the way goes on by the group's waypoints (c-SEA-4: headhunter 43593
+        // from 281.445557, both grunts gone, past (7130.67, 7376) at 283.186584).
+        if members.len() < 2 && !(members.len() == 1 && cluster.on_its_way()) {
             cluster.members.clear();
             continue;
         }
@@ -1619,7 +1626,7 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
             cluster.keep(|m| !leaving.contains(&m));
         }
     }
-    clusters.retain(|c| c.members.len() > 1);
+    clusters.retain(|c| c.members.len() > 1 || c.members.len() == 1 && c.on_its_way());
     state.clusters.extend(clusters);
     control
 }

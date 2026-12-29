@@ -3249,7 +3249,10 @@ impl<'a> Game<'a> {
             // The hits due before a ghoul stops at the sight of an enemy.
             let stop = harvest::first_ghoul_stop(&self.state.borrow(), before_update);
             if let Some(at) = stop {
+                // The queue's time stays the tick's own.
+                let outer = self.state.borrow().timers.time();
                 attack::hits_ahead_of(&mut self.vm, &self.state, at);
+                self.state.borrow_mut().timers.enter(outer);
             }
             self.ai.borrow_mut().resume_due(&self.state, move |expiry| {
                 before_update(expiry)
@@ -3411,7 +3414,10 @@ impl<'a> Game<'a> {
         if elapsed > 0 && update.is_some() {
             let stop = harvest::first_ghoul_stop(&self.state.borrow(), in_step);
             if let Some(at) = stop {
+                // The queue's time stays the tick's own.
+                let outer = self.state.borrow().timers.time();
                 attack::hits_ahead_of(&mut self.vm, &self.state, at);
+                self.state.borrow_mut().timers.enter(outer);
             }
             self.ai.borrow_mut().resume_due(&self.state, in_step);
         }

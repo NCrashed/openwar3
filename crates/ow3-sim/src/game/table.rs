@@ -3794,7 +3794,6 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
 ///
 /// The old orders' parts are given back to be freed by the caller.
 pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u32> {
-    let tick_end = next;
     ai_captain_checks(state, next);
     let due: Vec<(u32, u32)> = state
         .table
@@ -4203,6 +4202,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                     // From the end of the tick the order is given in (c-SEA-4: that
                     // of 268.5 at q 268.502258, headhunter 38423 checking at q
                     // x.512258 after it, at 282.510071).
+                    let tick_end = super::movement::order_tick_end(state);
                     super::movement::captain_order_checks(state, h, tick_end, enemy);
                 }
             }

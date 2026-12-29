@@ -698,8 +698,17 @@ pub(super) fn position_of(state: &State, widget: u32) -> Option<[u32; 2]> {
 pub(super) fn order_clock(state: &State) -> u32 {
     match state.captain_second {
         Some(second) => second,
-        None if state.stepped != state.ticks => add(state.move_clock, crate::timers::TICK),
-        None => state.move_clock,
+        None => order_tick_end(state),
+    }
+}
+
+/// This tick's clock, also before the tick's step: the queue time of a captain's order,
+/// that of a whole second's check too.
+pub(super) fn order_tick_end(state: &State) -> u32 {
+    if state.stepped != state.ticks {
+        add(state.move_clock, crate::timers::TICK)
+    } else {
+        state.move_clock
     }
 }
 

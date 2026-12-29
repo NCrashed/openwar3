@@ -12156,6 +12156,8 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
         && let Some(point) = position_of(state, t)
     {
         let clock = order_clock(state);
+        let tick = state.ticks;
+        let pass = state.updates_started == tick;
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
             && let Some(m) = u.movement.as_mut()
         {
@@ -12166,6 +12168,12 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
             m.velocity = [0, 0];
             [u.x, u.y] = absolute(m.origin, min);
             u.rel = Some(m.origin);
+            // Given it within the updates before its own turn, it has that turn with
+            // the next ones: a new walk goes in ahead of those stepped (SPEC-0021; c-SEA-4:
+            // grunts 43590 and 38455 at 281.445557, searching at 281.475403).
+            if pass && m.next_update <= tick {
+                m.next_update = tick + 1;
+            }
         }
         // A new path, without the wait of the old one (c-SEA-4: ghoul 42894
         // walking at 177.849197).

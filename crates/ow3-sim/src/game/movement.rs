@@ -8559,6 +8559,7 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
                 // 250.388351 with no delay).
                 let started = u.attack.is_none() && a.resume_at.is_none();
                 u.entries.order_check_now = started && std::mem::take(&mut u.entries.order_check);
+                let seq = std::mem::take(&mut u.entries.order_check_seq);
                 // The period follows the state at the expiry: 0.5 s without
                 // a target, 1.0 s with one (c-RZH-1: footman 4, 803 then 903
                 // then 1.0 s).
@@ -8568,11 +8569,11 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
                     && u.movement
                         .is_some_and(|m| m.ordered() && m.order == Order::Point);
                 if walking {
-                    due.push((expiry, 0, h, Check::AttackMove { expiry }));
+                    due.push((expiry, seq, h, Check::AttackMove { expiry }));
                 } else if let Some((current, _)) = target {
                     // With a target the same check looks for a better one
                     // (c-RZH-1: footman 4 switched to creep 8 at 903).
-                    due.push((expiry, 0, h, Check::Attacking { current }));
+                    due.push((expiry, seq, h, Check::Attacking { current }));
                 }
             }
             continue;
@@ -8940,21 +8941,21 @@ fn attack_checks(state: &mut State) {
         let here = relative([u.x, u.y], min);
         let reached = in_range(here, relative(at, min), reach)
             || follow::contact(state, h, target);
-        if t > tick && reached {
-            state.attack_checks.push((t, h, target));
-            continue;
-        }
         // Not one whose backswing ends later in this tick: that end makes the
         // walk (c-SEA-4:
         // murloc 36758 on footman 43219, backswing end at q 187.732956 after
         // the update of 187.728653).
         let end = real_of(u.backswing_end);
-        let swinging = end > real_of(state.update_time)
+        let swinging = end > real_of(state.update_time).max(real_of(state.move_clock))
             && end <= real_of(add(state.move_clock, crate::timers::TICK));
         // In reach too (c-SEA-4: headhunter 38423, end at q 289.968933 after the update of
         // q 289.968719, turning at the next to ghoul 42460's place of 289.966644).
         if swinging && switched {
             state.swing_switches.push((h, target, u.backswing_end));
+            continue;
+        }
+        if t > tick && reached {
+            state.attack_checks.push((t, h, target));
             continue;
         }
         if !reached {
@@ -12389,10 +12390,13 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
         periodic: None,
     };
     set_attack_move(state, h, Some(attack_move));
+    state.acquire_starts += 1;
+    let seq = state.acquire_starts;
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
         u.entries.captain_order_point = Some(point);
         u.entries.formation_attack = false;
+        u.entries.order_check_seq = seq;
         u.entries.target_attack = false;
         u.entries.captain_point = true;
         u.entries.order_check = true;
@@ -12415,8 +12419,11 @@ pub(super) fn captain_order_checks(state: &mut State, h: u32, at: u32, enemy: u3
         periodic: None,
     };
     set_attack_move(state, h, Some(attack_move));
+    state.acquire_starts += 1;
+    let seq = state.acquire_starts;
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
+        u.entries.order_check_seq = seq;
         u.entries.formation_attack = true;
         u.entries.target_attack = true;
         u.entries.captain_point = true;

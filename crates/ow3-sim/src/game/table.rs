@@ -1281,6 +1281,9 @@ pub struct UnitEntries {
     /// there draws no reaction delay (c-SEA-4: the Crypt Lord at
     /// 178.048782; ghoul 42460's later check of 183.622192 does).
     pub order_check: bool,
+    /// The start number of that check's timer, to order the checks due at one time
+    /// (c-SEA-4: headhunter 40122 after the attack group at 291.916595).
+    pub order_check_seq: u64,
     pub order_check_now: bool,
     /// Its walk goes at its next update (an acquisition that stopped it;
     /// c-SEA-4: ghoul 42460's 81297, 81296 at 183.622192).
@@ -1343,6 +1346,8 @@ pub struct UnitEntries {
     /// The rate record of its blight regeneration while that applies
     /// (`widgets::blight_checks_before`).
     pub blight_rate: Option<u32>,
+    /// The alarm of its Cannibalize, freed at its death.
+    pub meal_alarm: Option<u32>,
     /// A helper's order part freed when its help starts.
     pub repair_part: Option<u32>,
     /// The ability target of the repairs of this building (`repair_ordered_itself`).
@@ -2811,6 +2816,13 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
         .units
         .get(&type_id)
         .is_some_and(|t| t.race.eq_ignore_ascii_case("undead") && !t.building);
+    let trained_unit = state.table.training_made;
+    let own_list: Vec<[u8; 4]> = state.data.units.get(&type_id).map_or(Vec::new(), |t| {
+        t.abilities
+            .iter()
+            .map(|&a| ability_code(state, a))
+            .collect()
+    });
     let wisp = state.data.units.get(&type_id).is_some_and(|t| {
         t.abilities
             .iter()
@@ -3016,6 +3028,27 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
         // of 117.428566, the Crypt Lord's 73497 of 154.428558).
         if u.blight_regen_active && undead && entries.len() > at(11) {
             u.entries.blight_rate = Some(entries[at(11)]);
+        }
+        // An Undead unit's blight regeneration comes before its life alarm: the ability stays
+        // with the corpse, its running part is there for one trained on blight only
+        // (SPEC-0024, "Frees at a death"; c-SEA-4: ghoul 42460, beetle 39552).
+        // PROVISIONAL: read on trained ghouls and a beetle, units without mana.
+        let plain = std::ptr::eq(making, &UNDEAD_PLAIN);
+        if undead && !mana && (plain || (trained_unit && std::ptr::eq(making, &UNIT))) {
+            let alarm = if plain { 11 } else { 12 };
+            let cannibalize = own_list
+                .iter()
+                .position(|&code| code == *b"Acan")
+                .filter(|_| !plain)
+                .map(|i| alarm + 4 + i);
+            u.entries.meal_alarm = cannibalize.map(|k| entries[k]);
+            u.entries.death = vec![entries[alarm]];
+            u.entries.corpse = (alarm + 1..entries.len() - 2)
+                .rev()
+                .filter(|&k| Some(k) != cannibalize)
+                .chain([10, 8, 7, 6, 5, 4, 9, 2, 3, 1, 0])
+                .map(|k| entries[k])
+                .collect();
         }
         // A creep's corpse ends with the same set, its abilities' objects in it and its camp's
         // object left (c-SEA-4: 36804, 36802 .. 36788 of murloc 36788 at 288.598785, 36736
@@ -9535,6 +9568,27 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
             )
         })
         .unwrap_or_default();
+    // What a computer player keeps for it goes first (SPEC-0024, "Frees at a death").
+    let mut computer = entries(state, h)
+        .map(|e| std::mem::take(&mut e.computer_kept))
+        .unwrap_or_default();
+    let inventory = (computer.len() > 2).then(|| computer.remove(2));
+    // Then the order waiting behind its current one; the current one's from the last.
+    let mut own = own;
+    if !computer.is_empty()
+        && let Some(e) = entries(state, h)
+    {
+        let mut cleanup = std::mem::take(&mut e.captain_cleanup);
+        if !cleanup.is_empty() {
+            computer.push(cleanup.remove(0));
+        }
+        own.extend(std::mem::take(&mut e.captain_tasks));
+        own.extend(cleanup);
+        own.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
+    }
+    for e in computer {
+        state.table.defer(e, "unit death");
+    }
     for e in first {
         state.table.defer(e, "unit death");
     }
@@ -9545,7 +9599,6 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     // record (c-SBQ-1: the Paladin's acquisition objects at 9.329535).
     // What an ability order under way is aimed at goes before the record (c-SEA-4:
     // troll 39976's 104297 of its Ensnare at 255.213409).
-    let mut own = own;
     // One cast already is freed with its order, its entry may hold another.
     let aiming = state
         .unit(Some(h))
@@ -9573,6 +9626,11 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     }
     for &e in queue[6..].iter().rev() {
         state.table.defer(e, "death order queue");
+    }
+    // The range check of its inventory and its Cannibalize's alarm.
+    let meal = entries(state, h).and_then(|e| e.meal_alarm.take());
+    for e in inventory.into_iter().chain(meal) {
+        state.table.defer(e, "unit death");
     }
     // Its spell steps' objects still on, then its Earthquake's (c-SBW-1:
     // kobold 4's 1420 and 1203 at 6.699852).
@@ -9667,6 +9725,9 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     }
     if let Some(e) = entries(state, h) {
         e.slow_end_q = None;
+    }
+    if let Some(e) = entries(state, h).and_then(|e| e.blight_rate.take()) {
+        state.table.rest.push((e, "unit state: rate part"));
     }
     for e in core {
         state.table.rest.push((e, "unit death"));
@@ -14536,6 +14597,16 @@ fn captain_step_after(
     let mut fresh = Vec::new();
     let mut frees = end_frees;
     let before_update = captain_before_update(state);
+    // Those told at the death had their orders before this step, so they check before one
+    // given a full order in it (c-SEA-4: ghoul 42830 ahead of beetle 39552 at 276.575653).
+    let told_before: Vec<(u32, u64)> = members
+        .iter()
+        .filter(|h| again.contains(h))
+        .map(|&h| {
+            state.acquire_starts += 1;
+            (h, state.acquire_starts)
+        })
+        .collect();
     for &h in &members {
         let solo = alone.contains(&h);
         if full.contains(&h) {
@@ -14830,6 +14901,9 @@ fn captain_step_after(
                 super::movement::captain_attack_point(state, h, *at);
                 if let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
                     u.attack = None;
+                    if let Some(&(_, seq)) = told_before.iter().find(|t| t.0 == h) {
+                        u.entries.order_check_seq = seq;
+                    }
                 }
             }
             if again.contains(&h) || full.contains(&h) || walking.contains(&h) {

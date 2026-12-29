@@ -3017,6 +3017,12 @@ pub(super) fn unit_made(state: &mut super::State, h: u32) {
         if u.blight_regen_active && undead && entries.len() > at(11) {
             u.entries.blight_rate = Some(entries[at(11)]);
         }
+        // A creep's corpse ends with the same set, its abilities' objects in it and its camp's
+        // object left (c-SEA-4: 36804, 36802 .. 36788 of murloc 36788 at 288.598785, 36736
+        // .. 36720 of 36720 at 295.418640).
+        if std::ptr::eq(making, &CREEP) || std::ptr::eq(making, &CAMP_CREEP) {
+            u.entries.corpse = u.entries.removal.1.clone();
+        }
     }
 }
 
@@ -3670,16 +3676,27 @@ pub(super) fn ai_assault_ordered(state: &mut super::State, h: u32) {
     // Its old order's kept parts go after the captain's, the newest first,
     // its arrival's first (c-SEA-4: ghoul 42460's 73738 .. 73730 and ghoul
     // 33702's 74577 .. 74570 at 159.432587).
-    let old_order: Vec<u32> = entries(state, h)
+    let old_order: (Vec<u32>, Option<Vec<u32>>) = entries(state, h)
         .map(|e| {
             let mut old: Vec<u32> = std::mem::take(&mut e.harvest_arrive)
                 .into_iter()
                 .rev()
                 .collect();
+            let own = std::mem::take(&mut e.own_attack).then(|| {
+                let deaths = std::mem::take(&mut e.target_death).into_iter().map(|(_, o)| o);
+                e.current.take().into_iter().chain(deaths).collect::<Vec<_>>()
+            });
             old.extend(std::mem::take(&mut e.order));
-            old
+            (old, own)
         })
         .unwrap_or_default();
+    // An attack of its own goes from the last (c-SEA-4: ghoul 42830's 114486 .. 114480
+    // at 289.429504).
+    let (mut old_order, own) = old_order;
+    if let Some(own) = own {
+        old_order.extend(own);
+        old_order.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+    }
     let kept = state.table.take(tick, "AI assault: kept");
     // Its old captain's member record goes first (c-SEA-4: footman 43219's
     // 72636 of 151.763442 at 262.761932).

@@ -299,6 +299,15 @@ Read in the game, `c-RYP-1` (ticks of queue times, Q(k) < e <= Q(k + 1)):
   0.6247 left to turn, and starts the work at 226.158737. Vectors:
   `c-SEA-4.peon43345-walk-221.87-226.29.tsv`,
   `c-SEA-4.peon43345-searches-221.87-226.29.tsv`;
+- `c-SEA-4` peasant 41459, tree 9727 at (8064, -10560), order of
+  288.315155: its path ends at (8176, -10480). At 288.917053 the step
+  ends 14.66 from that point: end of the path, marked as arrived; it
+  turns by its 0.6 of the 0.6658 to go. At 288.946899 it arrives by the
+  mark with 0.0658 still to turn: the angle limit is 0.2, the turn need
+  not be finished. It is 148.87 from the tree, so range fails, touch
+  passes, and it walks again (search 288.976746). At 289.096130 it is
+  130.29 away and turns 0.6 of 0.6697; the work starts at 289.125977.
+  Vector: `c-SEA-4.peasants-41459-43733-tracks-288.30-290.70.tsv`;
 - peasant 4: arrives at tree 22 at 1243 by the give-up mark, 4.4871
   cells from the point, both tests fail: drops the tree; 0.5 s later
   it takes tree 14, arrives at 1351 (range passes), starts at 1357;

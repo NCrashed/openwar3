@@ -73,6 +73,27 @@ pub(super) fn kept_by(state: &State, player: i32) -> Option<u32> {
     state.bases.get(&player)?.kept
 }
 
+/// Where attack captain `key` goes on to at its home when its target `dead` is gone and
+/// there is no next one: to the enemy the AI keeps, the unit of `AttackMoveKill` or the
+/// home (SPEC-0027, "The target is gone while the captain is at its home"; c-SEA-4: the
+/// Orc captain, 160.7 from its home, to troll 35672 at 295.622498). None away from home.
+/// PROVISIONAL: a defense captain whose members attack goes home as before; away from
+/// home the tests that keep a captain there are not built.
+pub(super) fn goal_at_home(state: &State, key: i32, dead: u32) -> Option<[u32; 2]> {
+    let player = key.checked_sub(table::ATTACK_CAPTAIN).filter(|&p| p >= 0)?;
+    let home = table::captain_home(state, key)?;
+    if distance(agent_place(state, key)?, home) > HOME_RANGE {
+        return None;
+    }
+    let named = state.ai_attack_targets.get(&key).copied().flatten();
+    [kept_by(state, player), named]
+        .into_iter()
+        .flatten()
+        .filter(|&t| t != dead && state.unit(Some(t)).is_some_and(|u| u.alive))
+        .find_map(|t| movement::position_at_order(state, t))
+        .or(Some(home))
+}
+
 /// The target the defense captain of `player` took from what the AI knows.
 pub(super) fn target_of(state: &State, player: i32) -> Option<u32> {
     state.bases.get(&player)?.target

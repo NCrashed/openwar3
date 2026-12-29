@@ -4066,7 +4066,15 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             }
             let target = state.table.take(tick, "AI captain: order target");
             let task = state.table.take(tick, "AI captain: task");
-            let run = state.table.take_n(tick, 11, "AI captain: search");
+            // One with mana that is no real hero has a task less (SPEC-0027, "The AI move
+            // (851988) of a member with mana"; c-SEA-4: image 37960 at 295.622498).
+            // PROVISIONAL: its own checks for enemies on that order are not built.
+            let mana = !(on_target && key >= ATTACK_CAPTAIN)
+                && state.unit(Some(h)).is_some_and(|u| {
+                    f32::from_bits(u.mana.value()) > 0.0
+                        && (u.illusion.is_some() || !crate::data::is_hero(u.type_id))
+                });
+            let run = state.table.take_n(tick, if mana { 10 } else { 11 }, "AI captain: search");
             // Only the last member takes a walk (c-SEA-2 119.0: the Blood
             // Mage, first of two, none; the footman, last, two).
             // PROVISIONAL: read on this one group of two.
@@ -13494,7 +13502,7 @@ pub(super) fn ai_assault_return(state: &mut super::State, h: u32) {
 }
 
 /// The home of captain `key`: a defense captain's own place.
-fn captain_home(state: &super::State, key: i32) -> Option<[u32; 2]> {
+pub(super) fn captain_home(state: &super::State, key: i32) -> Option<[u32; 2]> {
     if key < ATTACK_CAPTAIN {
         return state.ai_captains.get(&key).copied();
     }
@@ -17277,6 +17285,63 @@ fn told_first(
     (walking, swinging)
 }
 
+/// Attack captain `key` lost its target `dead` at its home, with no next one: its
+/// group is ordered to `goal` on the AI move (SPEC-0027, "The target is gone while the
+/// captain is at its home"; c-SEA-4: the Orc captain to troll 35672 at 295.622498,
+/// 118671 .. 118760). `walks` are those of the attack given again just before.
+fn captain_goes_on(
+    state: &mut super::State,
+    key: i32,
+    dead: u32,
+    goal: [u32; 2],
+    walks: &[(u32, Vec<u32>)],
+) {
+    state.table.captain_hands_all.remove(&key);
+    state.table.attack_targets.remove(&key);
+    state.table.attack_next.remove(&key);
+    state.ai_attack_points.insert(key, goal);
+    // The walks go with the agent's old one at its next update, the newest first
+    // (c-SEA-4: 118670, 118669 .. 118579, 118283, 118282 at 295.637421).
+    let mut gone: Vec<Vec<u32>> = walks.iter().map(|(_, w)| w.clone()).collect();
+    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    for h in members.iter().copied().chain([dead]) {
+        let Some(e) = entries(state, h) else { continue };
+        let mut stale: Vec<u32> =
+            std::mem::take(&mut e.stale).into_iter().map(|(_, x)| x).collect();
+        if h == dead {
+            stale.extend(std::mem::take(&mut e.walk));
+        }
+        gone.extend(stale.chunks(2).map(<[u32]>::to_vec));
+        // What the attack given again keeps goes after the new order's task, from the
+        // last (118677, then 118571 .. 118566).
+        if h != dead {
+            let kept = std::mem::take(&mut e.captain_cleanup);
+            e.order.extend(kept.into_iter().rev());
+            e.captain_attack = false;
+            e.captain_point = false;
+            e.formation_attack = false;
+        }
+    }
+    for h in members {
+        super::movement::attack_dropped(state, h);
+    }
+    gone.extend(state.table.agent_walks.remove(&key));
+    gone.extend(state.table.attack_pairs.remove(&key));
+    for w in &mut gone {
+        w.sort_by_key(|&e| state.table.creation_of(e));
+    }
+    gone.retain(|w| !w.is_empty());
+    let (old, mut all): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.agent_walks_gone)
+        .into_iter()
+        .partition(|(k, _)| *k == key);
+    gone.extend(old.into_iter().map(|(_, w)| w));
+    gone.sort_by_key(|w| std::cmp::Reverse(w.last().map(|&e| state.table.creation_of(e))));
+    all.extend(gone.into_iter().map(|w| (key, w)));
+    state.table.agent_walks_gone = all;
+    let end = super::movement::order_tick_end(state);
+    super::attack_group_ordered(state, key, goal, Some(end));
+}
+
 /// The target `dead` of a captain's attack members dies (SPEC-0027; c-SEA-4:
 /// creep 35748 at 177.569778, 79202 .. 79337): before the death's own
 /// records, each member on its captain's attack on it, in member order, is
@@ -17521,6 +17586,14 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
                 None => state.table.attack_targets.remove(&key),
             };
         }
+        // One at its home goes on from there.
+        if last && let Some(goal) = super::base::goal_at_home(state, key, dead) {
+            for e in end_frees {
+                state.table.defer(e, "captain: target died");
+            }
+            captain_goes_on(state, key, dead, goal, &walks);
+            continue;
+        }
         // The captain: its agent's walk, a movement group, one record per
         // member.
         let helper = state.table.take(tick, "walk: search helper");
@@ -17566,7 +17639,14 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         // Sent home, there is no group record.
         if home.is_none() {
             let group = state.table.take(tick, "captain: movement group");
-            state.table.late_frees.push((after, group));
+            // Ahead of the groups of other captains' steps at the same death (c-SEA-4:
+            // 118029, then 117985, 117969 at 294.165009).
+            let groups = &state.table.step_groups;
+            let frees = &mut state.table.late_frees;
+            let first = frees.iter().position(|(t, e)| *t == after && groups.contains(e));
+            let at = first.unwrap_or(frees.len());
+            frees.insert(at, (after, group));
+            state.table.step_groups.push(group);
         }
         if let Some(home) = home {
             // Sent home, its checks hand nothing again.
@@ -19152,13 +19232,17 @@ fn captain_attack_home(state: &super::State, player: i32) -> Option<[u32; 2]> {
             let d = |p: &(f32, f32)| (p.0 - hx) * (p.0 - hx) + (p.1 - hy) * (p.1 - hy);
             d(a).total_cmp(&d(b))
         })?;
-    let (dx, dy) = (mine.0 - hx, mine.1 - hy);
-    let len = f32::from_bits(ow3_math::natives::sqrt((dx * dx + dy * dy).to_bits()));
-    if len <= 0.0 {
+    // Divided as the game divides, to the last bit (c-SEA-4: the Undead home at
+    // (8643.8604, 5073.1055), where the Crypt Lord walks from 288.0 to 291.528595).
+    use ow3_math::{add, div, mul, sub};
+    let (dx, dy) = (sub(mine.0.to_bits(), h.x), sub(mine.1.to_bits(), h.y));
+    let len = ow3_math::natives::sqrt(add(mul(dx, dx), mul(dy, dy)));
+    if f32::from_bits(len) <= 0.0 {
         return None;
     }
+    let far = 300.0_f32.to_bits();
     Some([
-        (hx - 300.0 * dx / len).to_bits(),
-        (hy - 300.0 * dy / len).to_bits(),
+        sub(h.x, mul(far, div(dx, len))),
+        sub(h.y, mul(far, div(dy, len))),
     ])
 }

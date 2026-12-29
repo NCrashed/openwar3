@@ -8005,6 +8005,14 @@ fn set_attack_move(state: &mut State, h: u32, attack_move: Option<AttackMove>) {
     }
 }
 
+/// Unit `h`'s attack and attack-move are over at an order of its captain.
+pub(super) fn attack_dropped(state: &mut State, h: u32) {
+    set_attack_move(state, h, None);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.attack = None;
+    }
+}
+
 /// The next check of unit `h`'s attack-move.
 pub(super) fn attack_check_due(state: &State, h: u32) -> Option<u32> {
     state.unit(Some(h)).and_then(|u| u.attack_move).map(|a| a.next_check)

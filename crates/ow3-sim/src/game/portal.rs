@@ -119,6 +119,9 @@ pub(super) fn captain_moved(state: &mut State, key: i32, at: [u32; 2]) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let clock = state.move_clock;
     state.ai_captains.insert(key, at);
+    // Its home moves there (c-SEA-4: that of the Orc captain, (9162.9531, 8041.7637)
+    // since 268.119232, 160.7 from its agent at 295.622498).
+    state.captain_homes.insert(key, at);
     state.table.attack_targets.remove(&key);
     state.table.attack_next.remove(&key);
     state.ai_attack_targets.remove(&key);

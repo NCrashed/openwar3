@@ -884,6 +884,15 @@ time to time:
   - steps of 8.082 from 177.978928 (10794.770);
   - within reach at 178.158554 (10843.262), stands and turns;
   - reached range at 178.188492.
+  A second case, `c-SEA-4` grunt 43590 chasing ghoul 42894
+  (`c-SEA-4.orc-base-fight-tracks-292.00-296.00.tsv`). Its swing at 42460
+  started at 290.444183 with a cooldown of 1.6; the target died, and the
+  cooldown went on:
+  - cooldown end at 292.045929, 42894 out of range: new walk; place moved on
+    from the update of 292.035980 to (8810.680, 7785.281), velocity 0;
+  - 292.065826: turns by 0.2058; no search, the last one was at 291.916595;
+  - search at 292.215057, 10 updates after the last one, first step at
+    292.244904.
   The goal is the target's position at the start of the tick
   in which the backswing ends (in `c-RXR-1` rifleman 9's backswing
   ended in 5053 and its goal was grunt 15's position at the start of

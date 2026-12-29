@@ -8955,6 +8955,11 @@ fn attack_checks(state: &mut State) {
             continue;
         }
         if t > tick && reached {
+            // One ending after the next tick's update stays a switch: it turns after that
+            // update (c-SEA-4: headhunter 38423, turned by the update of 289.996490).
+            if switched && coming_update_time(state).is_some_and(|n| end > real_of(n)) {
+                state.switch_checks.insert(h);
+            }
             state.attack_checks.push((t, h, target));
             continue;
         }

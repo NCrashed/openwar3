@@ -2639,6 +2639,9 @@ impl AiEngine {
             // The critters' wanders due before it come first (c-SEA-1: nsea
             // 9516 at q 111.098152 before the AI wake at q 111.099998).
             widgets::critters_before(&mut state.borrow_mut(), Some(time));
+            // So do the units' checks for blight (c-SEA-4: ghoul 43414's 116060 before the
+            // Undead AI's assault, both at 289.429413).
+            widgets::blight_checks_before(&mut state.borrow_mut(), Some(time));
             // So do the walks of backswings ending before it (c-SEA-4: troll
             // 40642's and murloc 36720's at q 187.4329 before the Human AI's
             // wake at q 187.433319).

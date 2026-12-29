@@ -15150,7 +15150,11 @@ fn captain_member_switched(state: &mut super::State, h: u32, enemy: u32, at: [u3
         e.captain_tasks.push(kept);
         old
     });
+    // Its checks go on as they were due (c-SEA-4: Blademaster 43647, onto ghoul 42830 at
+    // 288.867310, checks at 288.936951 and 289.936798).
+    let check = super::movement::attack_check_due(state, h);
     super::movement::captain_target_retaken(state, h, at, Some(enemy));
+    super::movement::checks_at(state, h, check);
     walk_made_at_order(state, h);
     old.into_iter().chain([transient]).collect()
 }

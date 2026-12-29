@@ -9232,8 +9232,7 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
         follow::agent_order(state, key, player, home, point, speed);
     }
     // Its moves go at the order's world time (c-SEA-4: ghoul 33702's walk cut
-    // at 162.431261, 0.01996 s after its update), also before the tick's step
-    // (42830 and 43329 stopped at 292.200134, 0.014923 s after theirs).
+    // at 162.431261, 0.01996 s after its update), also before the tick's step.
     let now = on_target.unwrap_or_else(|| movement::order_clock(state));
     let members: Vec<u32> = state
         .table

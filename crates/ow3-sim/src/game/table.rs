@@ -15354,6 +15354,13 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
     state.table.attack_targets.insert(key, enemy);
     state.captains_retreating.remove(&key);
     state.ai_attack_points.insert(key, point);
+    // Out of a second's check the members stop at the tick's end, also before its step
+    // (c-SEA-4: ghouls 42830 and 43329 at 292.200134, 0.014923 s after their updates).
+    let second = if state.captain_second.is_some() {
+        second
+    } else {
+        super::movement::order_tick_end(state)
+    };
     super::attack_group_ordered(state, key, point, Some(second));
     // Then the target is offered to each member in group order: one near enough
     // takes it at once (SPEC-0027, "The members' attack targets"; c-SEA-4: beetle

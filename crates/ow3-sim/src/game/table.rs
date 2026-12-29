@@ -18590,6 +18590,27 @@ pub(super) fn flee_arrived(state: &mut super::State, h: u32, gave_up: bool) {
         super::ai_idle_sent(state, h, tree);
         return;
     }
+    // One in no captain's group, with no work marked, just stands, and its own check comes
+    // 0.01 s later (c-SEA-4: ghoul 42460 at 289.245361, 116026; frees 115793 .. 115788,
+    // 115786, 116026, 115803; it finds Blademaster 43647 at 289.255310).
+    if !state.table.captain_members.values().any(|m| m.contains(&h)) {
+        let task = state.table.take(tick, "flee: order end");
+        let old = entries(state, h)
+            .map(|e| {
+                e.flee_order = false;
+                std::mem::take(&mut e.order)
+            })
+            .unwrap_or_default();
+        let (target, kept, record) = match old.as_slice() {
+            [t, k @ .., r] if k.len() == 6 => (Some(*t), k.to_vec(), Some(*r)),
+            _ => (None, old.clone(), None),
+        };
+        for e in kept.iter().rev().copied().chain(target).chain([task]).chain(record) {
+            state.table.defer(e, "flee: arrived");
+        }
+        super::movement::idle_check_after(state, h, state.update_time);
+        return;
+    }
     let end = state.table.take_n(tick, 3, "flee: order end");
     let short = state.table.take_n(tick, 4, "flee: short order");
     let old = entries(state, h)

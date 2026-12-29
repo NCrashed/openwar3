@@ -3246,6 +3246,11 @@ impl<'a> Game<'a> {
             in_step(expiry) && update.is_none_or(|u| f32::from_bits(expiry) < f32::from_bits(u))
         };
         if elapsed > 0 {
+            // The hits due before a ghoul stops at the sight of an enemy.
+            let stop = harvest::first_ghoul_stop(&self.state.borrow(), before_update);
+            if let Some(at) = stop {
+                attack::hits_ahead_of(&mut self.vm, &self.state, at);
+            }
             self.ai.borrow_mut().resume_due(&self.state, move |expiry| {
                 before_update(expiry)
                     && engine_first.is_none_or(|e| f32::from_bits(expiry) < f32::from_bits(e))
@@ -3404,6 +3409,10 @@ impl<'a> Game<'a> {
         }
         // The AI threads due after the update cycle of this tick.
         if elapsed > 0 && update.is_some() {
+            let stop = harvest::first_ghoul_stop(&self.state.borrow(), in_step);
+            if let Some(at) = stop {
+                attack::hits_ahead_of(&mut self.vm, &self.state, at);
+            }
             self.ai.borrow_mut().resume_due(&self.state, in_step);
         }
         // Workers out of their mines put at their exit points (hub #15).

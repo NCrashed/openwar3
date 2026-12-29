@@ -861,6 +861,32 @@ fn ghoul_check_set(state: &mut State, h: u32, now: u32) {
     state.ghoul_checks.insert(h, GhoulCheck { at, start });
 }
 
+/// Whether ghoul `h` still works on wood. An attack or a move ends it, whatever tree it
+/// had (c-SEA-4: the Undead group on the camp from 170.0).
+fn on_wood(state: &State, h: u32) -> bool {
+    state.unit(Some(h)).is_some_and(|u| {
+        u.alive
+            && u.attack.is_none()
+            && u.casting.is_none()
+            && u.movement.map_or(at_tree(state, h), |m| {
+                matches!(m.order, Order::Gather { target } | Order::Work { target }
+                    if is_tree(state, target))
+            })
+    })
+}
+
+/// The earliest check whose time satisfies `due_at` and whose ghoul stops at it: the hits
+/// due before it come first (c-SEA-4: troll 38423's launch, 114829 .. 114833, then ghoul
+/// 42894's stop at 284.484894).
+pub(super) fn first_ghoul_stop(state: &State, due_at: impl Fn(u32) -> bool) -> Option<u32> {
+    state
+        .ghoul_checks
+        .iter()
+        .filter(|&(&h, c)| due_at(c.at) && on_wood(state, h) && movement::finds_enemy(state, h))
+        .map(|(_, c)| c.at)
+        .min_by(|a, b| f32::from_bits(*a).total_cmp(&f32::from_bits(*b)))
+}
+
 /// The ghouls' checks whose time satisfies `due_at`, those before the AI thread that wakes
 /// at `thread`'s time with its number when given.
 pub(super) fn ghoul_checks_due(
@@ -884,17 +910,7 @@ pub(super) fn ghoul_checks_due(
         f32::from_bits(a.at).total_cmp(&f32::from_bits(b.at)).then(a.start.cmp(&b.start))
     });
     for (check, h) in due {
-        // An attack or a move ends it, whatever tree it had (c-SEA-4: the Undead group on
-        // the camp from 170.0).
-        let on_wood = state.unit(Some(h)).is_some_and(|u| {
-            u.attack.is_none()
-                && u.casting.is_none()
-                && u.movement.map_or(at_tree(state, h), |m| {
-                    matches!(m.order, Order::Gather { target } | Order::Work { target }
-                        if is_tree(state, target))
-                })
-        });
-        if !on_wood || !state.unit(Some(h)).is_some_and(|u| u.alive) {
+        if !on_wood(state, h) {
             state.ghoul_checks.remove(&h);
             continue;
         }

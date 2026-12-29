@@ -4321,6 +4321,9 @@ pub(super) fn captain_group_walk(state: &mut super::State, key: i32) {
     let group = state.table.take(tick, "AI captain: cluster group");
     let old = state.table.attack_pairs.insert(key, pair).unwrap_or_default();
     let next = super::movement::next_update_tick(state);
+    // A step of another captain at the same moment puts its group ahead of this one
+    // (c-SEA-4: 114782, then 114755 at 284.146637).
+    state.table.step_groups.push(group);
     // The old pair at its place among the walks freed there, the newest first
     // (c-SEA-4: peasant 43759's 90919, 90918 before 90785, 90784 at
     // 214.278442).

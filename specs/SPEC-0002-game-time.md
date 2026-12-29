@@ -104,6 +104,11 @@ All arithmetic on timer times below is the engine arithmetic of SPEC-0004
   every pending expiry `e` by `sub(e, 300.0)` and continues with
   `q1 = sub(q1, 300.0)`, using 0.0 instead if that result is smaller than
   8e-7 in magnitude (`0x3556BF95`). So timer times never exceed 300.
+  Seen in `c-SEA-4`: the tick after `q` = `0x4395FFFE` (299.999939) ends at
+  `0x3BA10000` (0.004913), and the world clock starts again in the same tick
+  with the same value. Events due at 300.0 or before run first in that tick.
+  Timers started before the wrap keep their moment: 0.33 s from 299.688324
+  fires at 0.018311, 1.0 s from 299.144470 at 0.144470.
 
 Constants used above, as stored in the game: 0.0001 is `0x38D1B717`,
 0.001 is `0x3A83126F` (both the nearest floats), 300.0 is `0x43960000`,

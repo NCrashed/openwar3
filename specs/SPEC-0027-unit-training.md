@@ -1289,6 +1289,11 @@ three races of `c-SEA-4` to 0.01):
 - attack home = hall - 300 x unit(mine - hall);
 - defense home = the midpoint of hall and mine.
 
+The last bits of the attack home need the game's own division (SPEC-0004):
+Undead (8643.8604, 5073.1055), Human (8330.2344, -9491.9648), night elf
+(8465.6279, -6452.1201). An ordinary division gives (8643.8594, 5073.1099)
+for the Undead.
+
 | player | hall | mine | attack home |
 |---|---|---|---|
 | Human | (8576, -9664) | (9216, -10112) | (8330.23, -9491.96) |
@@ -1518,7 +1523,10 @@ records for all six members: three tasks, task action, task, task order
 parameter.
 
 In 295.62 .. 296.6 only the image checks (295.632446, 296.129883, 296.632294)
-and finds nothing; no member has an attack target. Vector:
+and finds nothing; no member has an attack target. At 299.134399 the image's
+check finds ghoul 43414; the captain takes it as target and offers it to all
+six in the same event. Vectors:
+`c-SEA-4.orc-base-fight-tracks-296.00-300.00.tsv`,
 `c-SEA-4.orc-attack-group-tracks-295.60-296.60.tsv`.
 
 **The target dies and there is no next target.** `c-SEA-4`
@@ -1675,6 +1683,10 @@ target.
   `SetGroupsFlee` off, or for the defense captain, the ordinary step runs.
   So the retreat comes at the first such call after the timer run that set
   the mark, up to a second or more later.
+- Orc attack captain, 300 .. 320 (vector
+  `c-SEA-4.captain-events-300.00-320.00.tsv`): sent home this way five times,
+  at 306.284697, 308.684458, 309.689289, 311.224031 and 315.543306, each time
+  at a call for help with the mark weak.
 
 **The members on the way home.** `c-SEA-4`, Undead, 279.605042 (vector
 `c-SEA-4.orc-base-fight-tracks-279.60-282.00.tsv`): each member gets

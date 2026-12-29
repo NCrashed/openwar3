@@ -273,7 +273,11 @@ another tree, walks back from a delivery). Then:
   backswing ends 0.567 s after the hit, the next swing starts 0.1 s
   later, i.e. one hit every 1.1 s (220 ticks) on queue times;
 - fails, counter 0: the worker drops the tree, and 0.5 s later it takes
-  another tree ("Another tree" below);
+  another tree ("Another tree" below). A computer player's worker without
+  lumber does neither: its order ends in that same update and it is idle.
+  Its AI gives it a new job at once only when it is marked ("A marked
+  worker that becomes idle"); without the mark it stands until the next
+  order;
 - fails, counter above 0 (not seen in the replays read): the walk to
   the tree is given again and the counter drops by one.
 Read in the game, `c-RYP-1` (ticks of queue times, Q(k) < e <= Q(k + 1)):
@@ -416,6 +420,8 @@ tree, and in that same update:
   place and the worker gets the order 851971 on that place's tree. No
   search for another tree is made. This is the same switch as for a
   computer player's worker whose arrival check fails, without the 0.5 s.
+  Both need the wood mark ("A marked worker that becomes idle"): a ghoul
+  without it gets nothing and stands.
   The new tree is also the one it returns to after its delivery. The
   list is not checked at this point, so the place can hold a tree felled
   since the last refill. The order then names the felled tree, and the
@@ -1549,6 +1555,16 @@ of its workers the job it gave or counted in the previous pass.
     | 41748 | yes | 256.966705 | 851971 on tree 20983 at once |
     | 38997 | yes | 257.115936 | 851971 on tree 7739 at once |
 
+  - The same at a failed arrival check: `c-SEA-4` ghoul 43329, no lumber,
+    tree 25148 at (7680, 3840), gives up at 289.066284, 221.34 from the
+    tree and not touching it. The pass of 286.096588, `HarvestWood(0, 8)`,
+    counted and marked it. The pass of 287.096436, `HarvestWood(0, 2)`,
+    counted 38997 and 41748, the first two of the AI's list, and ended
+    there, so 43329 lost the mark though it was on its way to the tree.
+    There was no Undead pass after that one. So at 289.066284 it gets
+    851974 (7 records), is idle, makes no tree search, and stands until
+    `AddAssault` takes it at 289.429413. Vector:
+    `c-SEA-4.ghoul43329-walk-end-288.30-289.46.tsv`.
   - The three trees follow each other in the AI's list. In the pass 43329
     takes the first of the two places as an idle ghoul, 38997 (carrying
     lumber) is counted second and marked. 41748 is not reached: it loses

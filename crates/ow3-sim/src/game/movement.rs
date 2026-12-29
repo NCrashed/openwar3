@@ -5170,15 +5170,21 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                     });
                 arrivals = later;
                 for (k, _) in now {
-                    // One put at its home takes its first step there at the next update
-        // (c-SEA-4: the Orc defense captain at 252.558838).
-        if k < super::table::ATTACK_CAPTAIN {
-            if super::base::agent_arrived(state, k) {
-                stepped.push(k);
-            }
-            continue;
-        }
-        super::table::captain_agent_arrived(state, k);
+                    // A defense captain with a target gives its group step there
+                    // (c-SEA-4: Orc on beetle 39552 at 287.986847).
+                    if k < super::table::ATTACK_CAPTAIN
+                        && !super::table::defense_agent_arrived(state, k)
+                    {
+                        // One put at its home takes its first step there at the next
+                        // update (c-SEA-4: the Orc defense captain at 252.558838).
+                        if super::base::agent_arrived(state, k) {
+                            stepped.push(k);
+                        }
+                        continue;
+                    }
+                    if k >= super::table::ATTACK_CAPTAIN {
+                        super::table::captain_agent_arrived(state, k);
+                    }
                 }
                 // A unit with no walk of its own marks no place (c-SEA-4: peon
                 // 42626's delivery at 177.589737 before the Undead agent's
@@ -7318,7 +7324,11 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     super::harvest::standby_taken(state, None);
     super::table::cluster_walks_flushed(state, None);
     for (k, _) in arrivals {
-        super::table::captain_agent_arrived(state, k);
+        if k >= super::table::ATTACK_CAPTAIN {
+            super::table::captain_agent_arrived(state, k);
+        } else if !super::table::defense_agent_arrived(state, k) {
+            super::base::agent_arrived(state, k);
+        }
     }
 
     state.marked.clear();

@@ -11933,7 +11933,7 @@ fn captain_target(state: &super::State, key: i32) -> Option<u32> {
 
 /// Whether member `h`, found in its captain's inner range, takes the
 /// captain's target: with more than 100 life, on no attack order and casting nothing.
-/// PROVISIONAL: an attacking one is offered the target too, not built.
+/// One that attacks is offered it by `captain_offer_preferred`.
 fn captain_offer_taken(state: &super::State, h: u32) -> bool {
     let now = f32::from_bits(state.timers.time());
     attack_target_of(state, h).is_none()
@@ -11945,6 +11945,17 @@ fn captain_offer_taken(state: &super::State, h: u32) -> bool {
                 // 42460 at 182.0).
                 && f32::from_bits(u.entries.ensnare_until) <= now
                 && f32::from_bits(u.life.value()) > 100.0
+        })
+}
+
+/// Whether member `h`, attacking another unit as it comes into its captain's inner range,
+/// takes the captain's target `enemy` (SPEC-0027, "The members' attack targets").
+fn captain_offer_preferred(state: &super::State, h: u32, enemy: u32) -> bool {
+    attack_target_of(state, h).is_some_and(|c| {
+        c != enemy && super::movement::notice_takes(state, h, c, enemy)
+    }) && in_offer_range(state, h, enemy)
+        && state.unit(Some(h)).is_some_and(|u| {
+            u.alive && u.casting.is_none() && f32::from_bits(u.life.value()) > 100.0
         })
 }
 
@@ -12217,6 +12228,17 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
                     // captain's target (SPEC-0027; c-SEA-4: the Blood Mage
                     // at 199.0 and 201.0, footman 42667 at 200.0).
                     captain_member_joins(state, owner, h, at);
+                } else if let Some(enemy) = target.filter(|&t| captain_offer_preferred(state, h, t)) {
+                    // One that attacks another unit is offered it too, and takes it by its
+                    // rating (c-SEA-4: headhunter 43593 at 288.000000, from ghoul 42830
+                    // to 42460, 115675 .. 115679).
+                    if let Some(place) = super::movement::position_of(state, enemy) {
+                        let before = state.captain_second.replace(at);
+                        for e in captain_member_switched(state, h, enemy, place) {
+                            state.table.defer(e, "captain: offer");
+                        }
+                        state.captain_second = before;
+                    }
                 }
             }
             if owner >= ATTACK_CAPTAIN {
@@ -15470,6 +15492,29 @@ fn captain_kept_step(state: &mut super::State, key: i32, at: [u32; 2]) {
     }
     super::follow::agent_goal(state, key, at);
     super::follow::agent_group_walk(state, key);
+}
+
+/// The agent of defense captain `key` arrived: with a living target and members it makes
+/// the group step as an attack captain does (SPEC-0027, "Arrival near the target"; c-SEA-4:
+/// Orc at 287.986847, 115670 .. 115674 for headhunter 40122 on beetle 39552). Whether it did.
+pub(super) fn defense_agent_arrived(state: &mut super::State, key: i32) -> bool {
+    let own = state.table.attack_targets.get(&key).copied();
+    let target = own.or_else(|| super::base::target_of(state, key));
+    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    let Some(target) = target.filter(|&t| state.unit(Some(t)).is_some_and(|u| u.alive)) else {
+        return false;
+    };
+    if members.is_empty() {
+        return false;
+    }
+    state.table.attack_members.insert(key, members);
+    // The one it took from what its AI knows is held by the base (`base::defense_timers`).
+    state.table.attack_targets.insert(key, target);
+    captain_agent_arrived(state, key);
+    if own.is_none() {
+        state.table.attack_targets.remove(&key);
+    }
+    true
 }
 
 /// The arrival event of captain `key`'s agent near its target

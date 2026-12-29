@@ -3180,7 +3180,15 @@ impl<'a> Game<'a> {
                 small = state.table.deferred_since(from);
                 state.captain_second = None;
             }
+            let from = state.table.deferred_count();
             let mut old = table::ai_captain_reorders(state, next);
+            // Their frees come before what the tick holds, for a swing's end at its very end
+            // (`attack::after_swing_walks`).
+            if let Some(second) = second
+                && f32::from_bits(add(second, crate::timers::MIN_TIMEOUT)) <= f32::from_bits(next)
+            {
+                state.table.mark_early(from);
+            }
             if let Some(second) = second {
                 state.captain_second = Some(second);
                 // What the reorders themselves give up waits for the tick's end

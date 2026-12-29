@@ -2429,8 +2429,16 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         }
         state.table.now = tick;
     }
+    // One at the very end of the tick is a timer of this tick (SPEC-0016, "To the bit"; c-SEA-4:
+    // the image 37960 at q 288.832489, before the frees of that tick; ghoul 42830 at q
+    // 269.009644, after those of the captains' checks of 269.000000).
+    let tick_end = add(state.move_clock, crate::timers::TICK);
     for (h, end) in ending {
-        state.table_at(end);
+        if end == tick_end {
+            state.table.flush_early(tick);
+        } else {
+            state.table_at(end);
+        }
         // A unit walking at the end (its backswing on a target that died did
         // not hold it) stops there, committed at that time, and searches
         // its new walk anew (SPEC-0019; c-SEA-4: ghoul 42894 at 183.252960,
@@ -2524,7 +2532,11 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         .collect();
     chasing.sort_by(|a, b| f32::from_bits(a.1).total_cmp(&f32::from_bits(b.1)));
     for (h, end) in chasing {
-        state.table_at(end);
+        if end == tick_end {
+            state.table.flush_early(tick);
+        } else {
+            state.table_at(end);
+        }
         // One walking stops there, as above (c-SEA-4: the Crypt Lord at 276.968628,
         // 0.0199 s after his update, searching at the next).
         let clock = state.move_clock;

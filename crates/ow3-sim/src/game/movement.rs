@@ -4379,6 +4379,32 @@ pub(super) fn slowed_now(state: &mut State, h: u32) {
     }
 }
 
+/// Whether chasing unit `h` sees `target` at this update: neither invisible nor in fog for
+/// its player (SPEC-0019, "No new goal while the target is not seen"). The groups test
+/// before the units step (c-SEA-4: the Crypt Lord's step into the fog at 282.435455,
+/// missed from 282.465302 on).
+/// PROVISIONAL: creeps see every target, as at their checks.
+fn chase_sees(state: &State, h: u32, target: u32) -> bool {
+    let Some(owner) = state.unit(Some(h)).map(|u| u.owner) else {
+        return true;
+    };
+    let Some(t) = state.unit(Some(target)) else {
+        return true;
+    };
+    if t.owner == owner {
+        return true;
+    }
+    if t.wind_walk.is_some_and(|w| w.invisible(state.ticks)) {
+        return false;
+    }
+    if owner >= super::creeps::CREEPS || state.fog.size() == (0, 0) {
+        return true;
+    }
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let [x, y] = state.start_origins.get(&target).map_or([t.x, t.y], |&at| absolute(at, min));
+    super::fog::point_visible(state, x, y, owner)
+}
+
 /// Chasing unit `h`'s walk was made again (an Earthquake's slow): its goal
 /// follows its target by the 64 grid rule at once (c-SBW-1: the ogre's
 /// taken as the Blademaster at 3.799953, in reach at its update of 3.81,
@@ -6111,6 +6137,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                                 }
                                 m.chase = Some(countdown(here, relative(m.target, min)));
                             }
+                            // No new goal while the target is not seen (c-SEA-4:
+                            // grunts 43590 and 38455 from 282.644379).
+                            _ if !chase_sees(state, h, target) => {}
                             _ => {
                                 // A new goal, if the target is in another cell of
                                 // the 64 grid than the old goal; the paths follow
@@ -6409,7 +6438,15 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             class,
                             squared_speed: follow::squared_speed(m.velocity),
                             cluster: 1,
-                            chase: Some(chase_of(state, target, full_reach)),
+                            // An unseen target leaves its waypoints the reach of a point (SPEC-0019,
+                            // "The target count"; c-SEA-4: grunt 43590 walking by (7760, 7504) from
+                            // 283.907867).
+                            // PROVISIONAL: the last place, the goal, keeps the whole reach.
+                            chase: Some(chase_of(
+                                state,
+                                target,
+                                if chase_sees(state, h, target) { full_reach } else { ARRIVAL },
+                            )),
                             building: None,
                             mine: false,
                             heading: m.heading,

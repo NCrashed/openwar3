@@ -443,6 +443,25 @@ them searched, 701 each, 1402, three refused), 1402 in 325, 0 in 331
 in pairs two updates apart (first motion 308, 320, 332, 344), the order
 of the queue being the order of their first refusals.
 
+Six Orc searches in one update of `c-SEA-4` (284.146637, the second cycle
+of its window; no Orc search in the first), walks served newest first.
+Local table before -> after, limit 700, budget 1100:
+
+| Unit | Searches from | Cost | Table |
+|---|---|---|---|
+| attack captain's agent | (9067.80, 7973.46) | 701 | 0 -> 701 |
+| 38455 | (7555.65, 7354.44) | 23 | 701 -> 724 |
+| 43590 | (7654.54, 7500.24) | 115 | 724 -> 839 |
+| 43593 | (7329.18, 7499.50) | 140 | 839 -> 979 |
+| image 37960 | (9098.86, 7846.19) | 8 | 979 -> 987 |
+| defense captain's agent | (9111.78, 8755.81) | 701 | 987 -> 1688 |
+
+Nobody is refused. With the defense captain's agent before the image, or
+more than 121 iterations more in the searches before it, the image would
+be. The order of the walks: the defense captain's group order came first
+at 284.116791, then the targets the units took, then the attack captain's
+group order.
+
 The throttle of SPEC-0020 compares the iterations of the whole window
 (not only the unit's own search) with 64.
 

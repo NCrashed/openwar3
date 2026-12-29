@@ -643,6 +643,18 @@ by a unit"). With that ghoul counted as walking the walk to (663.5, 638.5)
 would be free and the one to (663.5, 639.5) would meet beetle 39552 at
 (666, 640) (replayed from the cells at that time).
 
+A walking unit does not hold the target back, a standing one does, and
+one update can decide it. `c-SEA-4` 284.355560, agent of the Orc attack
+captain (footprint 1 x 1), next position (666.7704, 632.7087), reached
+target (666.5, 632.5), points after it (665.5, 631.5), (665.5, 630.5),
+(665.5, 629.5), (665.5, 628.5). The image 37960 (footprint 3 x 3) covers
+the columns 666 .. 668 and rows 627 .. 629 and stands there since
+284.325714. The target becomes (665.5, 630.5): the walk to (665.5, 629.5)
+goes from cell (666, 630) to (665, 629) and needs the side cell (666, 629).
+With the image still walking (665.5, 629.5) and (665.5, 628.5) are seen
+too (replayed from the cells at that time). Vector:
+`c-SEA-4.orc-captain-agent-track-284.00-285.00.tsv`.
+
 Where the walk starts decides the new target in three of the five cuts
 of ghoul 42460 between 195.89 and 197.36 (`c-SEA-4`, vector
 `c-SEA-4.ghoul42460-track-192.62-197.36.tsv`; the other two fit both

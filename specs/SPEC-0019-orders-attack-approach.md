@@ -520,6 +520,32 @@ while its start at its cooldown end at 2.849999 tested 100; the other
 arrivals of 1.0 .. 3.25 s (2.819998 and kobold 7 at 3.179997) also
 tested 200.
 
+**Touching counts as in range.** When the distance fails, a second test
+is made, at a backswing's end and at every attack start: does the
+attacker touch the target? It is the touch test of the local search (see
+"Taking a goal" below), made from the cell the attacker stands in. With
+that cell `(x, y)`, the cells looked at are, by the attacker's size class
+(SPEC-0020):
+
+| class | x range | y range |
+|---|---|---|
+| 0 | x-1 .. x+1 | y-1 .. y+1 |
+| 1 | x-2 .. x+1 | y-2 .. y+1 |
+| 2 | x-2 .. x+2 | y-2 .. y+2 |
+| 3 | x-3 .. x+2 | y-3 .. y+2 |
+
+If one of them is in the target's footprint, the target is in range.
+The attacker's cell is that of its present place, the footprint that of
+the target's last update. The distance test uses the present places of
+both. Diagonally placed units can touch at a distance above the limit.
+Read in the game, `c-SEA-4` 284.6 .. 299.5: the distance failed 22 times
+and the rule gives the game's answer in all of them, once "touches":
+beetle 39552 (class 1, limit 138) at 285.504639, 140.56 from
+Blademaster 43647 (class 2). It stands in cell (665, 633) and looks at
+663 .. 666, 631 .. 634; the hero's footprint is 662 .. 664, 629 .. 631.
+So the beetle got a face movement and no chase. Vector:
+`c-SEA-4.attack-range-tests-284.60-299.50.tsv`.
+
 ### Chasing a moving target
 
 The attacker does not steer at the target's current position. It walks

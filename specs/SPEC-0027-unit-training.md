@@ -1497,6 +1497,30 @@ Any other member gets the record only when one of these holds:
   has 851988, the step gives 851983, so it gets the full order;
 - it has one of two other orders (not looked at).
 
+**The AI move (851988) of a member with mana.** When the order starts, the
+unit's present mana and its type are looked at:
+
+- mana 0, or a real hero: the unit walks and makes no checks of its own for
+  enemies while it has this order;
+- mana above 0 and no hero, or an image of a hero: the unit keeps its own
+  checks (SPEC-0019), the first one 0.01 s after the order, then every
+  0.5 s.
+
+The records of the order differ by one. Both have order target, task action,
+task action, task order parameter, two tasks, task point; then the first kind
+has five tasks and a task action, the second four tasks and a task action,
+then the order. The tasks after the task point and the first task action are
+freed at the end of the tick. 295.622498: image 37960 (mana 115 at its last
+change, rising) is of the second kind; hero 43647 (mana 115 likewise),
+headhunters 38423, 43593 and grunts 43590, 38455 (mana 0) are of the first.
+A non-hero with mana was read, not seen. The attack-move (851983) has the same six
+records for all six members: three tasks, task action, task, task order
+parameter.
+
+In 295.62 .. 296.6 only the image checks (295.632446, 296.129883, 296.632294)
+and finds nothing; no member has an attack target. Vector:
+`c-SEA-4.orc-attack-group-tracks-295.60-296.60.tsv`.
+
 **The target dies and there is no next target.** `c-SEA-4`
 188.502045 (queue 188.502960): troll 40642, the Undead attack
 captain's target, dies; the captain's next-target slot is empty (the
@@ -2136,20 +2160,43 @@ defense captain (home (9024, 8928)); track
 When the target is gone (dead, or dropped by the 1.0 s timer) and there is
 no next target, the captain first tries to go home. An agent within 500 of
 the home is not sent. The captain then gets a group order (reach 200) to the
-first of these that exists (the order of the list and point 2 were read;
-points 1 and 3 were seen):
+first of these that exists (all three were seen, the order of the list was
+read):
 
 1. the enemy the AI keeps, at the place it has at that moment;
 2. the unit given by `AttackMoveKill`;
 3. the captain's home.
 
-Members get 851988 to that point. The captain gets no target from it.
+Members get 851988 to that point. The captain gets no target from it. Only
+that the unit is alive counts for points 1 and 2 (read): its distance, its
+sleep and whether it is seen are not asked. This holds for a goal unit other
+than the dead one; for the dead one see "Which unit the agent goes to".
 
 | Time | Target gone | Agent, distance to home | Goal | Arrival (distance to goal) |
 |---|---|---|---|---|
 | 248.996246 | 42830, dropped by the timer | at home, 0 | (8746.3242, 7042.3906), kept ghoul 33702 | 252.558838 (184.6) |
 | 256.170807 | 43808, dies (it was also the kept enemy) | (9163.0352, 8655.3184), 306 | the home | 256.847321 (193.3) |
+| 295.622498 | 42894, dies (attack captain) | (9071.2070, 7909.7949), 160.7 | (6231.5, 10574), troll 35672 of `AttackMoveKill` | not read |
 
+- The case of 295.622498 is the Orc attack captain. Its home is
+  (9162.9531, 8041.7637) since 268.119232 ("An own town hall moves the home"
+  and the events table of 260 .. 285), so it is at home. After the step it
+  has no target and no next target, and the unit of `AttackMoveKill` is still
+  35672. The Orc defense captain loses the same target in the same event. It
+  is over 1000 from its home (9024, 8928) and goes home.
+- **Away from home** the order home depends on these tests, in this order
+  (read; the first one is seen as the cause for the defense captain above):
+  1. The captain has a target, a next target or a unit of `AttackMoveKill`
+     (the dead unit still counts as its target here), but no member has an
+     attack target and no member has a weapon that can hit one of these
+     units: home. A dead or invulnerable unit cannot be hit. Range, sight and
+     sleep are not asked.
+  2. A defense captain, or `SetGroupsFlee` off: it is not sent, unless it has
+     no member.
+  3. An attack captain with `SetGroupsFlee` on: home if the group is marked
+     weak, or if it has fewer than 7 members of which fewer than 3 are
+     counted as ready (which count this is was not settled).
+  A captain that is not sent goes on as above.
 - The goal does not follow the enemy. That the AI forgets 33702 at its 2.0 s
   pass of 249.999161 does not stop the walk either.
 - An ordinary arrival ends the walk, and the captain tries to go home again.

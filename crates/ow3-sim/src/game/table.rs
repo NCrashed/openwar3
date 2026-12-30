@@ -309,6 +309,10 @@ pub struct ObjectTable {
     /// The kept parts of the re-orders at a target's death
     /// (`captain_target_died`), freed from the last at the next one.
     pub reorder_parts: std::collections::BTreeSet<u32>,
+    /// The 0.0001 s frees of this tick come after the events of the next one's whole
+    /// second (`Game::tick`): `flush` puts them into `held`.
+    pub hold: bool,
+    pub held: Vec<(u32, &'static str)>,
     /// Those of `late_frees` freed 0.0001 s after the update of their tick.
     pub late_batched: Vec<u32>,
     /// Those of `late_frees` freed at their clusters' updates in the pathing
@@ -552,6 +556,8 @@ impl ObjectTable {
             timed_q: Vec::new(),
             dispel_marks: Vec::new(),
             late_frees: Vec::new(),
+            hold: false,
+            held: Vec::new(),
             late_batched: Vec::new(),
             late_held: Vec::new(),
             reorder_parts: std::collections::BTreeSet::new(),
@@ -1011,13 +1017,6 @@ impl ObjectTable {
         self.deferred.iter().skip(from).map(|d| d.1).collect()
     }
 
-    /// The 0.0001 s frees given up since `from` come in the next tick.
-    pub fn defer_past(&mut self, from: usize) {
-        let next = self.now + 1;
-        for d in self.deferred.iter_mut().skip(from) {
-            d.0 = d.0.max(next);
-        }
-    }
 
     /// Frees taken out with `deferred_since` wait again.
     pub fn deferred_again(&mut self, frees: Vec<(u64, u32, &'static str)>) {
@@ -1116,6 +1115,10 @@ impl ObjectTable {
             .partition(|&(t, _, _)| t <= tick);
         self.deferred = later;
         for (_, entry, tag) in due {
+            if self.hold {
+                self.held.push((entry, tag));
+                continue;
+            }
             if tag == "AI build: retained assignment state" && !self.live.contains_key(&entry) {
                 continue;
             }
@@ -4023,10 +4026,13 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         let formed = key >= ATTACK_CAPTAIN
             && state.table.captain_formations.contains_key(&key)
             && state.table.captain_formations.get(&key) == state.ai_attack_points.get(&key);
+        let in_turn: Vec<u32> = group.iter().map(|&(_, h)| h).collect();
         let (same, fresh): (Vec<_>, Vec<_>) = group.into_iter().partition(|&(_, h)| {
             sent.or(point).is_some_and(|p| super::movement::on_captain_move(state, h, p))
                 || sent.is_some_and(|p| super::movement::on_group_order_near(state, h, p))
-                || formed && super::movement::on_group_move(state, h)
+                || formed
+                    && super::movement::on_group_move(state, h)
+                    && !state.captain_walkers.contains_key(&h)
         });
         let group = fresh;
         let same: Vec<u32> = same.into_iter().map(|(_, h)| h).collect();
@@ -4092,6 +4098,16 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
         let group = fresh;
         if group.is_empty() {
             same.extend(busy.drain(..).map(|(_, h)| h));
+        } else if key >= ATTACK_CAPTAIN {
+            // So does one that keeps its place in the formation, next to one sent to the
+            // captain unit, whose order is on no point (c-SEA-4: archer 40021 at
+            // 308.000000, 123077 .. 123099).
+            let place = |h: u32| in_turn.iter().position(|&m| m == h);
+            for h in std::mem::take(&mut same) {
+                let before = group.iter().filter(|&&(_, g)| place(g) < place(h)).count();
+                busy.push((before, h));
+            }
+            busy.sort_by_key(|&(_, h)| place(h));
         }
         if (key >= ATTACK_CAPTAIN || sent.is_some()) && group.is_empty() && !same.is_empty() {
             captain_group_walk(state, key);
@@ -11965,6 +11981,95 @@ pub(super) fn watch_check_key(state: &super::State, h: u32) -> (u32, u32) {
         .unwrap_or((u32::MAX, u32::MAX))
 }
 
+/// Member `h` gave up its walk to its place in the formation, its captain still on
+/// the way and without a target: counted inside at the last whole second it gets
+/// the AI move (851988) to the captain's agent, which the giving up takes away, then
+/// the same again (SPEC-0027, "A member without an order", case 3; c-SEA-4: archer
+/// 40021 at 306.764662, 122463 .. 122499). Returns whether that is the case.
+/// PROVISIONAL: a walk that reached its place, a captain on its way home and a walk
+/// shared with other members are not built.
+fn captain_walk_gave_up(state: &mut super::State, h: u32) -> bool {
+    let Some(key) = captain_key(state, h).filter(|&k| k >= ATTACK_CAPTAIN) else {
+        return false;
+    };
+    let targeted = state
+        .table
+        .attack_targets
+        .get(&key)
+        .is_some_and(|&t| state.unit(Some(t)).is_some_and(|u| u.alive));
+    let own = state
+        .unit(Some(h))
+        .map(|u| u.entries.captain_cleanup.clone())
+        .unwrap_or_default();
+    let [record, last, rest @ ..] = own.as_slice() else {
+        return false;
+    };
+    if rest.len() != 5
+        || targeted
+        || state.walking_arrivals.contains(&h)
+        || !state.table.captain_in_range.contains(&h)
+        || super::follow::agent_at_goal(state, key)
+        || super::follow::agent_homeward(state, key)
+    {
+        return false;
+    }
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let Some(place) = state
+        .captain_agents
+        .get(&key)
+        .map(|a| super::movement::absolute(a.origin, min))
+    else {
+        return false;
+    };
+    let tick = state.table.now;
+    let end = state.table.take_n(tick, 4, "captain: walk given up");
+    let first = state.table.take_n(tick, 12, "captain: first order");
+    let helper = state.table.take(tick, "walk: search helper");
+    let gone = state.table.take_n(tick, 2, "walk: cluster and path");
+    state.table.free(tick, helper, "walk: search helper");
+    let again = state.table.take_n(tick, 3, "captain: order again");
+    let kept = state.table.take_n(tick, 6, "captain: order again, kept");
+    let transient = state.table.take_n(tick, 6, "captain: order again");
+    super::movement::captain_ai_move(state, h, place);
+    if let Some(type_id) = state.unit(Some(h)).map(|u| u.type_id) {
+        let reach = super::training::captain_reach(state, type_id);
+        state.captain_walkers.insert(h, reach);
+    }
+    let (old_walk, late) = entries(state, h)
+        .map(|e| {
+            e.captain_cleanup.clear();
+            e.captain_attack = false;
+            e.captain_point = false;
+            e.group_walk = false;
+            e.group_point = None;
+            e.order = kept;
+            (std::mem::take(&mut e.captain_walk), e.captain_late.take())
+        })
+        .unwrap_or_default();
+    walk_made_at_order(state, h);
+    for e in gone.iter().rev().chain(&old_walk) {
+        state.table.late_frees.push((tick + 6, *e));
+    }
+    // The record of a group order that walked it alone goes an update later (c-SEA-4:
+    // 123075 at 309.374342).
+    if let Some(e) = late {
+        state.table.late_frees.push((tick + 12, e));
+    }
+    let frees = std::iter::once(last)
+        .chain(end[..3].iter().rev())
+        .chain(rest)
+        .chain([&end[3], record])
+        .chain(first[6..].iter().rev())
+        .chain([&again[1]])
+        .chain(first[..6].iter().rev())
+        .chain([&again[2], &again[0]])
+        .chain(transient.iter().rev());
+    for &e in frees {
+        state.table.defer(e, "captain: walk given up");
+    }
+    true
+}
+
 /// Unit `h`, ordered again to its AI's captain, arrives there and its move
 /// ends: the AI gives its order again, seven objects, freed 0.0001 s later
 /// among the re-order's own; the re-order's walk an update later, its
@@ -11975,6 +12080,9 @@ pub(super) fn watch_check_key(state: &super::State, h: u32) -> (u32, u32) {
 /// PROVISIONAL: read on this one; what the seven are is read by kind only.
 pub(super) fn ai_captain_arrived(state: &mut super::State, h: u32) {
     let tick = state.table.now;
+    if captain_walk_gave_up(state, h) {
+        return;
+    }
     let (own, walk, late) = entries(state, h)
         .map(|e| {
             (

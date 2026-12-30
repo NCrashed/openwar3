@@ -1655,8 +1655,6 @@ pub struct State {
     /// The end of this tick's step of the timer queue: what comes due up to it
     /// fires in the tick.
     pub(super) step_end: u32,
-    /// Its time before the step, the world clock of the events in it.
-    step_begin: u32,
     /// The blight of the ground (SPEC-0026).
     blight: blight::Blight,
     /// The second of the attack captains' last own timers
@@ -2054,7 +2052,6 @@ impl State {
             no_deliver_kept: BTreeMap::new(),
             ai_human_returns: Vec::new(),
             step_end: 0,
-            step_begin: 0,
             blight: blight::Blight::default(),
             captain_targets_at: 0,
             night_at: 0,
@@ -2716,7 +2713,6 @@ impl AiEngine {
             // Its natives see the queue at its expiry (SPEC-0027, "Timers of
             // the engine").
             let outer = state.borrow_mut().timers.enter(time);
-            let from = state.borrow().table.deferred_count();
             let context = &mut self.contexts[context];
             let sleep = match context.vm.resume(&mut thread) {
                 Ok(Outcome::Sleep(duration)) => Some((duration, thread)),
@@ -2730,18 +2726,6 @@ impl AiEngine {
             if let Some((duration, thread)) = sleep {
                 context.sleeps.sleep(time, duration, next_sleep, thread);
                 next_sleep += 1;
-            }
-            // Its 0.0001 s frees run by the world clock, a tick behind: a whole second
-            // right after its clock comes first, with the captains' orders (c-SEA-4: the
-            // group 120005 of 299.999939 at 300.000031, after those of 300.0).
-            {
-                let mut s = state.borrow_mut();
-                let (from_q, end) = (s.step_begin, add(s.step_begin, 0.0001f32.to_bits()));
-                let (clock, end) = (f32::from_bits(from_q), f32::from_bits(end));
-                let second = clock.floor() + 1.0;
-                if second > clock && second < end {
-                    s.table.defer_past(from);
-                }
             }
             state.borrow_mut().timers.enter(outer);
         }
@@ -3083,17 +3067,26 @@ impl<'a> Game<'a> {
         // its expiry is below the cycle's `U`, else after it (SPEC-0002,
         // "AI threads"; SPEC-0018, "Order within an update tick").
         let elapsed = self.state.borrow().ticks;
-        let step_begin = self.state.borrow().timers.time();
         let (step_end, update) = {
             let state = self.state.borrow();
             let end = add(state.timers.time(), crate::timers::TICK);
             (end, movement::coming_update_time(&state))
         };
         self.state.borrow_mut().step_end = step_end;
-        self.state.borrow_mut().step_begin = step_begin;
         let in_step = move |expiry: u32| f32::from_bits(expiry) <= f32::from_bits(step_end);
+        // The 0.0001 s frees held back in the last tick (`Table::hold`).
+        let mut held = Vec::new();
         if elapsed > 0 {
-            self.state.borrow_mut().table.flush(elapsed);
+            let mut state = self.state.borrow_mut();
+            state.table.flush(elapsed);
+            held = std::mem::take(&mut state.table.held);
+            // Those of a tick that ends less than 0.0001 s before a whole second come
+            // after the events of the second, before the frees these make (SPEC-0002;
+            // c-SEA-4: the group 120005 of 299.999939 at 300.000031, 120345 of
+            // 300.999912 at 301.000012).
+            let end = add(state.move_clock, crate::timers::TICK);
+            let freed = add(end, crate::timers::MIN_TIMEOUT);
+            state.table.hold = f32::from_bits(end).floor() + 1.0 < f32::from_bits(freed);
         }
         {
             let mut state = self.state.borrow_mut();
@@ -3251,9 +3244,15 @@ impl<'a> Game<'a> {
                 }
                 table::captain_home_checks(state, second);
                 if flushed {
+                    for (entry, tag) in held.drain(..) {
+                        state.table.free(tick, entry, tag);
+                    }
                     state.table.flush_from(tick, from);
                 }
                 state.captain_second = None;
+            }
+            for (entry, tag) in held {
+                state.table.free(tick, entry, tag);
             }
             for e in old {
                 state.table.free(tick, e, "AI captain: order");

@@ -13086,6 +13086,17 @@ pub(super) fn captain_home_move(state: &mut State, h: u32, home: [u32; 2]) {
     }
 }
 
+/// Its captain gives unit `h` the AI move (851988) to `place` in the unit's own update.
+pub(super) fn captain_ai_move(state: &mut State, h: u32, place: [u32; 2]) {
+    freeze(state, h);
+    state.ai_path_priority.insert(h);
+    order(state, h, Order::Point, ORDER_MOVE, place);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.shown_order = Some((851_988, state.ticks));
+        u.entries.ai_move = u.movement.map(|m| m.given);
+    }
+}
+
 /// Unit `h`'s walk made during the cluster pass: its first update with the
 /// walk comes a cycle after the next one (SPEC-0021).
 /// PROVISIONAL: read on a move away's end.

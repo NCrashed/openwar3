@@ -2608,24 +2608,14 @@ pub struct Mirror {
 const DEGREE: u32 = 0x3C8E_FA35;
 
 /// The places of Mirror Image round `(x, y)` with facing `f` (radians):
-/// `n` places at `distance`, place `k` at `f + 90 - k * 360 / n` degrees,
-/// snapped to the cell grid as SPEC-0040 gives.
+/// `n` points at `distance`, point `k` at `f + 90 - k * 360 / n` degrees (SPEC-0040).
 fn mirror_places(x: u32, y: u32, f: u32, n: u32, distance: u32) -> Vec<[u32; 2]> {
     let i2r = ow3_math::i2r;
-    let floor = ow3_math::floor;
-    let thirty_two = i2r(32);
     (0..n)
         .map(|k| {
             let degrees = sub(i2r(90), div(i2r(k as i32 * 360), i2r(n as i32)));
             let t = add(f, mul(degrees, DEGREE));
-            let (px, py) = (add(x, mul(distance, cos(t))), add(y, mul(distance, sin(t))));
-            let snap = |v: u32, low: i32| {
-                add(
-                    mul(thirty_two, floor(div(sub(v, i2r(low)), thirty_two))),
-                    i2r(16),
-                )
-            };
-            [snap(px, 32), snap(py, 64)]
+            [add(x, mul(distance, cos(t))), add(y, mul(distance, sin(t)))]
         })
         .collect()
 }
@@ -2838,6 +2828,7 @@ fn mirror_appear(s: &mut State, m: &mut Mirror) {
         ]
     };
     for place in places {
+        let place = super::widgets::mirror_place(s, hero.type_id, place);
         let Some(e) =
             super::widgets::create_unit(s, hero.owner, hero.type_id, [place[0], place[1], facing])
         else {

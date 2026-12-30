@@ -548,6 +548,18 @@ pub(super) fn agent_place(state: &State, at: [u32; 2]) -> [u32; 2] {
     [x, y]
 }
 
+/// Where a unit of a Mirror Image stands whose point on the circle is `at`: the first free
+/// cell of the same search from ring 2 on, the point's own cell and ring 1 left out. On
+/// open ground that is the cell (-1, -2) from the point's, the formula of SPEC-0040
+/// (c-SEA-4: (8432, 7536) and (8176, 7472) at 305.274770, grunts 43590 and 38455 on the
+/// cells before them).
+/// PROVISIONAL: the first ring is read for the Blademaster's size only.
+pub(super) fn mirror_place(state: &State, type_id: i32, at: [u32; 2]) -> [u32; 2] {
+    let class = state.data.units.get(&type_id).map_or(0, |t| crate::path::size_class(t.collision));
+    let (x, y) = ring_place_from(state, class, at, None, state.grid.as_ref(), true, 2);
+    [x, y]
+}
+
 fn ring_place_on(
     state: &State,
     class: u8,
@@ -555,6 +567,19 @@ fn ring_place_on(
     except: Option<u32>,
     terrain: Option<&crate::path::Grid>,
     new_unit: bool,
+) -> (u32, u32) {
+    ring_place_from(state, class, at, except, terrain, new_unit, 0)
+}
+
+/// The search from ring `first` on; ring 0 is the place itself, kept as it is when free.
+fn ring_place_from(
+    state: &State,
+    class: u8,
+    at: [u32; 2],
+    except: Option<u32>,
+    terrain: Option<&crate::path::Grid>,
+    new_unit: bool,
+    first: i32,
 ) -> (u32, u32) {
     use crate::path::{occupied_cells, size_class};
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -630,7 +655,7 @@ fn ring_place_on(
             .all(|k| !taken.contains(k) && terrain.is_none_or(|g| g.passable(k.0, k.1)))
     };
     let here = cells(at);
-    if free(here) {
+    if first == 0 && free(here) {
         return (at[0], at[1]);
     }
     let (cx, cy) = (
@@ -639,7 +664,7 @@ fn ring_place_on(
     );
     // The centre of cell `c` on one axis, in cells and in world units.
     let centre = |c: i32| add(ow3_math::i2r(c), 0.5f32.to_bits());
-    for n in 1..=64 {
+    for n in first.max(1)..=64 {
         let (l, r, b, t) = (cx - n, cx + n, cy - n, cy + n);
         let ring = ((l + 1)..=r)
             .map(|i| (i, b))

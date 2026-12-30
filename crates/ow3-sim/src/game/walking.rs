@@ -59,7 +59,7 @@ struct Walk {
     target: usize,
     /// The tick of its goal's next renewal (0: before its first update).
     renew_at: u64,
-    /// It met its target's cells: it arrives at its next update.
+    /// Its path ended beside its target: it arrives once turned, at any distance.
     met: bool,
 }
 
@@ -78,9 +78,6 @@ impl Walk {
             self.origin[i] = add(self.origin[i], mul(self.velocity[i], dt));
         }
         self.since = clock;
-        if self.met {
-            return (true, 0);
-        }
         if self.renew_at == 0 {
             self.renew_at = tick + RENEW;
         } else if tick >= self.renew_at {
@@ -88,6 +85,7 @@ impl Walk {
             if let Some(place) = place.filter(|&p| grid64(p) != grid64(self.goal)) {
                 self.goal = place;
                 self.local.clear();
+                self.met = false;
             }
         }
         let at = to_cells(self.origin);
@@ -97,7 +95,7 @@ impl Walk {
             sub(self.goal[1], self.origin[1]),
         ];
         let turn = |heading| real(super::facing::angle_difference(angle(d[0], d[1]), heading));
-        if real(add(mul(d[0], d[0]), mul(d[1], d[1]))) <= real(mul(self.reach, self.reach)) {
+        if real(add(mul(d[0], d[0]), mul(d[1], d[1]))) <= real(mul(self.reach, self.reach)) || self.met {
             if turn(self.heading).abs() <= FACED {
                 self.velocity = [0, 0];
                 return (true, 0);
@@ -114,7 +112,10 @@ impl Walk {
             self.target = if found.clear { last } else { last.min(1) };
             self.local = found.points;
         }
-        // At the end of its path it touches its target's cells.
+        // At the end of its path it arrives if its target has a cell round its own, else it
+        // searches again at its next update (SPEC-0019; c-SEA-4: marked 81.7 from its goal at
+        // 312.883753, not at 310.334181, the target gone). The target's cells ahead of it
+        // do not stop it (308.594473).
         let last = self.local.len().saturating_sub(1);
         let near = |p: Option<&[u32; 2]>| p.is_none_or(|&p| close(at, p));
         let ends = self.target == last && near(self.local.get(last));
@@ -122,9 +123,15 @@ impl Walk {
             self.target += 1;
         }
         let aim = self.local.get(self.target).copied().unwrap_or(goal);
-        if ends || path::ahead_cells(at, aim, 0).iter().any(|c| cells.contains(c)) {
+        if ends {
             self.stand();
-            self.met = true;
+            let cell = |p: [u32; 2]| p.map(|v| real(v).floor() as i32);
+            let [x, y] = cell(at);
+            let beside = path::occupied_cells(place.map_or(goal, to_cells), self.class);
+            self.met = beside.iter().any(|&(cx, cy)| (cx - x).abs() <= 1 && (cy - y).abs() <= 1);
+            if !self.met {
+                self.local.clear();
+            }
             return (false, iterations);
         }
         let world = |c: u32| mul(c, 0x4200_0000);

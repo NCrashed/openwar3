@@ -342,6 +342,13 @@ pub(super) fn reported(state: &mut State, owner: i32, enemy: u32, reached: &[u32
         .is_some_and(|m| !m.is_empty())
     {
         super::attack_group_ordered(state, owner, taken.1, None);
+        // Its captain's target is offered after the order, whoever was reported.
+        let members = state.table.captain_members.get(&owner).cloned().unwrap_or_default();
+        if let Some(target) = table::captain_target(state, owner)
+            && let Some(point) = place(state, target)
+        {
+            table::formation_offered(state, owner, target, point, members);
+        }
     }
     if attacks {
         let key = owner + table::ATTACK_CAPTAIN;

@@ -12285,7 +12285,7 @@ pub(super) fn human_work_steps_due(state: &mut super::State, at_visit: Option<u3
 
 /// The living target of captain `key`, a defense captain's that its AI knows at its
 /// base too.
-fn captain_target(state: &super::State, key: i32) -> Option<u32> {
+pub(super) fn captain_target(state: &super::State, key: i32) -> Option<u32> {
     state
         .table
         .attack_targets
@@ -15652,7 +15652,20 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
         super::movement::order_tick_end(state)
     };
     super::attack_group_ordered(state, key, point, Some(second));
-    // Then the target is offered to each member in group order: one near enough
+    formation_offered(state, key, enemy, point, members);
+}
+
+/// Captain `key`'s target `enemy` at `point` is offered to its `members` after their group
+/// order, by the AI's report of an attack too (SPEC-0027, "The members' attack targets";
+/// c-SEA-4: headhunter 40122 onto ghoul 43414 at 304.224846, 121429 .. 121435).
+pub(super) fn formation_offered(
+    state: &mut super::State,
+    key: i32,
+    enemy: u32,
+    point: [u32; 2],
+    members: Vec<u32>,
+) {
+    // The target is offered to each member in group order: one near enough
     // takes it at once (SPEC-0027, "The members' attack targets"; c-SEA-4: beetle
     // 43808 at 253.392105, 104003 .. 104009).
     let tick = state.table.now;
@@ -15660,10 +15673,14 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
     // at 255.000000, 104648 .. 104661).
     // PROVISIONAL: not a creep asleep (troll 35710 at 217.500000 was taken by none
     // of the seven).
+    // One that attacks already refuses the offer and keeps its checks' times (c-SEA-4:
+    // headhunter 40122, offered 39552 at 284.116791, 292.518494 and 292.548340).
+    let attacking: Vec<u32> =
+        members.iter().copied().filter(|&h| attack_target_of(state, h).is_some()).collect();
     let starts = if super::creeps::sleeping(state, enemy) {
         Vec::new()
     } else {
-        formation_starts(state, key, &members)
+        offer_starts_among(state, enemy, &members)
     };
     // With nobody left in the formation its group goes an update after its walks
     // (c-SEA-4: 104613 at 255.048660).
@@ -15700,7 +15717,7 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
     // Their target checks start again 0.01 s on, in group order (SPEC-0027;
     // c-SEA-4: six Undead members ordered at q 217.501740, checking at
     // 221.011734 and 220.511734).
-    for h in members {
+    for h in members.into_iter().filter(|h| !attacking.contains(h)) {
         super::movement::checks_restarted(state, h);
     }
 }
@@ -15942,6 +15959,12 @@ fn formation_starts(state: &super::State, key: i32, members: &[u32]) -> Vec<u32>
     else {
         return Vec::new();
     };
+    offer_starts_among(state, target, members)
+}
+
+/// Those of `members` on their group order in formation, without a target, that take
+/// `target` when their captain offers it.
+fn offer_starts_among(state: &super::State, target: u32, members: &[u32]) -> Vec<u32> {
     members
         .iter()
         .copied()
@@ -15950,7 +15973,12 @@ fn formation_starts(state: &super::State, key: i32, members: &[u32]) -> Vec<u32>
                 u.alive
                     && u.casting.is_none()
                     && in_offer_range(state, h, target)
-                    && u.movement.is_some_and(|m| state.group_orders.contains(&m.given))
+                    // A group of one walks by itself, without a cluster (c-SEA-4: headhunter
+                    // 40122 at 304.224846).
+                    && u.movement.is_some_and(|m| {
+                        state.group_orders.contains(&m.given)
+                            || members.len() == 1 && u.entries.group_point.is_some()
+                    })
             }) && attack_target_of(state, h).is_none()
         })
         .collect()

@@ -9616,8 +9616,8 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     // the record, the last 3 of the queue, the first 5 objects it kept
     // from its making and the fourth of the queue; the first 3 of the
     // queue at the end of its death time (c-SAK-1: the image 20 at 96.3 s,
-    // 6986 .. 6993, the 3 before 98.25 s).
-    // PROVISIONAL: what the second stage frees beyond those 3 is not read.
+    // 6986 .. 6993, the 3 before 98.25 s), and before the first of them the rest of its
+    // making (c-SEA-4: 111141 .. 111115 of 37960 at 306.674768).
     if state.unit(Some(h)).is_some_and(|u| u.illusion.is_some()) {
         let record = state.table.take(tick, "death order record");
         let queue = state.table.take_n(tick, 7, "death order queue");
@@ -9668,13 +9668,13 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
             .and_then(|u| state.data.units.get(&u.type_id))
             .map_or(3.0f32.to_bits(), |t| t.death_time);
         let later = ow3_math::add(at, death);
-        for &e in queue[..3].iter().rev() {
+        for e in [queue[2], queue[1]]
+            .into_iter()
+            .chain(copy.into_iter().skip(more))
+            .chain([queue[0]])
+        {
             state.table.free_at_q(later, e, "death order queue");
         }
-        state
-            .table
-            .copies
-            .insert(h, copy.into_iter().skip(more).collect());
         return;
     }
     // The corpse it was eating goes first (SPEC-0051, "Other ends"; c-SEA-4: 118784 and

@@ -1340,6 +1340,8 @@ enum Deferred {
         stun: (u32, u32),
         objects: Vec<u32>,
     },
+    /// The triggers of the death of an image that a new Mirror Image ended.
+    ImageDied { image: u32 },
     /// The end of a channel's object, after its last wave's hits.
     ChannelEnd { caster: u32 },
     /// A War Stomp's hit: its damage, then the stun (SPEC-0040).
@@ -1691,6 +1693,7 @@ fn run_deferred(vm: &mut Vm, state: &Rc<RefCell<State>>, deferred: Vec<Deferred>
                 }
                 s.event_time = previous;
             }
+            Deferred::ImageDied { image } => super::widgets::died(vm, state, image, None),
             Deferred::ChannelEnd { caster } => {
                 super::table::channel_ended(&mut state.borrow_mut(), caster);
             }
@@ -2022,7 +2025,11 @@ fn effect(s: &mut State, h: u32, c: &Casting, deferred: &mut Vec<Deferred>) -> b
         // PROVISIONAL: the bonus damage and the end at an attack or cast
         // are not done (no hit of his in c-SAK-1).
         // Mirror Image (SPEC-0040).
-        b"AOmi" => mirror_image(s, h, c.ability, &n, c.effect_q),
+        b"AOmi" => {
+            for image in mirror_image(s, h, c.ability, &n, c.effect_q) {
+                deferred.push(Deferred::ImageDied { image });
+            }
+        }
         b"AOwk" => {
             let hero = s.unit(Some(h)).is_some_and(|u| is_hero(u.type_id));
             let until = tick + 1 + duration(hero);
@@ -2623,8 +2630,17 @@ fn mirror_places(x: u32, y: u32, f: u32, n: u32, distance: u32) -> Vec<[u32; 2]>
 /// Mirror Image takes effect for hero `h`: hidden at once, its target
 /// checks stopped, its attackers dropping it; the units come DataD later
 /// (SPEC-0040; c-SAK-1: effect 7162, units 7262).
-fn mirror_image(s: &mut State, h: u32, ability: i32, n: &crate::data::AbilityLevel, effect_q: u32) {
-    super::table::mirror_effect(s, h, n.cost);
+/// The images it had die first, their triggers left to the caller, who gets them
+/// (c-SEA-4: 37960 at 304.774806, 121569 .. 121576 after the effect's 121568).
+/// PROVISIONAL: an image is known by its owner and type.
+fn mirror_image(
+    s: &mut State,
+    h: u32,
+    ability: i32,
+    n: &crate::data::AbilityLevel,
+    effect_q: u32,
+) -> Vec<u32> {
+    let died = super::table::mirror_effect(s, h, n.cost);
     super::walking::buffs_removed(s, h);
     if let Some(Object::Unit(u)) = s.objects.get_mut(&h) {
         u.hidden = true;
@@ -2653,9 +2669,13 @@ fn mirror_image(s: &mut State, h: u32, ability: i32, n: &crate::data::AbilityLev
         made: Vec::new(),
         hero_place: 0,
     });
+    // The captains that have it as their target are told as at its death (c-SEA-4: the
+    // Undead one at 304.774806, 121594 .. 121659).
+    super::table::captain_target_hidden(s, h);
     // Away from now on, for the attackers that drop it.
     super::table::hidden_target_lost(s, h);
     movement::target_died(s, h);
+    died
 }
 
 /// Hero `h`, standing, has no order and no target any more; it keeps its heading.
@@ -2667,6 +2687,26 @@ fn target_dropped(s: &mut State, h: u32) {
             m.order_id = 0;
         }
     }
+}
+
+/// The living images of hero `h`.
+pub(super) fn images_of(s: &State, h: u32) -> Vec<u32> {
+    let Some(hero) = s.unit(Some(h)) else {
+        return Vec::new();
+    };
+    s.units
+        .iter()
+        .copied()
+        .filter(|&o| {
+            o != h
+                && s.unit(Some(o)).is_some_and(|u| {
+                    u.alive
+                        && u.illusion.is_some()
+                        && u.owner == hero.owner
+                        && u.type_id == hero.type_id
+                })
+        })
+        .collect()
 }
 
 /// Whether hero `h` is hidden by its Mirror Image.

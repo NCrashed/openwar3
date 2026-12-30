@@ -8422,7 +8422,7 @@ pub(super) fn spell_effect_event(state: &mut super::State, h: u32) {
 /// its watches go with it.
 ///
 /// PROVISIONAL: what the hero takes at its return is not read.
-pub(super) fn mirror_effect(state: &mut super::State, h: u32, cost: i32) {
+pub(super) fn mirror_effect(state: &mut super::State, h: u32, cost: i32) -> Vec<u32> {
     let tick = state.table.now;
     let ai = state.ai_spell_casters.remove(&h);
     spell_effect_event(state, h);
@@ -8430,7 +8430,7 @@ pub(super) fn mirror_effect(state: &mut super::State, h: u32, cost: i32) {
         .unit(Some(h))
         .map(|u| f32::from_bits(u.mana.value()) - cost as f32)
     else {
-        return;
+        return Vec::new();
     };
     let watches = entries(state, h)
         .map(|e| std::mem::take(&mut e.mana_watches))
@@ -8443,10 +8443,14 @@ pub(super) fn mirror_effect(state: &mut super::State, h: u32, cost: i32) {
     let new = state
         .table
         .take_n(tick, crossed.len(), "unit state: limit watch");
-    let effect = state.table.take(tick, "Mirror Image effect");
     for &e in crossed.iter().rev() {
         state.table.defer(e, "unit state: limit watch");
     }
+    // Its older images die between its watch and the effect (c-SEA-4: 121568, then
+    // 121569 .. 121576 of 37960, then 121577).
+    let mut died = super::cast::images_of(state, h);
+    died.retain(|&image| super::widgets::unit_killed(state, Some(image), None));
+    let effect = state.table.take(tick, "Mirror Image effect");
     if let Some(&first) = new.first() {
         state.table.defer(first, "unit state: limit watch");
     }
@@ -8475,6 +8479,7 @@ pub(super) fn mirror_effect(state: &mut super::State, h: u32, cost: i32) {
     for e in started {
         state.table.defer(e, "attack regiven");
     }
+    died
 }
 
 /// The order of hero `h`'s Mirror Image that its player's AI gave ends: the order that
@@ -9561,12 +9566,43 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
     if state.unit(Some(h)).is_some_and(|u| u.illusion.is_some()) {
         let record = state.table.take(tick, "death order record");
         let queue = state.table.take_n(tick, 7, "death order queue");
+        // One of a computer's captain: what the captain and its orders keep for it goes
+        // too, its member record first, the rest from the last made round the record, and
+        // four more of its making (c-SEA-4: 37960 at 304.774906, 111139, 111140, 111158,
+        // 121141, 121569, 120977 .. 118676, 121576 .. 121574, 111157 .. 111126, 121573).
+        // PROVISIONAL: read on this one, standing in its swing.
+        let grouped = captain_key(state, h).is_some();
+        let (member, mut own) = entries(state, h)
+            .filter(|_| grouped)
+            .map(|e| {
+                let mut cleanup = std::mem::take(&mut e.captain_cleanup);
+                let member = (!cleanup.is_empty()).then(|| cleanup.remove(0));
+                let mut own = cleanup;
+                own.extend(std::mem::take(&mut e.reaction));
+                own.extend(e.current.take());
+                own.extend(std::mem::take(&mut e.target_death).into_iter().map(|(_, o)| o));
+                own.extend(std::mem::take(&mut e.acquisition));
+                own.extend(std::mem::take(&mut e.captain_tasks));
+                own.extend(std::mem::take(&mut e.order));
+                (member, own)
+            })
+            .unwrap_or_default();
+        own.sort_by_key(|&x| std::cmp::Reverse(state.table.creation_of(x)));
+        let mut copy = state.table.copies.remove(&h).unwrap_or_default();
+        if grouped {
+            for e in copy.drain(..copy.len().min(3)).chain(member) {
+                state.table.defer(e, "Mirror Image: copy");
+            }
+        }
         state.table.defer(record, "death order record");
+        for e in own {
+            state.table.defer(e, "Mirror Image: copy's order");
+        }
         for &e in queue[4..].iter().rev() {
             state.table.defer(e, "death order queue");
         }
-        let copy = state.table.copies.remove(&h).unwrap_or_default();
-        for &e in copy.iter().take(5) {
+        let more = if grouped { 6 } else { 5 };
+        for &e in copy.iter().take(more) {
             state.table.defer(e, "Mirror Image: copy");
         }
         state.table.defer(queue[3], "death order queue");
@@ -9583,7 +9619,7 @@ pub(super) fn unit_died(state: &mut super::State, h: u32) {
         state
             .table
             .copies
-            .insert(h, copy.into_iter().skip(5).collect());
+            .insert(h, copy.into_iter().skip(more).collect());
         return;
     }
     // The corpse it was eating goes first (SPEC-0051, "Other ends"; c-SEA-4: 118784 and
@@ -17779,6 +17815,21 @@ pub(super) fn captain_target_died(state: &mut super::State, dead: u32) {
         state.table.captain_watches.get(&(k, dead)).copied().unwrap_or(u64::MAX)
     });
     captain_targets_gone(state, dead, groups, false);
+}
+
+/// Hero `hidden`, away in its Mirror Image, is lost to the captains that have it as their
+/// target, as at its death (`captain_target_died`).
+/// PROVISIONAL: read on an attack captain with a next target; one with the hero as its
+/// next target only is not told.
+pub(super) fn captain_target_hidden(state: &mut super::State, hidden: u32) {
+    let groups: Vec<(i32, Vec<u32>)> = state
+        .table
+        .attack_members
+        .iter()
+        .filter(|(k, _)| state.table.attack_targets.get(k) == Some(&hidden))
+        .map(|(&k, m)| (k, m.clone()))
+        .collect();
+    captain_targets_gone(state, hidden, groups, false);
 }
 
 /// The runs of an attack captain's timer after which it drops its target, and the

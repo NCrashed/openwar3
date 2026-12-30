@@ -1191,7 +1191,7 @@ pub(super) fn constructions(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 /// `GetFilterUnit`, the owner as `GetTriggerPlayer` and the event and
 /// trigger of the thread in which the unit died; without a killing unit
 /// the filter is not called and the trigger fires.
-fn died(vm: &mut Vm, state: &Rc<RefCell<State>>, widget: u32, killer: Option<u32>) {
+pub(super) fn died(vm: &mut Vm, state: &Rc<RefCell<State>>, widget: u32, killer: Option<u32>) {
     let (registrations, owner, dying_thread) = {
         let mut state = state.borrow_mut();
         // A dead destructable blocks by its texture of death, a dead
@@ -1402,10 +1402,17 @@ pub(super) fn kill_unit(
     h: Option<u32>,
     killer: Option<u32>,
 ) {
+    let killed = unit_killed(&mut state.borrow_mut(), h, killer);
+    if let (true, Some(h)) = (killed, h) {
+        died(vm, state, h, killer);
+    }
+}
+
+/// The death of a living unit without its triggers, which `died` runs. Whether it died.
+pub(super) fn unit_killed(state: &mut State, h: Option<u32>, killer: Option<u32>) -> bool {
     let killed = {
-        let mut state = state.borrow_mut();
         let tick = state.ticks;
-        match unit_mut(&mut state, h) {
+        match unit_mut(state, h) {
             Some(unit) if unit.alive => {
                 unit.alive = false;
                 unit.died_at = Some(tick);
@@ -1431,7 +1438,7 @@ pub(super) fn kill_unit(
         // another player's (c-RXR-1: a footman killed by player 1 at
         // 11.799021).
         let paid = {
-            let s = state.borrow();
+            let s = &*state;
             let owner = s.unit(Some(h)).map(|u| u.owner);
             owner == Some(super::creeps::CREEPS)
                 && s.unit(killer)
@@ -1442,23 +1449,23 @@ pub(super) fn kill_unit(
         // player gains a kill (SPEC-0024, "Game sum G"). Mirror Image copies
         // change none.
         {
-            let mut s = state.borrow_mut();
+            let s = &mut *state;
             let dead = s
                 .unit(Some(h))
                 .filter(|u| u.illusion.is_none() && !u.raised)
                 .map(|u| (u.owner, u.type_id, u.construction.is_some()));
             let by = s.unit(killer).map(|k| k.owner);
             if let Some((owner, type_id, constructing)) = dead {
-                type_record(&mut s, owner, type_id, |q| {
+                type_record(s, owner, type_id, |q| {
                     q[if constructing { 2 } else { 4 }] -= 1;
                 });
                 if let Some(p) = by.filter(|&p| p < 12 && p != owner) {
-                    type_record(&mut s, p, type_id, |q| q[5] += 1);
+                    type_record(s, p, type_id, |q| q[5] += 1);
                 }
             }
         }
         if paid {
-            let mut s = state.borrow_mut();
+            let s = &mut *state;
             let (plus, dice, sides) = s
                 .unit(Some(h))
                 .and_then(|u| s.data.units.get(&u.type_id))
@@ -1475,30 +1482,28 @@ pub(super) fn kill_unit(
         }
         // The attackers' objects and new goals come before the death's own
         // (SPEC-0024; c-SAK-1: kobold 8 at 3185).
-        state.borrow_mut().table.dying = Some(h);
-        super::table::captain_member_target_died(&mut state.borrow_mut(), h);
-        super::table::captain_target_died(&mut state.borrow_mut(), h);
+        state.table.dying = Some(h);
+        super::table::captain_member_target_died(state, h);
+        super::table::captain_target_died(state, h);
         // Then the workers sent to repair it and the peons inside it (SPEC-0055, "The
         // burrow dies with peons inside").
-        super::repair::building_died(&mut state.borrow_mut(), h);
-        super::burrow::died(&mut state.borrow_mut(), h);
+        super::repair::building_died(state, h);
+        super::burrow::died(state, h);
         // A defense captain and the burrows that have it as their target are told
         // before the others (c-SEA-4: beetle 43808 at 256.170807).
-        let base = super::base::is_target(&state.borrow(), h);
+        let base = super::base::is_target(state, h);
         if base {
-            super::burrow::target_died(&mut state.borrow_mut(), h);
+            super::burrow::target_died(state, h);
         }
-        super::movement::target_died(&mut state.borrow_mut(), h);
-        super::table::target_died(&mut state.borrow_mut(), h);
+        super::movement::target_died(state, h);
+        super::table::target_died(state, h);
         if !base {
-            super::burrow::target_died(&mut state.borrow_mut(), h);
+            super::burrow::target_died(state, h);
         }
-        super::table::unit_died(&mut state.borrow_mut(), h);
-        super::graveyard::ended(&mut state.borrow_mut(), h);
+        super::table::unit_died(state, h);
+        super::graveyard::ended(state, h);
     }
-    if let (true, Some(h)) = (killed, h) {
-        died(vm, state, h, killer);
-    }
+    killed
 }
 
 /// `SetUnitState(u, UNIT_STATE_LIFE, life)` and `SetWidgetLife` of a unit

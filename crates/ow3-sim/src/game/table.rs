@@ -8506,9 +8506,10 @@ fn mirror_order_over(state: &mut super::State, h: u32) -> Vec<u32> {
     let (kept, walk) = entries(state, h)
         .map(|e| (std::mem::take(&mut e.order), std::mem::take(&mut e.walk)))
         .unwrap_or_default();
-    let next = state.ticks + 6;
+    // Among the walks freed there, the newest first (c-SEA-4: 121593, 121592 after 121619,
+    // 121618 of the Undead captain's step at 304.784805).
     for e in walk {
-        state.table.late_frees.push((next, e));
+        captain_late(state, e, true, 0);
     }
     kept.into_iter().rev().collect()
 }

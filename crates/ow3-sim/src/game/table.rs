@@ -16150,10 +16150,13 @@ pub(super) fn captain_agent_arrived(state: &mut super::State, key: i32) {
                 entries.captain_cleanup.insert(0, e);
                 continue;
             }
-            if let Some(entries) = entries(state, h)
-                && let Some(first) = entries.captain_cleanup.first_mut()
-            {
-                old.push(std::mem::replace(first, e));
+            if let Some(entries) = entries(state, h) {
+                match entries.captain_cleanup.first_mut() {
+                    Some(first) => old.push(std::mem::replace(first, e)),
+                    // One with no record of its own takes its first (c-SEA-4: ghoul
+                    // 43414's 120393 of 301.094912, freed at 301.470012).
+                    None => entries.captain_cleanup.push(e),
+                }
             }
         }
         // Then each such member takes the captain's target at once.

@@ -292,7 +292,8 @@ fn sent(
 /// The missiles whose turn comes in this update before a movement of count
 /// `given` (none: all that are left), the newest first.
 pub(super) fn step(state: &mut State, given: Option<u64>) {
-    if state.webs.missiles.is_empty() {
+    // Units are visited between the updates too.
+    if state.webs.missiles.is_empty() || !state.update_now {
         return;
     }
     let tick = state.ticks;

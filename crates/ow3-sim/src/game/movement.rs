@@ -9234,8 +9234,8 @@ const ANNOUNCED: f32 = 1100.0;
 /// Unit `h`, which can be attacked again, announces itself at queue time `at`
 /// (SPEC-0019, "A unit that can be attacked again"; c-SEA-4: Blademaster 43647 at
 /// 273.277649, taken by ghoul 42894, not by the five others on burrow 41919).
-/// PROVISIONAL: built for the arrival of a Town Portal, and only the members of an
-/// attack captain with a target take it; the order of the receivers is not read.
+/// PROVISIONAL: built for the arrival of a Town Portal and of Mirror
+/// Image, and only the members of an attack captain with a target take it.
 pub(super) fn announced(state: &mut State, h: u32, at: u32) {
     let Some((owner, x, y, type_id)) = state.unit(Some(h)).map(|u| (u.owner, u.x, u.y, u.type_id))
     else {
@@ -9243,7 +9243,20 @@ pub(super) fn announced(state: &mut State, h: u32, at: u32) {
     };
     let size = |state: &State, t: i32| state.data.units.get(&t).map_or(0.0, |d| real_of(d.collision));
     let own = size(state, type_id);
-    for r in state.units.clone() {
+    // Those within reach in the order of a call for help (c-SEA-4: 39515, 33702, 43329 and
+    // 43213 at 305.279769).
+    let near = state
+        .units
+        .iter()
+        .copied()
+        .filter(|&r| {
+            state.unit(Some(r)).is_some_and(|u| {
+                let (dx, dy) = (real_of(u.x) - real_of(x), real_of(u.y) - real_of(y));
+                dx * dx + dy * dy <= ANNOUNCED * ANNOUNCED
+            })
+        })
+        .collect();
+    for r in call_order(state, near) {
         let told = state.unit(Some(r)).is_some_and(|u| {
             let Some(d) = state.data.units.get(&u.type_id) else {
                 return false;
@@ -9256,7 +9269,6 @@ pub(super) fn announced(state: &mut State, h: u32, at: u32) {
                 && !d.worker
                 && !u.attack_removed
                 && enemies(state, u.owner, owner)
-                && far <= ANNOUNCED * ANNOUNCED
                 && far <= reach * reach
                 && attack_target(state, r) != Some(h)
                 && super::attack::weapon_for(state, u.type_id, Some(h)).is_some()

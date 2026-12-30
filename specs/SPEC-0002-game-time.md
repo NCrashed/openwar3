@@ -109,6 +109,29 @@ All arithmetic on timer times below is the engine arithmetic of SPEC-0004
   with the same value. Events due at 300.0 or before run first in that tick.
   Timers started before the wrap keep their moment: 0.33 s from 299.688324
   fires at 0.018311, 1.0 s from 299.144470 at 0.144470.
+- **Values stored with a time are not touched at the wrap.** Only the
+  expiries of the pending timers change (all 1484 pending ones read:
+  `e` -> `sub(e, 300.0)`), and a count of the starts over goes up by
+  one. A place with a velocity (units, captains' agents), life and mana
+  with their rates, also those of a building under construction, keep
+  their value, their time `s` and the count `n_s` that was valid at that
+  time. The time passed since `s` is worked out when the value is needed,
+  with the clock `t` and its count `n`:
+
+      d = sub(t, s)
+      if |d| < 0.0001: d = 0
+      if n != n_s: d = add(d, mul(n - n_s, 300.0))
+      value = add(stored, mul(rate, d))
+
+  The order matters for the last bits: `sub(t, s)` is rounded near -300
+  first. (`sub(t, sub(s, 300.0))` is wrong.) First movement update after
+  the wrap in `c-SEA-4`: `t` = `0x3C74570A` (0.014913), `s` =
+  `0x4395FE15` (299.985016), `d` = `0x3CF50000` (0.029907227). This gives
+  all 18 coordinates of eight Night Elf units and their captain's agent
+  to the last bit. A value written after the wrap gets `t` and `n`, so
+  its next step has equal counts. A value that is not written keeps the
+  old pair for as long as it takes (read up to 303.0). Vector
+  `c-SEA-4.start-over-300.tsv`.
 
 Constants used above, as stored in the game: 0.0001 is `0x38D1B717`,
 0.001 is `0x3A83126F` (both the nearest floats), 300.0 is `0x43960000`,

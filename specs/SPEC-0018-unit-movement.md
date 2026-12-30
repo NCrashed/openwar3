@@ -390,9 +390,10 @@ the ticks numbered as in "Phase from the start of the game", the clock
 in tick `k` is the result of `k - 1` such additions (in tick 205 it is
 `1.0199990`, in tick 301 `1.4999986`, read from memory). The elapsed
 time between two clock values is `e = sub(T1, T0)`, taken as 0 when
-`|e| < 0.0001` (`0x38D1B717`). (The clock is kept as a count of
-300-second periods plus this value; the change of period was not
-observed.)
+`|e| < 0.0001` (`0x38D1B717`). The clock is kept as a
+count of 300-second periods plus this value. When the two counts differ
+the elapsed time is `add(sub(T1, T0), 300.0)`, in this order (SPEC-0002,
+"Wrap at 300 s"; read in `c-SEA-4` at 300.014913).
 
 **Units of storage.** The game keeps positions and velocities in cells
 of 32 world units (position relative to the lower left corner, divided

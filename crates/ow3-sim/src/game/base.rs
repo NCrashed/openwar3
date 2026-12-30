@@ -14,7 +14,7 @@ const SERIOUS: i32 = 8;
 const LIFE_PART: f32 = 0.6;
 /// The attack captain goes with this many members, or this near its home.
 const ATTACK_MEMBERS: usize = 3;
-const HOME_RANGE: f32 = 500.0;
+const HOME_RANGE: f32 = 710.633_5;
 /// The speed of an agent without members: 0.49 cells per update.
 const FREE_SPEED: f32 = 522.6667;
 /// The range of a call for help, before the collision size of the reached unit.
@@ -221,7 +221,7 @@ pub(super) fn agent_arrived(state: &mut State, player: i32) -> bool {
     let pair = state.table.attack_pairs.remove(&player);
     let gone: Vec<u32> = walk.into_iter().chain(pair).flatten().collect();
     let put = home_tried(state, player);
-    table::captain_retreats_end(state, Some(player));
+    table::captain_retreats_end(state, Some(player), None);
     // Among the walks freed there, the newest first.
     state.table.cluster_walks.extend(gone.iter().copied());
     for e in gone.into_iter().rev() {

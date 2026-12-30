@@ -50,6 +50,8 @@ const LONG_SEARCH: u32 = 64;
 const HOLD: u64 = 60;
 /// Iterations of local searches per window (SPEC-0021).
 const BUDGET: u32 = 1100;
+/// The longest time between two updates of a walker, in ticks.
+const QUEUED: u64 = 7;
 /// Iterations of the first high-level searches of the gathering walks' new
 /// paths (SPEC-0021, "High-level budgets": the 2000 / 300 table).
 const HIGH_BUDGET: u32 = 300;
@@ -204,7 +206,7 @@ pub enum Steer {
 }
 
 /// The iterations local searches used in the current window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Budget {
     window: u64,
     /// By the field of the searching unit's path (`move_kind`, its owner):
@@ -223,9 +225,37 @@ pub struct Budget {
     /// table), the melee AI captains' own agents' too
     /// (`captain_search_waits`).
     window_high: [u32; 16],
+    /// The walkers refused a local search, by the same field, in the order of their
+    /// refusals, each with the tick it last asked at.
+    queue: [Vec<(u32, u64)>; 16],
 }
 
 impl Budget {
+    /// Whether walker `h` may make its local search at `tick`: with the table not used
+    /// up and nobody in the queue before it (SPEC-0021, "The queue holds back new
+    /// searches too"; c-SEA-4: ghoul 41748 refused at 298.577271 with the table at 0,
+    /// ghoul 43414 of 298.547424 before it).
+    /// A walker in the queue asks at every update; one that did not is out of it.
+    /// PROVISIONAL: what takes a path out of the queue is not read.
+    fn open_to(&self, kind: usize, h: u32, tick: u64) -> bool {
+        let first = self.queue[kind].iter().find(|q| q.1 + QUEUED >= tick);
+        self.used[kind] <= BUDGET && first.is_none_or(|q| q.0 == h)
+    }
+
+    /// Walker `h` asks for its local search: whether it makes it, else it is in the queue.
+    fn asked(&mut self, kind: usize, h: u32, tick: u64) -> bool {
+        let open = self.open_to(kind, h, tick);
+        let queue = &mut self.queue[kind];
+        queue.retain(|q| q.1 + QUEUED >= tick && !(open && q.0 == h));
+        if !open {
+            match queue.iter_mut().find(|q| q.0 == h) {
+                Some(q) => q.1 = tick,
+                None => queue.push((h, tick)),
+            }
+        }
+        open
+    }
+
     /// The local count starts again before every second update cycle, those
     /// with an odd number (SPEC-0021, "The window is two update cycles"), the
     /// high-level ones before every third and fourth ("Windows of the
@@ -1863,7 +1893,7 @@ fn decide(
     if follow.own_list
         && follow.next == Next::Search
         && tick >= follow.hold_until
-        && shared.budget.used[usize::from(shared.kind & 0xF)] <= BUDGET
+        && shared.budget.open_to(usize::from(shared.kind & 0xF), walker.handle, tick)
     {
         follow.own_list = false;
         if let Some(found) = path::high_level(grid, at, follow.stop_at.unwrap_or(order), class) {
@@ -1894,7 +1924,7 @@ fn decide(
             }
             return Steer::Stand(held_toward);
         }
-        if shared.budget.used[usize::from(shared.kind & 0xF)] > BUDGET {
+        if !shared.budget.asked(usize::from(shared.kind & 0xF), walker.handle, tick) {
             // Queued for a later window, without the hold.
             follow.hold_until = 0;
             return Steer::Stand(held_toward);
@@ -3378,17 +3408,13 @@ pub(super) fn agents_before_groups(state: &State) -> Vec<i32> {
 /// (SPEC-0027, "Update order"; c-SEA-4: the Undead agent before all its members
 /// from 201.47, and with a walk of 254.998764 before those of 254.429947 at
 /// 257.175629). A group order counts the agent's walk before its members' ones, so
-/// it steps after them there, with the others that have no member on an older walk.
+/// it steps after them there, but before the older walks of others (SPEC-0021, "The
+/// queue holds back new searches too"; c-SEA-4: the Orc agent before peon 43261 at
+/// 295.697113).
 pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
     let mut early: Vec<(u64, i32)> = state
         .captain_agents
         .iter()
-        .filter(|(key, agent)| {
-            let members = state.table.captain_members.get(key).into_iter().flatten();
-            members
-                .filter_map(|&h| state.unit(Some(h)).and_then(|u| u.movement))
-                .any(|m| m.given <= agent.given)
-        })
         .map(|(&key, agent)| (agent.given, key))
         .collect();
     early.sort_by_key(|&(given, key)| (std::cmp::Reverse(given), key));
@@ -3616,7 +3642,11 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         // 207.018539, to (5936, -8144)). So it does with its player's local
         // table used up (c-SEA-4: the Undead agent after its seven members'
         // searches of 217.516708, its own at 217.581573).
-        if state.ticks < agent.hold_until || state.budget.used[kind] > BUDGET {
+        // One that stands at its goal asks for no search (c-SEA-4: the Orc defense agent
+        // at its home at 295.637421).
+        if state.ticks < agent.hold_until
+            || !close(at, to_cells(goal)) && !state.budget.asked(kind, agent.handle, state.ticks)
+        {
             agent.reblocked = reblocked;
             let velocity = std::mem::take(&mut agent.velocity);
             agent.heading = agent_turn(agent, velocity, to_world(w));

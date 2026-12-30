@@ -4672,8 +4672,8 @@ pub(super) fn beetles_arm(state: &mut State, h: u32) {
 /// (SPEC-0041, "Carrion beetles: the automatic cast"; c-SEA-4: the Crypt
 /// Lord on 35748's corpse at 181.062515).
 /// PROVISIONAL: a corpse counts from its unit's death time after the death
-/// (35748 not found 0.5 s after it, found 3.5 s after); the nearest within
-/// the cast range is taken; the hero states that block it are not done.
+/// (35748 not found 0.5 s after it, found 3.5 s after); the hero states and orders
+/// that block it and the limit of 5 beetles are not done.
 pub(super) fn beetle_checks_due(state: &mut State, before: Option<u32>) {
     let end = add(state.move_clock, crate::timers::TICK);
     let mut due: Vec<(u32, u32)> = state
@@ -4694,8 +4694,15 @@ pub(super) fn beetle_checks_due(state: &mut State, before: Option<u32>) {
         if !state.unit(Some(h)).is_some_and(|u| u.alive) {
             continue;
         }
+        // It looks as far as it does for enemies, at least 600, to the corpse's edge
+        // (c-SEA-4: none at 304.219846, ghoul 42894's 869.6 away).
+        let range = state
+            .unit(Some(h))
+            .and_then(|u| state.data.units.get(&u.type_id))
+            .map_or(0.0, |d| f32::from_bits(d.acquire))
+            .max(LEAST_CORPSE_RANGE);
         let corpse = ready(state, h, ability, level)
-            .then(|| corpse_for(state, h, numbers(state, ability, level).range, false))
+            .then(|| corpse_for(state, h, range.to_bits(), false))
             .flatten();
         let Some(corpse) = corpse else {
             state.beetle_checks.insert(h, add(q, 3.0f32.to_bits()));
@@ -4730,10 +4737,15 @@ pub(super) fn beetle_checks_due(state: &mut State, before: Option<u32>) {
     }
 }
 
+/// The least range in which the automatic Carrion Beetles of a computer player's hero
+/// look for a corpse.
+const LEAST_CORPSE_RANGE: f32 = 600.0;
+
 /// The order of Carrion Beetles (`carrionscarabs`).
 const BEETLES_ORDER: i32 = 852_551;
 
-/// The corpse nearest to hero `h` within `range` that its check can take:
+/// The corpse nearest to hero `h` within `range` that its check can take (to the corpse's
+/// edge for the beetles, `skip_targeted` false):
 /// a dead unit, not a hero nor a building, its body still there and its
 /// death time over.
 fn corpse_for(state: &State, h: u32, range: u32, skip_targeted: bool) -> Option<u32> {
@@ -4767,6 +4779,8 @@ fn corpse_for(state: &State, h: u32, range: u32, skip_targeted: bool) -> Option<
             let over = since + super::attack::ticks(d.death_time) <= tick;
             let (dx, dy) = (f32::from_bits(t.x) - x, f32::from_bits(t.y) - y);
             let far = dx * dx + dy * dy;
+            let edge = if skip_targeted { 0.0 } else { f32::from_bits(d.collision) };
+            let reach = reach + edge;
             (!t.alive
                 && !is_hero(t.type_id)
                 && !d.building

@@ -7220,9 +7220,12 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
                 // Blademaster at his point in 1573).
                 // A move of its own, as a creep's return home, too (2616).
                 let attack_move = u.attack_move.take().is_some();
+                let ai_move = u.entries.ai_move == Some(m.given);
                 let strays = attack_move && super::table::captain_member_strays(state, h);
                 let defender = super::table::defender_strays(state, h);
-                if m.order_id == ORDER_MOVE {
+                // The AI's own move (851988) holds nothing at its end (SPEC-0019, "A
+                // move order holds a ranged attack for 0.5 s").
+                if m.order_id == ORDER_MOVE && !ai_move {
                     let q = state.update_time;
                     move_hold(state, h, q);
                 }
@@ -7404,7 +7407,7 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
                 if let Some(walk) = state.table.agent_walks.remove(&k) {
                     state.table.agent_walks_gone.push((k, walk));
                 }
-                super::table::captain_retreats_end(state, Some(k));
+                super::table::captain_retreats_end(state, Some(k), None);
             }
         }
     }
@@ -8962,7 +8965,6 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             }
             // A member of an attack captain's group tells its captain, after its own
             // records and before the next check.
-            // PROVISIONAL: the captain near its home while it retreats is not built.
             let key = super::table::captain_key(state, h).filter(|k| {
                 *k >= super::table::ATTACK_CAPTAIN
                     && state.table.attack_members.get(k).is_some_and(|m| m.contains(&h))
@@ -9929,6 +9931,8 @@ fn captain_call_step(state: &mut State, key: i32, attacker: u32, at: u32) {
     if super::table::captain_flees(state, key, at) {
         return;
     }
+    // On its way home and there already, with half its members inside, it takes the enemy.
+    super::table::captain_retreats_end(state, Some(key), Some(at));
     state.table.attack_offered.remove(&(key, attacker));
     if super::table::captain_enemy_step(state, key, attacker, at)
         && let Some(point) = position_of(state, attacker)
@@ -11751,16 +11755,22 @@ pub(super) fn attack_given_up(state: &mut State, h: u32) {
     }
 }
 
-/// The AI move (851988) of unit `h` to `place`. One that is on such a move already gets no
-/// hold of its ranged attack, one that stands or walks to the captain unit does (c-SEA-4:
-/// headhunter 40122 at 304.224846, against 300.536835; archer 40021 at 308.000000).
-/// PROVISIONAL: read on these orders' cooldowns.
-fn ai_move_ordered(state: &mut State, h: u32, place: [u32; 2]) {
+/// The AI move (851988) of unit `h` to `place`. It holds its ranged attack unless the unit
+/// is on this very order already or keeps its own checks for enemies on it (SPEC-0019, "A
+/// move order holds a ranged attack for 0.5 s"; c-SEA-4: archer 40021 at 308.000000, seven
+/// others with the order to the same point without).
+fn ai_move_ordered(state: &mut State, h: u32, place: [u32; 2], hold: bool) {
     let again = !state.captain_walkers.contains_key(&h)
         && state.unit(Some(h)).is_some_and(|u| {
-            u.entries.ai_move.is_some() && u.entries.ai_move == u.movement.map(|m| m.given)
+            u.entries.ai_move.is_some()
+                && u.movement.is_some_and(|m| {
+                    u.entries.ai_move == Some(m.given) && m.target == place
+                })
         });
-    order_held(state, h, Order::Point, ORDER_MOVE, place, !again);
+    let checks = state.unit(Some(h)).is_some_and(|u| {
+        (u.illusion.is_some() || !crate::data::is_hero(u.type_id)) && real_of(u.mana.value()) > 0.0
+    });
+    order_held(state, h, Order::Point, ORDER_MOVE, place, hold && !again && !checks);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((851_988, state.ticks));
         u.entries.ai_move = u.movement.map(|m| m.given);
@@ -11774,7 +11784,15 @@ fn ai_move_ordered(state: &mut State, h: u32, place: [u32; 2]) {
 /// searched at 80.004242).
 ///
 /// PROVISIONAL: read on this one.
-pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32; 2]) {
+/// With `attack` the order is the captain's attack-move (851983), which holds no ranged
+/// attack (SPEC-0019; c-SEA-4: headhunter 40122 at 304.224846).
+pub(super) fn captain_reordered(
+    state: &mut State,
+    h: u32,
+    at: u32,
+    target: [u32; 2],
+    attack: bool,
+) {
     // A walking one stops at the order time; its next update searches,
     // turns to the path's first aim and sets its velocity, with no step
     // (c-SEA-4: footman 43219 at 151.010010; c-SEA-2: the footman at
@@ -11783,7 +11801,7 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
     state.ai_heroes_held.remove(&h);
     // Its walk's records are the order's own (`table::ai_captain_reorders`).
     state.ai_path_priority.insert(h);
-    ai_move_ordered(state, h, target);
+    ai_move_ordered(state, h, target, !attack);
     // A standing member takes it at this tick's update (c-SEA-2: the
     // footman 11951 searching at 119.002808).
     ordered_before_update(state, h);
@@ -13240,7 +13258,7 @@ pub(super) fn captain_home_move(state: &mut State, h: u32, home: [u32; 2]) {
 pub(super) fn captain_ai_move(state: &mut State, h: u32, place: [u32; 2]) {
     freeze(state, h);
     state.ai_path_priority.insert(h);
-    ai_move_ordered(state, h, place);
+    ai_move_ordered(state, h, place, true);
 }
 
 /// Unit `h`'s walk made during the cluster pass: its first update with the

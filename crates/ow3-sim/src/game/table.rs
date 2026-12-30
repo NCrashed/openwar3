@@ -151,6 +151,8 @@ pub struct ObjectTable {
     /// and counted (`ai_captain_checks`).
     pub captain_clock: u32,
     pub captain_in_range: std::collections::BTreeSet<u32>,
+    /// The captains some member of which came into the inner range at this whole second.
+    pub captains_entered: std::collections::BTreeSet<i32>,
     /// The members found by the inner (false) and the outer check of each captain, in
     /// the order of its reports (`captain_listed`).
     pub captain_lists: std::collections::BTreeMap<(i32, bool), Vec<u32>>,
@@ -483,6 +485,7 @@ impl ObjectTable {
             ai_captain_moves: Vec::new(),
             captain_clock: 0,
             captain_in_range: Default::default(),
+            captains_entered: Default::default(),
             captain_lists: Default::default(),
             unit_squares: Default::default(),
             square_entries: 0,
@@ -4409,7 +4412,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             }
             let captain = captain_point(state, captain_key(state, h).unwrap_or(-1));
             if let Some(captain) = captain {
-                super::movement::captain_reordered(state, h, at, captain);
+                super::movement::captain_reordered(state, h, at, captain, on_target);
                 if mana {
                     super::movement::move_checks_start(state, h);
                 }
@@ -5981,7 +5984,7 @@ pub(super) fn recycled_guards_arrived(state: &mut super::State) {
             .copied();
         if let Some(captain) = captain {
             let at = state.timers.time();
-            super::movement::captain_reordered(state, h, at, captain);
+            super::movement::captain_reordered(state, h, at, captain, false);
         }
     }
 }
@@ -12477,7 +12480,7 @@ fn captain_member_sent(
             super::movement::ordered_before_update(state, h);
         }
     } else {
-        super::movement::captain_reordered(state, h, at, place);
+        super::movement::captain_reordered(state, h, at, place, false);
     }
     if left && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((super::movement::ORDER_MOVE, state.ticks));
@@ -12593,6 +12596,7 @@ fn ai_captain_checks(state: &mut super::State, next: u32) {
             let was = state.table.captain_in_range.contains(&h);
             if inside && (!was || changed) {
                 newly |= state.table.captain_counted.insert(h);
+                state.table.captains_entered.insert(owner);
                 reports.push((h, true));
             }
             if inside {
@@ -13789,9 +13793,30 @@ pub(super) fn captain_home(state: &super::State, key: i32) -> Option<[u32; 2]> {
     captain_attack_home(state, key - ATTACK_CAPTAIN)
 }
 
-/// The test of the captains on their way home, at a whole second (the inner
-/// checks), at a home order and at a captain's arrival (`only` it): at home
-/// (within 500) with at least half their members, rounded down, inside
+/// The square of the distance from its home up to which a captain is at home,
+/// 2 * 500^2 + 5000 (SPEC-0027, "The retreat state": 710.63).
+pub(super) const AT_HOME_SQUARED: f32 = 505_000.0;
+
+/// Whether the agent of captain `key`, at its place at `at` (that of its last update
+/// without one), is at its home.
+pub(super) fn captain_at_home(state: &super::State, key: i32, at: Option<u32>) -> bool {
+    let min = [state.world_bounds[0], state.world_bounds[1]];
+    let (Some(home), Some(agent)) = (captain_home(state, key), state.captain_agents.get(&key))
+    else {
+        return false;
+    };
+    let place = super::movement::absolute(at.map_or(agent.origin, |t| agent.place_at(t)), min);
+    let (dx, dy) = (
+        f32::from_bits(place[0]) - f32::from_bits(home[0]),
+        f32::from_bits(place[1]) - f32::from_bits(home[1]),
+    );
+    dx * dx + dy * dy <= AT_HOME_SQUARED
+}
+
+/// The test of the captains on their way home, at a whole second when a member came
+/// into the inner range, at a home order, at a captain's arrival (`only` it) and at a
+/// member's call at `at` (c-SEA-4: the Orc one at 307.739591, 599.7 from its home): at home
+/// with at least half their members, rounded down, inside
 /// the inner range, the retreat ends (SPEC-0027, "The retreat state"; c-SEA-4:
 /// the Undead captain at 194.000000, the Crypt Lord inside, one of 3).
 /// The members inside are those of the last inner check, wherever they stand
@@ -13800,32 +13825,26 @@ pub(super) fn captain_home(state: &super::State, key: i32) -> Option<[u32; 2]> {
 /// PROVISIONAL: no siege unit is left out of the count.
 /// Members count to the edge of the captain's checks (c-SEA-4: the Human
 /// captain's at 220.000000, footman 41519 926 away with a range of 900).
-pub(super) fn captain_retreats_end(state: &mut super::State, only: Option<i32>) {
-    let min = [state.world_bounds[0], state.world_bounds[1]];
-    let near = |a: [u32; 2], b: [u32; 2], range: f32| {
-        let (dx, dy) = (
-            f32::from_bits(a[0]) - f32::from_bits(b[0]),
-            f32::from_bits(a[1]) - f32::from_bits(b[1]),
-        );
-        dx * dx + dy * dy <= range * range
-    };
+pub(super) fn captain_retreats_end(
+    state: &mut super::State,
+    only: Option<i32>,
+    at: Option<u32>,
+) {
     let ended: Vec<i32> = state
         .captains_retreating
         .iter()
         .filter(|&&key| only.is_none_or(|k| k == key))
         .filter(|&&key| {
-            let Some(agent) = state.captain_agents.get(&key) else {
+            if !state.captain_agents.contains_key(&key) {
                 return true;
-            };
-            let at = super::movement::absolute(agent.origin, min);
-            let home = captain_home(state, key);
+            }
             let members = state.table.captain_members.get(&key).map_or(0, |m| m.len());
             let inside = state.table.captain_members.get(&key).map_or(0, |m| {
                 m.iter()
                     .filter(|h| state.table.captain_in_range.contains(h))
                     .count()
             });
-            home.is_some_and(|h| near(at, h, 500.0)) && inside >= members / 2
+            captain_at_home(state, key, at) && inside >= members / 2
         })
         .copied()
         .collect();
@@ -13970,7 +13989,7 @@ pub(super) fn captain_idle_called(state: &mut super::State, second: u32) {
 }
 
 /// The own 1.0 s timers of the attack captains on their way home, at whole
-/// second `second`: while one is more than 500 from its home, each member
+/// second `second`: while one is not at its home, each member
 /// without an order gets `move` on the captain unit (SPEC-0027, "Idle members
 /// on the captain's own 1.0 s timer"; c-SEA-4: beetle 39552 at 241.995804,
 /// 100860 .. 100876).
@@ -13992,7 +14011,7 @@ pub(super) fn captain_idle_called_home(state: &mut super::State, second: u32) {
             f32::from_bits(place[0]) - f32::from_bits(home[0]),
             f32::from_bits(place[1]) - f32::from_bits(home[1]),
         );
-        if dx * dx + dy * dy <= 500.0 * 500.0 {
+        if dx * dx + dy * dy <= AT_HOME_SQUARED {
             continue;
         }
         for h in state.table.captain_members.get(&key).cloned().unwrap_or_default() {
@@ -14153,7 +14172,11 @@ fn captain_strays(state: &mut super::State) {
 /// outer checks of the captains on their way home.
 pub(super) fn captain_home_checks(state: &mut super::State, second: u32) {
     if f32::from_bits(second).fract() == 0.0 {
-        captain_retreats_end(state, None);
+        // Only a member coming in ends one (c-SEA-4: the Orc captain, 485.8 from its home
+        // with 5 of 5 inside at 312.0, still retreating at 312.643793).
+        for key in std::mem::take(&mut state.table.captains_entered) {
+            captain_retreats_end(state, Some(key), Some(second));
+        }
         captain_strays(state);
     }
 }
@@ -14307,7 +14330,7 @@ fn captain_meets_hall(state: &mut super::State, key: i32, place: [u32; 2]) {
         f32::from_bits(place[0]) - f32::from_bits(home[0]),
         f32::from_bits(place[1]) - f32::from_bits(home[1]),
     );
-    if dx * dx + dy * dy <= 500.0 * 500.0 {
+    if dx * dx + dy * dy <= AT_HOME_SQUARED {
         return;
     }
     if key < ATTACK_CAPTAIN {
@@ -14472,7 +14495,7 @@ pub(super) fn captain_flees(state: &mut super::State, key: i32, at: u32) -> bool
         f32::from_bits(from[0]) - f32::from_bits(home[0]),
         f32::from_bits(from[1]) - f32::from_bits(home[1]),
     );
-    if dx * dx + dy * dy <= 500.0 * 500.0 {
+    if dx * dx + dy * dy <= AT_HOME_SQUARED {
         return false;
     }
     state.table.attack_targets.remove(&key);
@@ -16545,7 +16568,7 @@ pub(super) fn portal_order_starts(state: &mut super::State, h: u32) {
     let tick = state.table.now;
     let kept = state.table.take_n(tick, 5 + usize::from(left), "captain call: kept");
     let transient = state.table.take_n(tick, 6, "captain call");
-    super::movement::captain_reordered(state, h, clock, place);
+    super::movement::captain_reordered(state, h, clock, place, false);
     if left && let Some(super::Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((super::movement::ORDER_MOVE, state.ticks));
     }
@@ -18222,7 +18245,7 @@ fn captain_targets_gone(
                 let near = captain_outer(state, key, inner);
                 captain_outer_listed(state, key, inner);
                 state.captain_outer_seen.insert(key, near);
-                captain_retreats_end(state, Some(key));
+                captain_retreats_end(state, Some(key), None);
             }
             // Its agent walks home too, at 500 (c-SEA-4: from 188.756516), and
             // its arrival posts no event.

@@ -751,8 +751,20 @@ pub(super) fn next_given(state: &mut State, h: u32) -> u64 {
 /// Gives unit `h` an order towards `target`; false for a unit that cannot
 /// follow it. A unit that is moving takes the order at its next update.
 fn order(state: &mut State, h: u32, order: Order, order_id: i32, target: [u32; 2]) -> bool {
+    order_held(state, h, order, order_id, target, true)
+}
+
+/// The same; without `hold` a move leaves the cooldown of a ranged attack alone.
+fn order_held(
+    state: &mut State,
+    h: u32,
+    order: Order,
+    order_id: i32,
+    target: [u32; 2],
+    hold: bool,
+) -> bool {
     let taken = order_given(state, h, order, order_id, target);
-    if taken && order_id == ORDER_MOVE {
+    if taken && hold && order_id == ORDER_MOVE {
         let q = state.event_time.unwrap_or_else(|| state.timers.time());
         move_hold(state, h, q);
     }
@@ -11739,6 +11751,22 @@ pub(super) fn attack_given_up(state: &mut State, h: u32) {
     }
 }
 
+/// The AI move (851988) of unit `h` to `place`. One that is on such a move already gets no
+/// hold of its ranged attack, one that stands or walks to the captain unit does (c-SEA-4:
+/// headhunter 40122 at 304.224846, against 300.536835; archer 40021 at 308.000000).
+/// PROVISIONAL: read on these orders' cooldowns.
+fn ai_move_ordered(state: &mut State, h: u32, place: [u32; 2]) {
+    let again = !state.captain_walkers.contains_key(&h)
+        && state.unit(Some(h)).is_some_and(|u| {
+            u.entries.ai_move.is_some() && u.entries.ai_move == u.movement.map(|m| m.given)
+        });
+    order_held(state, h, Order::Point, ORDER_MOVE, place, !again);
+    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+        u.shown_order = Some((851_988, state.ticks));
+        u.entries.ai_move = u.movement.map(|m| m.given);
+    }
+}
+
 /// The melee AI orders unit `h` to its captain's place `target` again at
 /// queue time `at`, between the unit's updates: it moves on by its velocity
 /// to `at`, stops there and searches at its next update; its order shown is
@@ -11755,11 +11783,7 @@ pub(super) fn captain_reordered(state: &mut State, h: u32, at: u32, target: [u32
     state.ai_heroes_held.remove(&h);
     // Its walk's records are the order's own (`table::ai_captain_reorders`).
     state.ai_path_priority.insert(h);
-    order(state, h, Order::Point, ORDER_MOVE, target);
-    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
-        u.shown_order = Some((851_988, state.ticks));
-        u.entries.ai_move = u.movement.map(|m| m.given);
-    }
+    ai_move_ordered(state, h, target);
     // A standing member takes it at this tick's update (c-SEA-2: the
     // footman 11951 searching at 119.002808).
     ordered_before_update(state, h);
@@ -13216,11 +13240,7 @@ pub(super) fn captain_home_move(state: &mut State, h: u32, home: [u32; 2]) {
 pub(super) fn captain_ai_move(state: &mut State, h: u32, place: [u32; 2]) {
     freeze(state, h);
     state.ai_path_priority.insert(h);
-    order(state, h, Order::Point, ORDER_MOVE, place);
-    if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
-        u.shown_order = Some((851_988, state.ticks));
-        u.entries.ai_move = u.movement.map(|m| m.given);
-    }
+    ai_move_ordered(state, h, place);
 }
 
 /// Unit `h`'s walk made during the cluster pass: its first update with the

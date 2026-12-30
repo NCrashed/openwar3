@@ -1821,18 +1821,32 @@ to Blood Mage 42608, which was on its own move away from a hit (851986
 to another point): no record, its waiting order stays.
 
 **A member without an order.** When a member's order ends and no other
-order follows:
+order follows, the first rule that fits is taken:
 
-1. not inside the inner range: `move` (851986) to the captain unit
-   (beetle 193.671295, Blood Mage 198.800629);
+1. not inside the inner range: `move` (851986) to the captain unit,
+   whatever the captain does and whether or not it has a target (beetle
+   193.671295, captain without a target; Blood Mage 198.800629, captain
+   with the target 36720);
 2. inside, and the captain has a target: the attack order (851983) to
    the target's place, then the target is offered to it. A member whose
    life is 100 or less gets nothing (55 and 95.36 at 232.360840); one
    that is attacking already gets the offer only (rule read);
 3. inside, no target, the captain not yet at the place it was sent to:
-   the captain's last kind of order (here `move`) on the captain unit
-   (Blood Mage 204.498779);
+   the captain's last kind of order on the captain unit: `move` for a
+   captain sent home (Blood Mage 204.498779; most likely beetle 43808 at
+   250.428268, about 650 from the captain), 851988 for one sent to
+   attack (archer 40021 at 306.764662 and 309.314352);
 4. inside, no target, the captain there: nothing.
+
+"Inside" is what the last inner check (whole seconds) found; the
+distance at the moment of the order is not looked at. Archer 40021 at
+306.764662 is 1144.9 from the captain's agent, but was 979.1 away at the
+check of 306.0 (range 1000), so rule 3 applies. Rule read, not seen: the
+four siege units (`hmtm`, `ocat`, `umtw`, `ebal`) always count as inside
+here. "Has a target" means the captain's own target (the one its checks
+and calls for help set, `c-SEA-4.captain-targets-0-260.tsv`). The unit
+given by `AttackMoveKill` is not one: in both archer cases it is 39366,
+and the captain has no target.
 
 **Idle members on the captain's own 1.0 s timer.** The rules above run
 once, when the order ends. Besides them, each run of the captain's own
@@ -2480,9 +2494,16 @@ Its life is then below 100, so the captain gives no attack: the captain's own
 walks until 249.540115, when the net of troll 39946 holds it for 10.0 s.
 
 The number of moves away before the end, the captain's target and hits
-during the move play no part. The two endings belong to the move order
-itself, so a move order given for another reason most likely ends the
-same two ways (not read).
+during the move play no part. The two endings belong to the walk of the
+order, whoever gave it. Seen for an AI move (851988) to a place in the
+formation: archer 40021 gives up at 306.764662 and 309.314352, and the
+captain orders it twice in the tick, by the rules of "A member without an
+order" (851988 on the captain unit). 37 records in the same order and
+with the same free times as at 184.729889, with other kinds at six
+places (vector `c-SEA-4.records-306.764662.tsv`). Read, not seen: an
+order to board or to load (852043, 852046) is not taken away by the
+giving up. A unit that gives up while it has an attack target may first
+look for another enemy near it (not read further).
 
 Cases in `c-SEA-4`:
 

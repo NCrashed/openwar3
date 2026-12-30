@@ -7791,6 +7791,11 @@ fn ends_before(state: &mut State, until: Option<u32>, first: bool, check: Option
         };
         if timed && !made {
             super::table::walk_made_at_order(state, h);
+            // It is the unit's own, no longer its group's (c-SEA-4: image 37960's
+            // 119857, 119858 of 299.288605, freed at 300.884912).
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
+                u.entries.group_walk = false;
+            }
         }
     }
 }
@@ -10871,8 +10876,7 @@ pub(super) fn cooldown_expiries(state: &mut State, until: Option<u32>) {
                 state.table_at(end);
                 super::table::walk_made_at_order(state, h);
                 state.table.now = state.ticks;
-                // It is the unit's own, no longer its group's (c-SEA-4: image 37960's
-                // 119857, 119858 of 299.288605, freed at 300.884912).
+                // It is the unit's own, no longer its group's.
                 if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
                     u.entries.group_walk = false;
                 }

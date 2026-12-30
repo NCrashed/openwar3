@@ -103,6 +103,10 @@ player; vector `c-SEA-4.member-calls-170-200.tsv`). Partial.
   captain's switch, or both), the tests (mana, cooldown, the number of
   enemies in the area) and the choice of the point beyond "the
   attacker's position" were not read.
+- The same check orders the items of computer heroes. There an ability
+  or item in need of a use starts it with a request, and a request within
+  1.0 s of the last one is dropped (SPEC-0027, "Computer heroes use a
+  healing salve"). Most likely this holds for the spells too.
 - The creeps' (player 12) computer AI ran the same check at 171.5,
   182.0, 185.0, 188.0 and 189.5 and ordered nothing. The other computer
   heroes (Crypt Lord, Blademaster, Priestess of the Moon) got no such

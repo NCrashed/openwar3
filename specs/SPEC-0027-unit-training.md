@@ -2411,6 +2411,71 @@ hero) stood at (10927.71, 5879.20), about 188 from it, with free slots.
   step gives that attack order was not read (most likely the captain's
   group attack).
 
+#### Computer heroes use a healing salve
+
+Read in `c-SEA-4` (Orc, Blademaster 43647, item `hslv`, ability `AIrl`;
+vector `c-SEA-4.hero-item-uses-0-330.tsv`). Six uses in 0 .. 330, all on
+himself and all after a group order. Rules marked (read) have no case.
+
+**Who asks.** The item itself tests a unit in need, and on success leaves a
+request with the computer player. The tests run
+
+- after the captain's group order has gone to all members, for each member;
+- at a hit on the hero or on a friend, at calls for help and reports, and
+  at a periodic report every 2.0 s. None of these led to a use here.
+
+**Tests**, all needed:
+
+1. The holder has no order, or its order is 851983 or 851988. With `move`
+   (851986, the captain's retreat) the salve is not considered.
+2. The unit is a friend or the holder, is a legal target and does not have
+   the salve's buff.
+3. It misses at least 400 life (`DataA`), or it misses at least 50 and has
+   at most 200 life.
+4. It has no attack target. This belongs to effects that a fight ends
+   (`DataE` = 1). At a new group order the old target has just been
+   cleared, which is why the uses follow group orders.
+5. The player's last accepted request is at least 1.0 s old. Refused at
+   0.630, 0.720 and 0.750 s. Other AI options give 3.0 s or no gap (read).
+
+Enemies near are not tested.
+
+**The order.** An accepted request starts the check of the computer player
+that also orders hero spells (SPEC-0039), 0.001 s later on the queue clock.
+When that is still inside the current update the order has the same world
+time as the request (308.984407), otherwise that of the next event time
+(307.739591 -> 307.744591). The check gives, in one event:
+
+1. 852008 + the slot (852008 = first slot) on the unit. The use is complete
+   at once: buff on, one charge gone, item gone with its last charge.
+2. 851974 behind it. It starts when the use ends and leaves the hero without
+   an order.
+3. The captain meets a member without an order and gives it 851983 to the
+   captain's point again. Its offer of the target is refused, because the
+   hero still holds 851974 at that moment.
+
+So the hero has no attack target, and a new walk. Its own check finds a
+target 0.01 s later (307.754590, 308.994406).
+
+**The buff** (`BIrl`): 400 life in 45 s, given in steps of 1.0 s, the first
+1.0 s after the use. A hit on the unit removes it. In the five uses with a
+known end it lasted 0.270 .. 0.940 s, so it healed nothing; the hero's life
+shows only its own regeneration.
+
+**Records** of the use at 307.744591: item order 122926 .. 122938, buff
+122939, 851974 122940 and 122941, the new 851983 122942 .. 122953, its walk
+122954 .. 122956. At 308.984407 the same in the same order: 123516 .. 123528,
+123529, 123530 and 123531, 123532 .. 123543, 123544 .. 123546.
+
+- Freed at once: 122954 (123544).
+- Freed 0.0001 s later: the item order, the parts of 851974, the last six of
+  851983 (122948 .. 122953; 123538 .. 123543), and the attack order of the
+  group order that the use replaced.
+- Kept: the buff until it is removed, and the first six of 851983 (122942 ..
+  122947; 123532 .. 123537) until that order ends. Both went at the next hit,
+  which removed the buff and started a retreat.
+- The walk's two records live until the walk is replaced.
+
 #### Computer units moving away when hit
 
 A unit of a computer player that takes damage from an enemy may be

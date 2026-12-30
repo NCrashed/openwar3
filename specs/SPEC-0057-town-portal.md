@@ -8,7 +8,9 @@ analysts: ["analyst workspace (replay c-SEA-4 read in the running game)"]
 
 ## Behaviour
 
-The item `stwp` has the ability `AItp`. Order 852008. One case was read in the
+The item `stwp` has the ability `AItp`. Order 852008, which is the use of the
+item in the first slot, whatever the item (another item: "Computer heroes use a
+healing salve", SPEC-0027). One case was read in the
 running game: `c-SEA-4`, Blademaster 43647, ordered at 268.119232 on Great Hall
 42305 at (8768, 8640), arriving at 273.277649. "Read" below marks a rule taken
 from the game without a case.

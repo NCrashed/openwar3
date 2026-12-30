@@ -460,6 +460,36 @@ the local search is refused: 41748 had a wait of 5 updates since 298.547424, is
 refused at 298.577271 (stands, turned to its goal), searches at 298.607117, and
 its look-ahead then sets a new wait of 5 updates for 33702.
 
+Captains' movement agents ask and queue like units of their player. They are
+handled by the age of their walk like any other walk, not after the units. A
+second case, Orc player of `c-SEA-4` after the group order of 295.622498, in
+the order of handling (newest walk first), local table before -> after:
+
+| Update | Path | Local search | Table |
+|---|---|---|---|
+| 295.637421 (2nd of its window) | 40122 | 701 | 0 -> 701 |
+| | defense captain's agent | none: its goal is the place where it stands | 701 |
+| | 37960, 38423, 43593, 43590, 38455 | 24, 136, 169, 53, 27 | 701 -> 1110 |
+| | 43647 | refused: used up; first in the queue | 1110 |
+| | attack captain's agent | refused; second | 1110 |
+| | peon 43261 (walk of 293.896393) | none: blocked in this update | 1110 |
+| 295.667267 | 43647, attack captain's agent | refused, keep their places | 1110 |
+| | 43261 | refused; third | 1110 |
+| 295.697113 (new window) | 43647, attack captain's agent, 43261 | 56, 52, 5 | 0 -> 113 |
+
+What takes a path out of the queue (read in the game's rules; only the first
+was seen in the recordings):
+
+- its search is served;
+- its walk ends or is replaced: a new order, a stop, the end of the walk;
+- its unit is found to stand at its place;
+- it starts a high-level search of its own, as at a new goal. If its local
+  search is then refused, it goes to the end of the queue.
+
+A refused path that asks again keeps its place. A wait does not take a path out
+either. A waiting path does not ask, so while it is the first of the queue no
+other path of the player can search.
+
 **The window is two update cycles.** The count of used iterations is
 set to 0 before every second update cycle: before the cycles with an
 odd number `m` (the update cycle `m` of SPEC-0018, ticks `6 m + 1` while

@@ -19194,10 +19194,13 @@ pub(super) fn flee_arrived(state: &mut super::State, h: u32, gave_up: bool) {
     // again after one task of the move's end (c-SEA-4: footman 41519 at
     // 182.868759, 81053 .. 81068; frees 80644 .. 80639, 80637, 81053,
     // 80654, 81065 .. 81060).
-    // PROVISIONAL: the captain's test is not read; taken as not for a
-    // worker (ghoul 43329, a member of the Undead group's order of 179.48
-    // with its harvest kept, got none at 182.629257).
-    let worker = state.unit(Some(h)).is_some_and(|u| u.harvest.is_some());
+    // A ghoul that gathered before it joined the group is no worker (c-SEA-4: 43414 at
+    // 300.854913, 120264 .. 120279).
+    // PROVISIONAL: the captain's test is not read.
+    let member = captain_key(state, h)
+        .and_then(|k| state.table.captain_members.get(&k))
+        .is_some_and(|m| m.contains(&h));
+    let worker = !member && state.unit(Some(h)).is_some_and(|u| u.harvest.is_some());
     let held = !worker && captain_key(state, h).is_some_and(|k| {
         k >= ATTACK_CAPTAIN
             && state.table.attack_members.get(&k).is_some_and(|m| m.contains(&h))

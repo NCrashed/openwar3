@@ -14448,6 +14448,11 @@ pub(super) fn captain_flees(state: &mut super::State, key: i32, at: u32) -> bool
     if key < ATTACK_CAPTAIN || !state.captains_weak.contains(&key) || !state.groups_flee.contains(&player) {
         return false;
     }
+    // One on its way home already does nothing (c-SEA-4: the Orc one at copy 40483's hit of
+    // 306.329693).
+    if state.captains_retreating.contains(&key) {
+        return false;
+    }
     // The captain and its members stop at the tick's clock, as a unit moving away from
     // a hit does (c-SEA-4: ghoul 42460 at (9116.189, 8363.848), four ticks after its
     // update of 279.585144).

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use ow3_math::{add, sub};
+use ow3_math::{add, mul, sub};
 
 use super::{Construction, Object, Regenerating, State, Unit};
 
@@ -35,6 +35,25 @@ pub(super) fn back_opt(t: &mut Option<u32>, by: u32) {
     }
 }
 
+/// The time from `from` to `now` on the world clock, `turns` starts over between
+/// them: the 300 s are added after the subtraction (SPEC-0002, "Wrap at 300 s";
+/// c-SEA-4: every walking unit at 300.014913).
+pub(super) fn passed(now: u32, from: u32, turns: u32) -> u32 {
+    let d = sub(now, from);
+    if turns == 0 {
+        d
+    } else {
+        add(d, mul((turns as f32).to_bits(), 300.0f32.to_bits()))
+    }
+}
+
+/// The same for a time stored at every movement update, which is never moved back:
+/// one ahead by half of the 300 s is of before the start over.
+pub(super) fn passed_step(now: u32, from: u32) -> u32 {
+    let turns = u32::from(f32::from_bits(sub(now, from)) < -150.0);
+    passed(now, from, turns)
+}
+
 /// `t` moved back, for the key of an ordered map: not below 0.
 pub(super) fn key(t: u32, by: u32) -> u32 {
     let moved = sub(t, by);
@@ -52,8 +71,11 @@ fn values(map: &mut BTreeMap<u32, u32>, by: u32) {
 }
 
 impl Regenerating {
-    fn clocks_back(&mut self, by: u32) {
-        back_opt(&mut self.stamp, by);
+    fn clocks_back(&mut self) {
+        // The value keeps its time (SPEC-0002, "Wrap at 300 s").
+        if self.stamp.is_some() {
+            self.turns += 1;
+        }
     }
 }
 
@@ -62,14 +84,16 @@ impl Construction {
         self.pay.iter_mut().for_each(|t| back_opt(t, by));
         self.helpers.iter_mut().for_each(|h| back(&mut h.1, by));
         back_opt(&mut self.gone, by);
-        back_opt(&mut self.tb, by);
+        if self.tb.is_some() {
+            self.turns += 1;
+        }
     }
 }
 
 impl Unit {
     fn clocks_back(&mut self, by: u32) {
-        self.life.clocks_back(by);
-        self.mana.clocks_back(by);
+        self.life.clocks_back();
+        self.mana.clocks_back();
         back(&mut self.next_acquire, by);
         end(&mut self.call_until, by);
         end(&mut self.cooldown_end, by);
@@ -194,7 +218,6 @@ impl State {
         self.mines.values_mut().for_each(|m| m.clocks_back(by));
         self.paying.values_mut().for_each(|m| m.clocks_back(by));
         self.held_attack_moves.values_mut().for_each(|a| a.clocks_back(by));
-        self.captain_agents.values_mut().for_each(|a| back(&mut a.since, by));
         for h in self.boarding.values_mut().filter_map(|b| b.1.as_mut()) {
             h.clocks_back(by);
         }

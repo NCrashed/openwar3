@@ -1633,19 +1633,24 @@ pub struct UnitEntries {
 }
 
 impl UnitEntries {
+    /// Whether an Ensnare still holds it at queue time `at`. Without one the time is
+    /// 0, which is ahead of the clock right after the start over at 300 s (c-SEA-4:
+    /// ghoul 38997 at 300.0).
+    pub(super) fn in_net(&self, at: f32) -> bool {
+        self.ensnare_until != 0 && f32::from_bits(self.ensnare_until) > at
+    }
+
     /// Its times moved back by `by` (`wrap`).
     pub(super) fn clocks_back(&mut self, by: u32) {
         use super::wrap::{back, back_opt, end};
-        // (c-SEA-4: ghoul 38997, never held, in no net at 300.0.)
         for t in [
-            &mut self.ensnare_until,
             &mut self.cooldown_chased,
             &mut self.stun_end_q,
             &mut self.spell_answer_until,
         ] {
             end(t, by);
         }
-        for t in [&mut self.early_walk_q, &mut self.watch_base] {
+        for t in [&mut self.ensnare_until, &mut self.early_walk_q, &mut self.watch_base] {
             back(t, by);
         }
         for t in [
@@ -12173,7 +12178,7 @@ fn captain_offer_taken(state: &super::State, h: u32) -> bool {
                 && u.attack_move.is_none()
                 // One held by an Ensnare keeps its attack (c-SEA-4: ghoul
                 // 42460 at 182.0).
-                && f32::from_bits(u.entries.ensnare_until) <= now
+                && !u.entries.in_net(now)
                 && f32::from_bits(u.life.value()) > 100.0
         })
 }
@@ -13779,7 +13784,7 @@ pub(super) fn captain_idle_called(state: &mut super::State, second: u32) {
                         .is_none_or(|m| !m.ordered() && u.entries.order.is_empty())
                     && u.attack.is_none()
                     && u.casting.is_none()
-                    && f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(second)
+                    && !u.entries.in_net(f32::from_bits(second))
             }) && super::harvest::target_of(state, h).is_none();
             if idle {
                 captain_member_called(state, key, h, second, false);
@@ -15453,7 +15458,7 @@ pub(super) fn captain_member_call_takes(state: &super::State, h: u32, enemy: u32
             && u.casting.is_none()
             && !u.paused
             && u.stunned_until.is_none_or(|t| state.ticks >= t)
-            && f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(state.move_clock)
+            && !u.entries.in_net(f32::from_bits(state.move_clock))
     }) && attack_target_of(state, h).is_some_and(|c| {
         c != enemy
             && state.unit(Some(c)).is_some_and(|t| t.alive)

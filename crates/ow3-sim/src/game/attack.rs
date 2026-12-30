@@ -669,7 +669,7 @@ const HELD_RANGE: u32 = 0x4300_0000;
 /// Whether an Ensnare holds unit `h`.
 pub(super) fn held(state: &State, h: u32) -> bool {
     state.unit(Some(h)).is_some_and(|u| {
-        f32::from_bits(u.entries.ensnare_until) > f32::from_bits(state.move_clock)
+        u.entries.in_net(f32::from_bits(state.move_clock))
     })
 }
 
@@ -1982,7 +1982,7 @@ pub(super) fn spell_hit(
             // One held already keeps its order: only its call and the buff's new
             // end (SPEC-0050; c-SEA-4: footman 41519 at 191.904968, no record).
             if s.unit(Some(target)).is_some_and(|u| {
-                f32::from_bits(u.entries.ensnare_until) > f32::from_bits(at)
+                u.entries.in_net(f32::from_bits(at))
             }) {
                 super::movement::retaliate(&mut s, target, h, None);
                 super::table::ensnared_again(&mut s, target, &objects, at);

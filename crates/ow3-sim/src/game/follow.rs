@@ -2979,7 +2979,7 @@ pub struct CaptainAgent {
 impl CaptainAgent {
     /// Its place (relative world) at movement clock `clock`.
     pub(super) fn place_at(&self, clock: u32) -> [u32; 2] {
-        let dt = sub(clock, self.since);
+        let dt = super::wrap::passed_step(clock, self.since);
         [
             add(self.origin[0], mul(self.velocity[0], dt)),
             add(self.origin[1], mul(self.velocity[1], dt)),
@@ -3057,7 +3057,7 @@ pub(super) fn agent_order(
     // At a whole second that is the second itself (c-SEA-4: the Human agent
     // at 181.0, 0.017319 s after its update of 180.982681).
     if agent.velocity != [0, 0] {
-        let dt = sub(at, agent.since);
+        let dt = super::wrap::passed_step(at, agent.since);
         agent.origin = [
             add(agent.origin[0], mul(agent.velocity[0], dt)),
             add(agent.origin[1], mul(agent.velocity[1], dt)),
@@ -3111,7 +3111,7 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
     }
     // It stops where it is (c-SEA-4: at 170.0 at (10596.498, 5698.975),
     // 0.029419 s after its update).
-    let dt = sub(at, agent.since);
+    let dt = super::wrap::passed_step(at, agent.since);
     agent.origin = [
         add(agent.origin[0], mul(agent.velocity[0], dt)),
         add(agent.origin[1], mul(agent.velocity[1], dt)),
@@ -3272,7 +3272,7 @@ pub(super) fn agent_arrivals_due(state: &mut State, keys: &[i32]) -> Vec<(i32, u
         }
         // Its place at this update, moved on from its last one (SPEC-0027;
         // c-SEA-4: the Human agent at 181.671249, 6.140 cells).
-        let dt = sub(clock, agent.since);
+        let dt = super::wrap::passed_step(clock, agent.since);
         let place = [
             add(agent.origin[0], mul(agent.velocity[0], dt)),
             add(agent.origin[1], mul(agent.velocity[1], dt)),
@@ -3424,7 +3424,7 @@ pub(super) fn agents_step(state: &mut State, keys: &[i32]) {
             continue;
         };
         // Its place by its velocity since its last update.
-        let dt = sub(clock, agent.since);
+        let dt = super::wrap::passed_step(clock, agent.since);
         agent.step = dt;
         agent.origin = [
             add(agent.origin[0], mul(agent.velocity[0], dt)),

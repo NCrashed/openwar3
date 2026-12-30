@@ -411,7 +411,7 @@ pub struct Moving {
 impl Moving {
     /// Its times moved back by `by` (`wrap`).
     pub(super) fn clocks_back(&mut self, by: u32) {
-        super::wrap::back(&mut self.since, by);
+        // (Its place keeps its time: `passed_step`.)
         super::wrap::back_opt(&mut self.reaction_end, by);
     }
 }
@@ -492,7 +492,7 @@ const NO_TURN: u32 = 0x3456_BF95;
 
 /// The movement clock time from `since` to `clock`, 0 below 0.0001.
 fn elapsed(clock: u32, since: u32) -> u32 {
-    let e = sub(clock, since);
+    let e = super::wrap::passed_step(clock, since);
     if real_of(e).abs() < real_of(NO_TIME) {
         0
     } else {
@@ -3967,6 +3967,7 @@ fn immediate_order_taken(state: &mut State, h: u32, name: &str) -> bool {
                 c.gone = Some(now);
                 c.base = c.grown(clock);
                 c.tb = Some(clock);
+                c.turns = 0;
                 c.factor = 0;
                 c.rate = 0;
                 super::training::cancel_timer(state, super::training::EngineTimer::Construction(b));
@@ -5640,7 +5641,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         // 183.507431 after the Ensnare's end of 183.497452).
         let ensnared = state
             .unit(Some(h))
-            .is_some_and(|u| real_of(u.entries.ensnare_until) > real_of(state.move_clock));
+            .is_some_and(|u| u.entries.in_net(f32::from_bits(state.move_clock)));
         // Still in the reaction delay: the unit stands.
         let waiting = m.ai_held
             || m.reaction_end.is_some()
@@ -8227,7 +8228,7 @@ pub(super) fn attack_moves(state: &mut State) {
                 // (`table::ensnared`): its next search makes no other.
                 let kept = state.unit(Some(h)).is_some_and(|u| {
                     u.entries.walk_ready
-                        && real_of(u.entries.ensnare_until) > real_of(state.move_clock)
+                        && u.entries.in_net(f32::from_bits(state.move_clock))
                 });
                 order(state, h, Order::Point, ORDER_ATTACK, a.point);
                 if kept && let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
@@ -9334,7 +9335,7 @@ fn rating(
     let clock = real_of(state.move_clock);
     let poisons = super::table::poison_of(state, h).is_some()
         && !state.poisoned.get(&other).is_some_and(|&until| real_of(until) > clock);
-    let ensnared = real_of(o.entries.ensnare_until) > clock;
+    let ensnared = o.entries.in_net(clock);
     let life = real_of(o.life.value());
     let rank = threat(state, h, other);
     // Part 23: the level of a neutral candidate, for a creep's rating
@@ -10036,7 +10037,7 @@ fn retaliate_hit(
                 && !u.paused
                 // Nor an ensnared one (SPEC-0050; c-SEA-4: ghoul 42460, no
                 // target taken while ensnared from 173.498245).
-                && real_of(u.entries.ensnare_until) <= real_of(state.move_clock)
+                && !u.entries.in_net(f32::from_bits(state.move_clock))
                 && !u.creep.sleeping
                 // One on its way home answers within MaxGuardDistance of it
                 // (SPEC-0030).
@@ -12771,7 +12772,7 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
         None => true,
         Some(rm) => {
             let band = |k: f32| life >= k * 100.0 && life <= k * 100.0 + 10.0;
-            let ensnared = real_of(a.entries.ensnare_until) > real_of(state.move_clock);
+            let ensnared = a.entries.in_net(f32::from_bits(state.move_clock));
             if real_of(ad.speed) <= 0.0 && (rm > ra || (ensnared && target != Some(attacker))) {
                 true
             } else if (ra >= 200.0 && rm <= 200.0 && (band(2.0) || band(1.0)))

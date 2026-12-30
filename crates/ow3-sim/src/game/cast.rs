@@ -5049,6 +5049,7 @@ fn cannibalize_heals(s: &mut State, h: u32, c: &Casting) {
         let rate = add(u.life.rate(), heal);
         u.life.retarget(rate);
         u.life.stamp = Some(clock);
+        u.life.turns = 0;
     }
     if let Some(corpse) = c.target {
         super::graveyard::corpse_lost(s, corpse, c.effect_q);
@@ -5086,7 +5087,10 @@ fn cannibalize_full(s: &mut State, h: u32, tick: u64) -> Option<u64> {
     // The queue time of the event: the stamp and the time to the maximum, as
     // much later than the world clock as the arrival's.
     let healed = f32::from_bits(sub(life.max, life.base)) / f32::from_bits(life.rate);
-    let full = add(life.stamp.unwrap_or(s.move_clock), healed.to_bits());
+    let stamp = life.stamp.map_or(s.move_clock, |t| {
+        sub(t, (300.0 * life.turns as f32).to_bits())
+    });
+    let full = add(stamp, healed.to_bits());
     let end_q = add(add(full, eating.lag), 0.01f32.to_bits());
     let mut end = tick + 1;
     let mut covered = add(s.step_end, crate::timers::TICK);

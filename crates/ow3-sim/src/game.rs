@@ -427,6 +427,8 @@ pub struct Construction {
     build_time: u32,
     begin: u64,
     tb: Option<u32>,
+    /// How often the clock has started over since it (`wrap`).
+    turns: u32,
     /// Whether work has begun once.
     started: bool,
     /// The life lost to damage, and the life set in the last tick.
@@ -452,6 +454,7 @@ impl Construction {
             build_time,
             begin,
             tb: None,
+            turns: 0,
             started: false,
             alone: false,
             inside: None,
@@ -466,7 +469,7 @@ impl Construction {
         let Some(tb) = self.tb else {
             return self.base;
         };
-        let life = add(self.base, mul(self.rate, sub(clock, tb)));
+        let life = add(self.base, mul(self.rate, wrap::passed(clock, tb, self.turns)));
         if f32::from_bits(life) < f32::from_bits(self.base) {
             self.base
         } else {
@@ -483,6 +486,7 @@ impl Construction {
         };
         self.started = true;
         self.tb = Some(tb);
+        self.turns = 0;
         add(tb, left)
     }
 
@@ -894,6 +898,8 @@ pub struct Regenerating {
     /// The stamp; `None` until the clock of the change is taken, at the
     /// next tick.
     stamp: Option<u32>,
+    /// How often the clock has started over since the stamp (`wrap`).
+    turns: u32,
 }
 
 impl Regenerating {
@@ -905,6 +911,7 @@ impl Regenerating {
             max,
             delayed: false,
             stamp: None,
+            turns: 0,
         }
     }
 
@@ -937,7 +944,7 @@ impl Regenerating {
             self.base
         } else {
             (f32::from_bits(self.base)
-                + f32::from_bits(self.rate) * (f32::from_bits(t) - f32::from_bits(stamp)))
+                + f32::from_bits(self.rate) * (f32::from_bits(t) - f32::from_bits(stamp) + 300.0 * self.turns as f32))
             .to_bits()
         };
         if f32::from_bits(value) > f32::from_bits(self.max) {
@@ -951,8 +958,9 @@ impl Regenerating {
     /// which the changes of that tick were made, `next` the clock of this
     /// tick.
     fn advance(&mut self, now: u32, next: u32) {
-        let delayed = &mut self.delayed;
+        let (delayed, turns) = (&mut self.delayed, &mut self.turns);
         let stamp = *self.stamp.get_or_insert_with(|| {
+            *turns = 0;
             if std::mem::take(delayed) {
                 add(now, crate::timers::MIN_TIMEOUT)
             } else {
@@ -967,9 +975,10 @@ impl Regenerating {
             self.base = self.max;
             self.elapsed = 0;
             self.stamp = Some(next);
+            self.turns = 0;
             return;
         }
-        self.elapsed = sub(next, stamp);
+        self.elapsed = wrap::passed(next, stamp, self.turns);
     }
 
     /// Goes on from the current value at `rate` (PROVISIONAL: the
@@ -1020,7 +1029,7 @@ impl Regenerating {
     pub(super) fn pay(&mut self, cost: u32, at: u32) {
         let value = match self.stamp {
             Some(stamp) if self.rate != 0 => {
-                add(self.base, mul(self.rate, sub(at, stamp)))
+                add(self.base, mul(self.rate, wrap::passed(at, stamp, self.turns)))
             }
             _ => self.value(),
         };
@@ -1031,6 +1040,7 @@ impl Regenerating {
         };
         self.set(sub(value, cost));
         self.stamp = Some(at);
+        self.turns = 0;
     }
 
     /// Sets the value, limited to `0..=max`.
@@ -2718,12 +2728,15 @@ impl AiEngine {
                 context.sleeps.sleep(time, duration, next_sleep, thread);
                 next_sleep += 1;
             }
-            // Its 0.0001 s frees past the end of the tick come in the next one (c-SEA-4: the
-            // group 120005 of 299.999939 at 300.000031, after the captains' orders of 300.0).
+            // Its 0.0001 s frees run by the world clock, a tick behind: a whole second
+            // right after its clock comes first, with the captains' orders (c-SEA-4: the
+            // group 120005 of 299.999939 at 300.000031, after those of 300.0).
             {
                 let mut s = state.borrow_mut();
-                let end = add(time, 0.0001f32.to_bits());
-                if f32::from_bits(end) > f32::from_bits(s.step_end) {
+                let clock = f32::from_bits(s.move_clock);
+                let end = f32::from_bits(add(s.move_clock, 0.0001f32.to_bits()));
+                let second = clock.floor() + 1.0;
+                if second > clock && second < end {
                     s.table.defer_past(from);
                 }
             }
@@ -7292,7 +7305,7 @@ fn register_ai_natives(
                         }
                         let now = state.timers.time();
                         if state.unit(Some(worker)).is_some_and(|u| {
-                            f32::from_bits(u.entries.ensnare_until) > f32::from_bits(now)
+                            u.entries.in_net(f32::from_bits(now))
                         }) {
                             table::ensnared_wood_ordered(&mut state, worker, tree);
                             wood_workers.borrow_mut().insert(worker);
@@ -8710,6 +8723,7 @@ fn power_building(state: &mut State) {
         }
         c.base = c.grown(clock);
         c.tb = Some(clock);
+        c.turns = 0;
         c.factor = factor;
         c.rate = mul(c.base_rate, factor);
         retimed.push((h, c.end(clock)));
@@ -8725,6 +8739,7 @@ fn power_building(state: &mut State) {
             c.taking = Some((w, tick + 2, order));
             c.base = c.grown(clock);
             c.tb = Some(clock);
+            c.turns = 0;
             c.factor = 0x3F80_0000;
             c.rate = c.base_rate;
             retimed.push((h, c.end(clock)));
@@ -9107,7 +9122,7 @@ fn ai_creep_camp(state: &mut State, player: i32, min: i32, max: i32, air: bool) 
     let clock = state.move_clock;
     let flies = |state: &State, h: u32| {
         state.unit(Some(h)).is_some_and(|u| {
-            f32::from_bits(u.entries.ensnare_until) <= f32::from_bits(clock)
+            !u.entries.in_net(f32::from_bits(clock))
                 && state.data.units.get(&u.type_id).is_some_and(|t| t.flying)
         })
     };

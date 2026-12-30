@@ -229,6 +229,57 @@ damages at its damage point like a melee one (above).
     after its target seemed to stand, so the speed value there is open).
   The rule "below 90 no flight" above is the same test (`L` below
   `Missilespeed * 0.1`) made at the launch.
+- **A missile that walks (crypt fiend).** A unit with the ability `Aspa`
+  (`Units\UnitAbilities.slk`: `ucry`, `ucrm` and the creeps `nnwl`,
+  `nnwq`, `nnwr`) does not launch the missile of its weapon. The ability
+  answers the launch and sends a missile that is a unit-like walk. Speed
+  is `Missilespeed` of the unit (500). No other missile of the game does
+  this. Read in `c-SEA-4` and in three test maps (FMS1 to FMS3); vector
+  `c-SEA-4.fiend-missile-301.194912-305.934722.tsv`.
+  - Start: the launch point above, each coordinate floored to 0.25, with
+    heading 0 whatever the attacker's facing. The walk is a chase of the
+    target (helper, cluster, path), made at the launch.
+  - It moves at the movement updates of 30 ms as an ordinary walk of
+    SPEC-0018: constant speed, no speeding up, turn 0.4 rad per update,
+    a step only when the direction is within 1.2 rad of the heading
+    before that update's turn. So a target above (direction 1.79) costs
+    two updates of turning on the spot, and the first step is made at the
+    fourth update.
+  - The goal is the target's place at the launch. It is renewed by the
+    chase rule (a new search), not at every update.
+  - Reach: 32 + the target's collision size (footman 63, hero of size 32
+    64, farm 104). It arrives at the first update whose test finds it
+    within the reach and turned within 0.2 rad. It also arrives earlier:
+    when the look-ahead of an update meets the target's own cells, that
+    update makes its step, sets the speed to 0 and turns to the target,
+    and the next update arrives whatever the distance (76.5 and 68.5 in
+    the vector).
+  - It passes units and buildings: the test flights went straight through
+    three footmen and through a farm. No draws in the two flights read.
+  - There is no "below 90" case: a target 30 from the launch point is hit
+    at the first movement update after the launch.
+  - Arrival is handled at the walk's own turn in the update, damage
+    included. Walks visited later in the same update see the result. The
+    five missile records go in the deferred part of that tick, the path
+    and the cluster at the next movement update.
+  - After the damage the target gets the buff `Bspa` for 1.0 s (`Dur1` of
+    `Aspa`). When the buff ends, also early (Mirror Image removed it at
+    304.774806), a **return missile** starts at the target's place and
+    walks to the fiend: same speed, turning and reach rule, the same
+    eight records, no damage, nothing at the arrival. It is not sent when
+    the fiend is dead or more than twice its attack range (1100) away.
+  - The target died, was hidden or removed during the flight: the missile
+    goes on to its last goal place (a removed target: it ends at the next
+    update, where it is). There it does no damage and gives no buff, and
+    the return missile starts at once from that place. The same when the
+    hit itself kills the target. The death of the fiend changes nothing
+    for the shot.
+  - Evasion is decided at the launch. An evaded shot has its damage
+    halved (`MissDamageReduction` 0.5) and no target to hurt: it flies
+    the same way, arrives without damage, buff or damage event, and the
+    return missile starts at once.
+  - Not seen, only read: a missile that cannot arrive ends 10 s after
+    the launch, or when its walk gives up, also with a return missile.
 - Artillery (`weapTp1` artillery, mortar team `hmtm`: `dmgpt1` 1.0 s,
   `Missilespeed` 900, `Missilearc` 0.35, `launchY` 25, `launchX` 30)
   follows the same flight time, measured along the ground: against

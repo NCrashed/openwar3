@@ -497,6 +497,8 @@ tick from 256 north of their sites; a second peon is ordered to
         all fail here;
      5. otherwise the unit becomes its player's buyer, and the shop
         shares its vision with that player.
+        A computer player's hero then tries to buy an item, in the same
+        look (SPEC-0027, "Computer heroes buy at a shop").
      The first time a shop shares its vision with anyone it takes one
      record. The record belongs to the shop and is used again later:
      when the buyer is out of range at a look, the sharing ends in that

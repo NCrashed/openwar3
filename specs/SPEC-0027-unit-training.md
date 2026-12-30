@@ -2411,6 +2411,71 @@ hero) stood at (10927.71, 5879.20), about 188 from it, with free slots.
   step gives that attack order was not read (most likely the captain's
   group attack).
 
+#### Computer heroes buy at a shop
+
+Read in `c-SEA-4` 0 .. 330 (vector
+`c-SEA-4.computer-shop-purchases-0-330.tsv`): six tries, two purchases. Rules
+marked (read) have no case.
+
+**When.** At the moment a hero of a computer player becomes the buyer of a shop
+(SPEC-0026, shop sharing), inside that look. There is one try for each time he
+becomes the buyer. While he stays the buyer nothing is tried again, whatever
+changes in gold, life or stock.
+
+- The hero may be fighting, walking or retreating; his order is not changed.
+- `SetHeroesBuyItems(true)` must be set, his inventory must not be full, and
+  he is no image.
+
+**What.** A fixed list, the same for all races, without a random draw from the
+script generator. The first item that passes is bought and the try ends, so one
+item at most:
+
+| Order | Item | Test of its own |
+|---|---|---|
+| 1 | `sreg` | no attack target; at least 3 units in need, missing life 150 (read) |
+| 2 | `hslv` | no attack target; at least 1 unit in need, missing life 300 |
+| 3 | `stwp` | none |
+| 4 .. 7 | `ofir`, `oli2`, `oven`, `ocor` | carries none of these four; a test of his attack, most likely that it cannot hit air (read) |
+| 8 | `rnec` | a number of the hero is below 3, most likely his level (read) |
+| 9 | `phea` | none |
+| 10 | `pman` | misses at least 100 mana (read) |
+| 11 | `plcl` | no attack target; at most 100 mana and misses at least 100 |
+
+A unit in need: within 600 of the hero (himself included), no image, no attack
+target, and it misses at least the life of the table, or it misses at least 50
+and has at most 200. It is most likely a friend of the hero.
+
+Tests of every item, before its own: not carried already; sold by this shop;
+the required building is there; in stock. That the price must be payable is
+assumed: the player had enough gold in all tries that got so far. No sign of
+gold kept back for the build list was seen.
+
+When none is bought, a shop that sells the zeppelin `nzep` is asked for one
+while the player has fewer than 3 (read).
+
+| Look | Hero, shop | Gold | Result |
+|---|---|---|---|
+| 172.242615 | Priestess 42414, `eden` 43057 | 160 | none: `stwp` carried; `oven`, `phea`, `pman` need a building; `plcl` fails its own test; the rest is not sold |
+| 288.431488 | Blademaster 43647, `ovln` 42397 | 150 | none: `hslv` has an attack target; `stwp`, `oli2`, `phea`, `pman` need a building |
+| 298.431488 | the same | 250 | none: `hslv` finds no unit in need (his life is 314.2) |
+| 306.431488 | the same | 180 -> 80 | `hslv` 40678, first slot (his life is 208.1) |
+| 312.431488 | the same | 130 -> 30 | `hslv` 38023, first slot |
+| 326.431488 | the same | 170 | none: `hslv` out of stock |
+
+**The purchase** is an order to the shop with the item code as the order. It is
+carried out at once: gold paid, stock down by one, the item in the first free
+slot, all before the next event. The hero does not walk to the shop (he was 529
+and about 619 away); the 300 range for purchases does not matter here.
+
+**Stock:** `hslv` 2 -> 1 -> 0, and still 0 at 330. Its data gives 60 s for a
+new one (`stockRegen`); a return was not seen.
+
+**Records:** order to the shop 122425 (freed 0.0001 s later), then the item
+122426, its place on the map 122427 .. 122429, its ability on the hero 122430,
+and that ability's watch on the hero's mana 122431. All six go with the last
+charge (310.429264). 125273 .. 125279 at 312.431488 are taken and first freed
+in the same way.
+
 #### Computer heroes use a healing salve
 
 Read in `c-SEA-4` (Orc, Blademaster 43647, item `hslv`, ability `AIrl`;
@@ -2436,7 +2501,8 @@ request with the computer player. The tests run
    (`DataE` = 1). At a new group order the old target has just been
    cleared, which is why the uses follow group orders.
 5. The player's last accepted request is at least 1.0 s old. Refused at
-   0.630, 0.720 and 0.750 s. Other AI options give 3.0 s or no gap (read).
+   0.630, 0.720 and 0.750 s. That is the middle AI difficulty; the lowest
+   has 3.0 s, the highest no gap (read).
 
 Enemies near are not tested.
 

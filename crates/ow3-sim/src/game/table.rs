@@ -4412,7 +4412,10 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             }
             let captain = captain_point(state, captain_key(state, h).unwrap_or(-1));
             if let Some(captain) = captain {
-                super::movement::captain_reordered(state, h, at, captain, on_target);
+                // A defense captain's target may be the one it took from its AI (c-SEA-4: the
+                // Orc one on ghoul 43414 from 301.0, not yet at its order of 300.536835).
+                let attack = on_target || super::base::target_of(state, key).is_some();
+                super::movement::captain_reordered(state, h, at, captain, attack);
                 if mana {
                     super::movement::move_checks_start(state, h);
                 }

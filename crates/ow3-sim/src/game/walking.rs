@@ -65,12 +65,14 @@ struct Walk {
 
 impl Walk {
     /// Its update at `clock`, its target now at `place` (none: gone, the
-    /// goal stays). Whether it has arrived, and the iterations of a search.
+    /// goal stays). The cells of the target are those round `held`, where it had
+    /// its last update (SPEC-0021, "Occupied cells"). Whether it has arrived, and the iterations of a search.
     fn step(
         &mut self,
         clock: u32,
         tick: u64,
         place: Option<[u32; 2]>,
+        held: Option<[u32; 2]>,
         size: (i32, i32),
     ) -> (bool, u32) {
         let dt = super::wrap::passed_step(clock, self.since);
@@ -103,7 +105,7 @@ impl Walk {
             self.stand();
             return (false, 0);
         }
-        let cells = path::occupied_cells(goal, self.class);
+        let cells = path::occupied_cells(held.map_or(goal, to_cells), self.class);
         let mut iterations = 0;
         if self.local.is_empty() {
             let found = path::local_touching(&Open(size), at, goal, 0, LIMIT, &cells);
@@ -127,8 +129,7 @@ impl Walk {
             self.stand();
             let cell = |p: [u32; 2]| p.map(|v| real(v).floor() as i32);
             let [x, y] = cell(at);
-            let beside = path::occupied_cells(place.map_or(goal, to_cells), self.class);
-            self.met = beside.iter().any(|&(cx, cy)| (cx - x).abs() <= 1 && (cy - y).abs() <= 1);
+            self.met = cells.iter().any(|&(cx, cy)| (cx - x).abs() <= 1 && (cy - y).abs() <= 1);
             if !self.met {
                 self.local.clear();
             }
@@ -328,7 +329,11 @@ pub(super) fn step(state: &mut State, given: Option<u64>) {
             .unit(Some(m.target))
             .filter(|u| u.alive && !u.hidden)
             .map(|u| relative([u.x, u.y], min));
-        let (there, iterations) = m.walk.step(state.move_clock, tick, place, size);
+        let held = place.map(|place| {
+            let moving = state.unit(Some(m.target)).and_then(|u| u.movement);
+            moving.map_or(place, |w| super::movement::held_at(state, m.target, &w))
+        });
+        let (there, iterations) = m.walk.step(state.move_clock, tick, place, held, size);
         if iterations > 0
             && let Some(owner) = state.unit(Some(m.fiend)).map(|u| u.owner)
         {
@@ -486,7 +491,7 @@ mod tests {
         let mut arrived = 0;
         for i in 1..40u32 {
             let clock = (1.184912f64 + 0.03 * f64::from(i)) as f32;
-            let (there, iterations) = walk.step(clock.to_bits(), u64::from(6 * i), None, (768, 768));
+            let (there, iterations) = walk.step(clock.to_bits(), u64::from(6 * i), None, None, (768, 768));
             if i == 1 {
                 assert_eq!(iterations, 35);
             }
@@ -525,8 +530,9 @@ mod tests {
         let mut searches = Vec::new();
         let mut arrived = 0;
         for i in 1..40u32 {
+            let held = (i >= 18).then_some(place);
             let clock = (5.924722f64 + 0.029998 * f64::from(i)) as f32;
-            let (there, n) = walk.step(clock.to_bits(), u64::from(6 * i), Some(place), (768, 768));
+            let (there, n) = walk.step(clock.to_bits(), u64::from(6 * i), Some(place), held, (768, 768));
             if n > 0 {
                 searches.push((i, n));
             }
@@ -539,5 +545,39 @@ mod tests {
         assert_eq!(arrived, 25);
         let world = walk.origin.map(|v| real(v) - 12288.0);
         assert!((world[0] - 8241.869).abs() < 0.01 && (world[1] - 7426.494).abs() < 0.01);
+    }
+
+    /// The third one (307.934577): at its 18th update the hero still holds the cells of
+    /// its last update, so the new path ends one cell further and does not stop it.
+    #[test]
+    fn ends_at_the_cells_its_target_holds() {
+        let rel = |v: f32| (v + 12288.0).to_bits();
+        let mut walk = Walk {
+            origin: [rel(8305.5), rel(7124.5)],
+            since: 7.934577f32.to_bits(),
+            speed: 500.0f32.to_bits(),
+            goal: [rel(8530.7188), rel(7612.2188)],
+            class: path::size_class(32.0f32.to_bits()),
+            reach: 64.0f32.to_bits(),
+            ..Walk::default()
+        };
+        let place = [rel(8529.3828), rel(7450.2188)];
+        let held = [rel(8529.457), rel(7459.2188)];
+        let mut arrived = 0;
+        for i in 1..40u32 {
+            let at = (i >= 18).then_some(held);
+            let clock = (7.934577f64 + 0.029995 * f64::from(i)) as f32;
+            let tick = u64::from(6 * i);
+            if walk.step(clock.to_bits(), tick, Some(place), at, (768, 768)).0 {
+                arrived = i;
+                break;
+            }
+            if i == 18 {
+                assert_eq!(walk.local.last().map(|p| p.map(real)), Some([649.5, 615.5]));
+            }
+        }
+        assert_eq!(arrived, 25);
+        let world = walk.origin.map(|v| real(v) - 12288.0);
+        assert!((world[0] - 8488.637).abs() < 0.05 && (world[1] - 7402.699).abs() < 0.05);
     }
 }

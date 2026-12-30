@@ -288,6 +288,16 @@ fn sent(
     });
 }
 
+/// The count of orders of the newest missile whose turn comes in this update before a
+/// movement of count `given`.
+pub(super) fn next(state: &State, given: Option<u64>) -> Option<u64> {
+    if !state.update_now || state.grid.is_none() {
+        return None;
+    }
+    let due = |m: &&Walking| m.stepped != state.ticks && given.is_none_or(|g| g <= m.given);
+    state.webs.missiles.iter().filter(due).map(|m| m.given).max()
+}
+
 /// The missiles whose turn comes in this update before a movement of count
 /// `given` (none: all that are left), the newest first.
 pub(super) fn step(state: &mut State, given: Option<u64>) {

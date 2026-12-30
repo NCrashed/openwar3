@@ -3137,10 +3137,14 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
 /// new walk reaches 7.25 cells and renews its goal from the target every
 /// 17 updates from its first (c-SEA-4: the Undead agent from 179.510742,
 /// renewals at 181.042557 (6.996, kept) and 181.551498 (8.171, a search)).
+/// That walk is the newest and steps first (SPEC-0027, "Update order"; c-SEA-4: the Orc
+/// agent's of 301.394912, at 302.054910 before the missile launched at 301.194912).
 /// PROVISIONAL: where 7.25 comes from is not read.
 pub(super) fn agent_group_walk(state: &mut State, key: i32) {
     let tick = state.ticks;
     if let Some(agent) = state.captain_agents.get_mut(&key) {
+        state.orders_given += 1;
+        agent.given = state.orders_given;
         agent.renew_set = tick;
         agent.reach = AGENT_GROUP_REACH;
         agent.renew_at = RENEW_NEXT;

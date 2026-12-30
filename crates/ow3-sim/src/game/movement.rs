@@ -5114,12 +5114,10 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
     let mut stepped: Vec<i32> = led.clone();
     let mut going: Vec<i32> = led_going;
     for (walk, h) in visits {
-        super::walking::step(
-            state,
-            Some(walk.unwrap_or_else(|| {
-                state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
-            })),
-        );
+        let turn = walk.unwrap_or_else(|| {
+            state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
+        });
+        missiles_step(state, Some(turn), &mut early, &mut stepped, &mut going);
         // A missile that walks hits at its own turn: who comes after it sees the
         // result (SPEC-0016, "A missile that walks").
         if !state.webs.hits.is_empty() {
@@ -7354,7 +7352,7 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
         super::burrow::entered(state, peon, building, heading);
     }
     super::harvest::standby_taken(state, None);
-    super::walking::step(state, None);
+    missiles_step(state, None, &mut early, &mut stepped, &mut going);
     if !state.webs.hits.is_empty() {
         drop(guard);
         super::attack::walked_hits(vm, shared);
@@ -7576,6 +7574,34 @@ fn collision_of(state: &State, h: u32) -> u32 {
 fn distance(a: [u32; 2], b: [u32; 2]) -> u32 {
     let (dx, dy) = (sub(b[0], a[0]), sub(b[1], a[1]));
     sqrt(add(mul(dx, dx), mul(dy, dy)))
+}
+
+/// The steps of the missiles whose turn comes before a movement of count `given`, each
+/// after the captains' agents on walks newer than it (SPEC-0016, "A missile that walks";
+/// c-SEA-4: the Orc agent ordered at 301.394912 steps at 302.054910 before the missile
+/// launched at 301.194912, whose hit orders it again).
+fn missiles_step(
+    state: &mut State,
+    given: Option<u64>,
+    early: &mut Vec<(u64, i32)>,
+    stepped: &mut Vec<i32>,
+    going: &mut Vec<i32>,
+) {
+    while let Some(turn) = super::walking::next(state, given) {
+        let mut newer: Vec<(u64, i32)> = state
+            .captain_agents
+            .iter()
+            .filter(|(key, agent)| agent.given > turn && !stepped.contains(key))
+            .map(|(&key, agent)| (agent.given, key))
+            .collect();
+        newer.sort_by_key(|&(g, key)| (std::cmp::Reverse(g), key));
+        let keys: Vec<i32> = newer.into_iter().map(|(_, key)| key).collect();
+        early.retain(|(_, key)| !keys.contains(key));
+        going.extend(agents_going(state, &keys));
+        follow::agents_step(state, &keys);
+        stepped.extend(keys);
+        super::walking::step(state, Some(turn));
+    }
 }
 
 /// Those of captains `keys` on their way home whose agents are not there yet,

@@ -2476,8 +2476,7 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.early_goal = true;
             u.entries.swing_goal_at = Some(u.backswing_end);
-            // Its walk is no group's any more (c-SEA-4: image 37960's 119857, 119858 of
-            // 299.288605, freed at 300.884912 after its next swing began).
+            // Its walk is no group's any more.
             u.entries.group_walk = false;
         }
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {

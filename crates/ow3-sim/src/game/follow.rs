@@ -3122,6 +3122,9 @@ pub(super) fn agent_reordered(state: &mut State, key: i32, at: u32) {
     agent.reordered |= !agent.walk.is_empty();
     agent.velocity = [0, 0];
     agent.searched = false;
+    // The new walk does not go on with a wait of the old one (c-SEA-4: the Night Elf
+    // agent, made to wait at 307.844584, walking again at 308.024569).
+    agent.wait = 0;
     agent.reblocked = false;
     agent.local.clear();
     agent.ready = false;

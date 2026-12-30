@@ -17093,6 +17093,9 @@ pub(super) fn cannibalize_ordered(state: &mut super::State, h: u32) {
                 tasks.extend(e.current.take());
                 tasks.extend(std::mem::take(&mut e.target_death).into_iter().map(|(_, o)| o));
             }
+            // A harvest given up short of its tree has the part of its arrival still
+            // (c-SEA-4: ghoul 42830's 117926 at 302.000011).
+            tasks.extend(std::mem::take(&mut e.harvest_arrive));
             (
                 std::mem::take(&mut e.captain_cleanup),
                 tasks,

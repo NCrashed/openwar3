@@ -5138,6 +5138,54 @@ pub(super) fn item_used(state: &mut super::State, h: u32, parts: usize) -> Vec<u
     rest
 }
 
+/// Hero `h` uses an item of its first slot on a unit by its player's AI (SPEC-0027,
+/// "Computer heroes use a healing salve"; c-SEA-4: 43647's 122926 .. 122938 at
+/// 307.744591): as `item_used` with a target, the records of its captain's order going as
+/// at a spell.
+pub(super) fn ai_item_used(state: &mut super::State, h: u32) -> Vec<u32> {
+    let tick = state.table.now;
+    let order = state.table.take(tick, "AI item order");
+    let record = state.table.take(tick, "order record");
+    let parts = state.table.take_n(tick, 11, "item use: order start");
+    ai_spell_old_order(state, h, record);
+    order_ended(state, h);
+    for &e in parts[4..].iter().rev() {
+        state.table.defer(e, "item use: order start");
+    }
+    let mut rest: Vec<u32> = parts[..4].iter().rev().copied().collect();
+    rest.push(order);
+    rest
+}
+
+/// Behind the use of an item, complete at queue time `q`, comes a stop, two records for the
+/// event, then its captain gives hero `h` the attack to its point again (c-SEA-4: 122940,
+/// 122941, then 122942 .. 122956 at 307.744591); its check comes 0.01 s on.
+pub(super) fn captain_attack_after_item(state: &mut super::State, h: u32, q: u32) {
+    let tick = state.table.now;
+    let stop = state.table.take_n(tick, 2, "AI item: stop order");
+    let transient = captain_attack_given(state, h);
+    for &e in stop.iter().rev() {
+        state.table.defer(e, "AI item: stop order");
+    }
+    if let Some(transient) = transient {
+        super::movement::attack_check_after(state, h, q);
+        for &e in transient.iter().rev() {
+            state.table.defer(e, "attack regiven");
+        }
+    }
+}
+
+/// A hit on unit `h` ends the healing salve on it (SPEC-0027; c-SEA-4: 122939 at
+/// 308.684557, ahead of what the hit itself gives up).
+pub(super) fn item_effect_hit(state: &mut super::State, h: u32) {
+    let now = state.event_time.unwrap_or_else(|| state.timers.time());
+    let gone = entries(state, h).and_then(|e| e.item_effect.take());
+    if let Some((o, end)) = gone.filter(|&(_, end)| f32::from_bits(end) > f32::from_bits(now)) {
+        state.table.timed_q.retain(|t| *t != (end, o, "item effect"));
+        state.table.defer(o, "item effect");
+    }
+}
+
 /// A lasting item effect (Healing Salve's AIrl) on unit `h` for `duration`
 /// seconds from now: its object, kept to the effect's end; a use while it
 /// runs makes none and starts the effect's time again (c-SBR-1: 1191 made
@@ -11343,8 +11391,8 @@ fn finish_effect_scheduled(state: &mut super::State, building: u32, q: u32) {
 /// (SPEC-0026, "shop buildings"; c-SEA-4: the Ancient of Wonders 43057 at
 /// 170.242615, 77431 and 77432).
 fn shop_watchers(state: &mut super::State, building: u32, tick: u64) {
-    // The shop sharing watcher looks first 2.0 s on (`shop_scans`).
-    state.shop_scans.push((ow3_math::add(state.move_clock, 2.0f32.to_bits()), building));
+    // The shop sharing watcher looks first 2.0 s on (`shops::looks`).
+    state.shops.looks.push((ow3_math::add(state.move_clock, 2.0f32.to_bits()), building));
     let abilities: Vec<i32> = state
         .unit(Some(building))
         .and_then(|u| state.data.units.get(&u.type_id))
@@ -16802,70 +16850,6 @@ pub(super) fn captain_walk_freed(state: &mut super::State, h: u32) {
     }
     for e in walk {
         state.table.free(tick, e, "AI captain: attack walk");
-    }
-}
-
-/// The looks of the shop sharing watchers (`Aall`), every 2.0 s from the shop's
-/// completion: a shared-vision record the first time a hero buys there, a hero in
-/// range of a player that is no enemy (SPEC-0026, "shop sharing"; c-SEA-4: the
-/// Ancient of Wonders finished at 170.242615, 77919 at 172.242615 for the Priestess of
-/// the Moon; the Voodoo Lounge finished at 282.431488, the Blademaster in range
-/// between two looks at 285.8, 115785 at 288.431488).
-/// PROVISIONAL: units with an inventory that are no heroes are not told apart, and
-/// the record goes at no time (not read).
-pub(super) fn shop_scans(state: &mut super::State) {
-    const REACH: f32 = 600.0;
-    let now = f32::from_bits(state.move_clock);
-    let due: Vec<(u32, u32)> = state
-        .shop_scans
-        .iter()
-        .filter(|&&(t, _)| f32::from_bits(t) <= now)
-        .copied()
-        .collect();
-    if due.is_empty() {
-        return;
-    }
-    state.shop_scans.retain(|&(t, _)| f32::from_bits(t) > now);
-    let aall = i32::from_be_bytes(*b"Aall");
-    let tick = state.table.now;
-    for (at, s) in due {
-        let Some(b) = state.unit(Some(s)).filter(|b| b.alive) else {
-            continue;
-        };
-        let sharing = state.data.units.get(&b.type_id).is_some_and(|t| {
-            t.abilities
-                .iter()
-                .any(|&a| state.data.abilities.get(&a).map_or(a, |d| d.code) == aall)
-        });
-        if !sharing {
-            continue;
-        }
-        let (x, y, owner) = (f32::from_bits(b.x), f32::from_bits(b.y), b.owner);
-        let bought = state
-            .units
-            .iter()
-            .copied()
-            .any(|h| {
-                state.unit(Some(h)).is_some_and(|u| {
-                    let (dx, dy) = (f32::from_bits(u.x) - x, f32::from_bits(u.y) - y);
-                    let size = state
-                        .data
-                        .units
-                        .get(&u.type_id)
-                        .map_or(0.0, |t| f32::from_bits(t.collision));
-                    u.alive
-                        && !u.hidden
-                        && u.illusion.is_none()
-                        && crate::data::is_hero(u.type_id)
-                        && !super::movement::enemies(state, owner, u.owner)
-                        && dx * dx + dy * dy < (REACH + size) * (REACH + size)
-                })
-            });
-        if bought {
-            state.table.take(tick, "shop sharing: shared vision");
-        } else {
-            state.shop_scans.push((ow3_math::add(at, 2.0f32.to_bits()), s));
-        }
     }
 }
 

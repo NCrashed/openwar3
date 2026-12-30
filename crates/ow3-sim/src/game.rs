@@ -72,6 +72,7 @@ mod queue;
 mod regions;
 mod repair;
 mod revive;
+mod shops;
 pub mod table;
 mod training;
 mod widgets;
@@ -1767,9 +1768,8 @@ pub struct State {
     /// The sleeping creeps near one hit in this event, waking after its answer
     /// (`movement::retaliate`).
     camp_woken: Vec<u32>,
-    /// The next looks of the shop sharing watchers: clock and shop
-    /// (`table::shop_scans`).
-    shop_scans: Vec<(u32, u32)>,
+    /// The shops' buyers and stock, and the uses of a salve asked for (`shops`).
+    shops: shops::Shops,
     /// The computer players whose AI has the option "heroes take items".
     heroes_take_items: std::collections::BTreeSet<i32>,
     /// The computer players whose AI lets units, and heroes, move away when
@@ -2096,7 +2096,7 @@ impl State {
             ensnare_runs: Vec::new(),
             ensnare_pause: 0,
             camp_woken: Vec::new(),
-            shop_scans: Vec::new(),
+            shops: Default::default(),
             heroes_take_items: std::collections::BTreeSet::new(),
             units_flee: std::collections::BTreeSet::new(),
             heroes_flee: std::collections::BTreeSet::new(),
@@ -3397,10 +3397,13 @@ impl<'a> Game<'a> {
             self.state.borrow_mut().timers.move_to(at);
             table::recycled_guards_arrived(&mut self.state.borrow_mut());
         }
+        // A salve asked for just before the last tick's end is used first (c-SEA-4: q
+        // 307.745303).
+        shops::uses_due(&mut self.state.borrow_mut());
         // The looks of the shops come before the hits (c-SEA-4: the Voodoo Lounge's
         // 115785 at q 288.4315, then ghoul 42460 hit and moving away, 115786 ..).
         // PROVISIONAL: not interleaved with them by expiry.
-        table::shop_scans(&mut self.state.borrow_mut());
+        shops::looks(&mut self.state.borrow_mut());
         // The hits whose timers expire before `U` come before the updates
         // (SPEC-0018; c-RZJ-1: the Paladin's hit at 31.4073 killed kobold 8
         // before the update at 31.4103 in tick 6283, where footman 4 went
@@ -3828,6 +3831,8 @@ impl<'a> Game<'a> {
         // The zero hits after stuns, after the checks (SPEC-0037).
         attack::zero_hits(&mut self.vm, &self.state);
         attack::hits(&mut self.vm, &self.state);
+        // One asked for at a hit whose time is still in this tick (c-SEA-4: q 308.989264).
+        shops::uses_due(&mut self.state.borrow_mut());
         attack::after_swing_walks(&mut self.state.borrow_mut(), None);
         // The reaction delays that end after the hits, those after the
         // first area step of the tick after the casts (c-SEA-4: ghoul 42460's
@@ -5700,6 +5705,21 @@ fn register_ai_natives(
             }),
         );
     }
+    // The option "heroes buy items" (SPEC-0027, "Computer heroes buy at a shop").
+    let buys = state.clone();
+    add(
+        "native SetHeroesBuyItems takes boolean state returns nothing",
+        Rc::new(move |_, args| {
+            let on = matches!(args.first(), Some(Value::Boolean(true)));
+            let mut s = buys.borrow_mut();
+            if on {
+                s.shops.buy_items.insert(player);
+            } else {
+                s.shops.buy_items.remove(&player);
+            }
+            Ok(None)
+        }),
+    );
     // The option "heroes take items" (SPEC-0027, "Heroes take items").
     let takes = state.clone();
     add(
@@ -9432,6 +9452,7 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
     }
     state.captain_goal_override.remove(&key);
     state.cluster_lead_goal = None;
+    shops::group_ordered(state, &ordered);
     // With no member to order, the agent's first walk and the cluster group
     // are made all the same (c-SEA-4: the Orc 90684 .. 90687 at 211.264709).
     if ordered.is_empty() && !members.is_empty() {

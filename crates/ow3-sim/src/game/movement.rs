@@ -9888,6 +9888,7 @@ pub(super) fn retaliate(
     attacker: u32,
     impact: Option<([u32; 2], f32)>,
 ) {
+    super::table::item_effect_hit(state, victim);
     if hostile(state, victim, attacker) {
         let at = state.event_time.unwrap_or_else(|| state.timers.time());
         super::burrow::told(state, victim, attacker, at, at);

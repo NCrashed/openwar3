@@ -3183,14 +3183,7 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
                 return Ok(Some(Value::Handle(None)));
             };
             let at = s.unit(Some(unit)).map_or([0, 0], |u| [u.x, u.y]);
-            let made = make_item(&mut s, integer(&args[1]), at);
-            if let Some(item) = made {
-                if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
-                    i.carried_by = Some(unit);
-                }
-                super::table::item_held(&mut s, item);
-                carried_attributes(&mut s, unit, item, 1);
-            }
+            let made = item_given(&mut s, unit, integer(&args[1]), at);
             Ok(Some(Value::Handle(made)))
         }
     );
@@ -3780,6 +3773,34 @@ fn make_item(state: &mut State, type_id: i32, at: [u32; 2]) -> Option<u32> {
     }));
     state.items.push(h);
     Some(h)
+}
+
+/// An item of `type_id` made at `at` and held by unit `h` at once.
+pub(super) fn item_given(s: &mut State, h: u32, type_id: i32, at: [u32; 2]) -> Option<u32> {
+    let item = make_item(s, type_id, at)?;
+    if let Some(Object::Item(i)) = s.objects.get_mut(&item) {
+        i.carried_by = Some(h);
+    }
+    super::table::item_held(s, item);
+    carried_attributes(s, h, item, 1);
+    Some(item)
+}
+
+/// One charge of `item` is used; with the last it goes: its records on its hero and its
+/// own.
+pub(super) fn charge_used(s: &mut State, item: u32) -> Option<(Vec<u32>, Vec<u32>)> {
+    let Some(Object::Item(i)) = s.objects.get_mut(&item) else {
+        return None;
+    };
+    i.charges -= 1;
+    if i.charges > 0 {
+        return None;
+    }
+    s.items.retain(|&i| i != item);
+    match s.objects.remove(&item) {
+        Some(Object::Item(i)) => Some((i.held, i.objects)),
+        _ => None,
+    }
 }
 
 /// The time of the first critter wander due in this tick, if any.

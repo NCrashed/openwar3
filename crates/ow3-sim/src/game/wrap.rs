@@ -192,11 +192,14 @@ impl State {
             &mut self.hold_target_drops,
             &mut self.timed_life_q,
             &mut self.ai_build_checks,
-            &mut self.shop_scans,
+            &mut self.shops.looks,
             &mut self.object_timers,
         ] {
             list.iter_mut().for_each(|e| back(&mut e.0, by));
         }
+        self.shops.sold.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.shops.uses.iter_mut().for_each(|e| back(&mut e.0, by));
+        self.shops.requested.values_mut().for_each(|t| back(t, by));
         for list in [&mut self.check_times, &mut self.ensnare_runs, &mut self.released] {
             list.iter_mut().for_each(|e| back(&mut e.1, by));
         }

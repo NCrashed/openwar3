@@ -2650,6 +2650,7 @@ fn mirror_image(
         u.mana.hide(crate::data::attribute_regen(u.intelligence));
         u.life.hide(crate::data::attribute_regen(u.strength));
     }
+    super::shops::buyer_hidden(s, h);
     movement::stop(s, h);
     target_dropped(s, h);
     let missile_speed = s

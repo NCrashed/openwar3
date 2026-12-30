@@ -149,6 +149,8 @@ pub struct UnitType {
     /// The units it trains (`Trains`).
     pub trains: Vec<i32>,
     pub sells_items: bool,
+    /// The items it sells (`Makeitems`).
+    pub makes_items: Vec<i32>,
     pub upgrades: bool,
     /// The types it upgrades to (`Upgrade`, SPEC-0053).
     pub upgrade_to: Vec<i32>,
@@ -437,6 +439,18 @@ struct Balance {
     regen_type: RegenType,
 }
 
+/// An item type at a shop (`goldcost`, `lumbercost`, `stockMax`, `stockRegen`, `stockStart` of
+/// `ItemData.slk`, `Requires` of `ItemFunc.txt`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ItemOffer {
+    pub gold: i32,
+    pub lumber: i32,
+    pub stock: i32,
+    pub regen: u32,
+    pub start: u32,
+    pub requires: Vec<i32>,
+}
+
 /// An item type for `ChooseRandomItem` and `ChooseRandomItemEx` (SPEC-0042):
 /// `pickRandom`, `Level`, `oldLevel` and `class`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -464,6 +478,8 @@ pub struct ObjectData {
     /// The item types in the order of the item data rows, for the random
     /// item natives (SPEC-0042).
     pub item_pool: Vec<ItemPool>,
+    /// What the shops ask for each item type and how many they have.
+    pub item_offers: BTreeMap<i32, ItemOffer>,
     /// The AI priority of each item type (`prio`, SPEC-0027).
     pub item_prio: BTreeMap<i32, i32>,
     /// The item types used when they are picked up (`powerup` of
@@ -1112,7 +1128,7 @@ impl ObjectData {
             melee,
             "Units\\ItemData.slk",
             "itemID",
-            &["HP", "armor", "uses", "abilList", "pickRandom", "Level", "oldLevel", "class", "prio", "powerup"],
+            &["HP", "armor", "uses", "abilList", "pickRandom", "Level", "oldLevel", "class", "prio", "powerup", "goldcost", "lumbercost", "stockMax", "stockRegen", "stockStart"],
         )? {
             data.items.insert(id, real(values[0].as_ref()));
             // The random item list, in the file's row order (SPEC-0042).
@@ -1122,6 +1138,17 @@ impl ObjectData {
                     .unwrap_or(0)
             };
             data.item_prio.insert(id, number(&values[8]));
+            data.item_offers.insert(
+                id,
+                ItemOffer {
+                    gold: number(&values[10]),
+                    lumber: number(&values[11]),
+                    stock: number(&values[12]),
+                    regen: real(values[13].as_ref()),
+                    start: real(values[14].as_ref()),
+                    requires: Vec::new(),
+                },
+            );
             if number(&values[9]) == 1 {
                 data.powerups.insert(id);
             }
@@ -1346,6 +1373,41 @@ impl ObjectData {
             };
             ability.missile_speed = real(first("Missilespeed").as_ref());
             ability.missile_homing = first("MissileHoming").is_some_and(|v| v == "1");
+        }
+        // What the shops sell and what their items ask for: a map that is not melee reads the
+        // `Custom_V1` copies, as for the tables (c-SEA-4: no `plcl` at the Voodoo Lounge).
+        let shop_files = |archives: &mut Archives, names: &[&str]| {
+            let mut out = ow3_formats::profile::Profile::default();
+            for name in names {
+                let text = (!melee)
+                    .then(|| archives.read_game_file(&format!("Custom_V1\\Units\\{name}Func.txt")))
+                    .flatten()
+                    .or_else(|| archives.read_game_file(&format!("Units\\{name}Func.txt")));
+                if let Some(text) = text {
+                    out.add(&String::from_utf8_lossy(&text));
+                }
+            }
+            out
+        };
+        let codes = |v: Option<&str>| -> Vec<i32> {
+            v.unwrap_or("")
+                .split(',')
+                .filter_map(|c| <[u8; 4]>::try_from(c.trim().as_bytes()).ok())
+                .map(i32::from_be_bytes)
+                .collect()
+        };
+        let sellers = shop_files(
+            archives,
+            &["HumanUnit", "OrcUnit", "NightElfUnit", "UndeadUnit", "NeutralUnit", "CampaignUnit"],
+        );
+        for (&id, unit) in data.units.iter_mut() {
+            unit.makes_items =
+                codes(sellers.get(&String::from_utf8_lossy(&id.to_be_bytes()), "Makeitems"));
+        }
+        let items = shop_files(archives, &["Item"]);
+        for (&id, offer) in data.item_offers.iter_mut() {
+            offer.requires =
+                codes(items.get(&String::from_utf8_lossy(&id.to_be_bytes()), "Requires"));
         }
         // The speed of missiles (SPEC-0016, "Missiles").
         let mut functions = ow3_formats::profile::Profile::default();

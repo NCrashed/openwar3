@@ -188,9 +188,8 @@ objects, kept to the buff's end.
 
 Read in `c-SEA-4` (computer player's Crypt Lord 43213, 150 .. 200 s;
 vectors `c-SEA-4.cryptlord-beetles-autocast-150-200.tsv`,
-`c-SEA-4.cryptlord-scarabs-181.06-records.tsv`). Partial: the start
-and the check are read, some cancellations and the corpse search are
-open.
+`c-SEA-4.cryptlord-scarabs-181.06-records.tsv`; checks of 298.22 .. 304.80
+below). Partial: some cancellations of a pending check are open.
 
 - **The check timer.** The ability has one timer that runs its
   automatic-cast check. Starting it again replaces a pending expiry.
@@ -212,17 +211,44 @@ open.
   1. the ability's automatic cast is on (set for this computer hero
      from its creation; the hero's own setting was not read) and the
      ability is not disabled;
-  2. the ability can be cast now (mana and cooldown; both were ready
-     at every check read);
-  3. the hero is not in a state that blocks it (three unit states, not
-     identified; none blocked in the cases read);
+  2. the ability can be cast now: mana and cooldown (both were ready
+     at every check read), and (read) one more beetle does not pass the
+     ability's limit of 5 (`DataE`), and the hero has no order or
+     attacks (851983, 851988); under any other order the check ends;
+  3. the hero is not in a state that blocks it (read, none blocked in the
+     cases read): it is kept busy (paused or stunned, channelling, using a
+     Town Portal, building), or it is burrowed, or a third state that is
+     not identified. A swing, a backswing and a running attack cooldown are
+     none of them: the check of 304.219846 ran through in the swing whose
+     hit came at 304.474828;
   4. a corpse is found by the ability's search: the corpse of creep
      35748 at 181.062515 (dead at 177.569778; not found by the check
      of 177.589737, 0.02 s after the death, nor at 178.058762), the
-     corpse of 40672 at 187.549026. The search range and the choice
-     among several corpses were not read (one corpse each time).
+     corpse of 40672 at 187.549026.
+     - The range is not the cast range of 900. It is the hero type's
+       `acquire` (500), for a unit of a computer player at least 600, so 600
+       here. A hero that cannot move uses at most the cast range (read). The
+       same rule as for Repair (SPEC-0056).
+     - It is measured from the hero's place at that moment to the edge of
+       the candidate: centre distance minus the candidate's `collision`. The
+       hero's own collision is not added. Seen at 301.219912: image 37960
+       (collision 32) at 610.3 is looked at, 43593 at 737.8 is not.
+     - Of several corpses the nearest is taken, at equal distance the one
+       found first (read; there was never more than one).
   5. the hero is ordered to cast (order 852551) on that corpse. The
      order replaces the current one (the captain's attack).
+- **Checks without a corpse**, `c-SEA-4`, hero on 851983 each time:
+
+  | Check | Started by | Hero at | Result |
+  |---|---|---|---|
+  | 298.224091 | the check 3.0 s before | (8440.08, 6257.17) | no corpse, next in 3.0 s |
+  | 301.219912 | the check before | (8248.36, 6968.16) | no corpse, next in 3.0 s |
+  | 304.219846 | the check before | (8303.02, 7346.79) | no corpse, next in 3.0 s |
+  | 304.794805 | the new order of 304.774806 (0.02 s) | (8303.02, 7346.79) | no corpse, next in 3.0 s |
+
+  The corpse of ghoul 42894 (dead at 295.622498) is 869.6 from the last place
+  and out of the 600. At 301.469912 the hero changes its attack target inside
+  the order it has. That is no new order and does not start the timer.
 - **The cast** (181.06): the corpse was 188 away, within range, so the
   hero did not move: the walk taken at the order only turns it to the
   corpse (heading 1.178 at the order, about 2.01 = the corpse's

@@ -428,6 +428,38 @@ goal). When the budget is free again the paths of the queue get their
 searches in queue order. A path that had to queue also loses the
 search-throttle wait of SPEC-0020.
 
+**The queue holds back new searches too.** While the queue is not empty only
+its first path may search, also in a new window with a count of 0. Any other
+path that asks is refused, stands and, if it is not in the queue yet, is put at
+its end. The queue is not served on its own: each path asks at its unit's
+update. So when the first of the queue belongs to a unit that is handled later
+in the update, a unit handled before it is refused and searches one update
+later at the earliest. Read in `c-SEA-4`, Undead player (vector
+`c-SEA-4.orc-base-fight-tracks-296.00-300.00.tsv`), local table before -> after,
+in the order of handling:
+
+| Update | Unit | Local search | Table |
+|---|---|---|---|
+| 298.547424 (2nd of its window) | 43213, 43329, 39515, 33702 | 295, 230, 219, 467 | 0 -> 1211 |
+| | 43414 | refused: used up; first in the queue | 1211 |
+| 298.577271 (new window) | 41748 | refused: 43414 is before it; second in the queue | 0 |
+| | 43414 | 41 | 0 -> 41 |
+| 298.607117 | 41748 | 514 | 41 -> 555 |
+| 299.054810 (new window) | 43213, 43329, 39515, 33702 | 357, 36, 252, 571 | 0 -> 1216 |
+| | 43414 | refused: used up; first in the queue | 1216 |
+| 299.084656 | 41748 | refused: used up; second in the queue | 1216 |
+| | 43414 | refused: used up | 1216 |
+| 299.114502 (new window) | 41748 | refused: 43414 is before it | 0 |
+| | 43414 | 13 | 0 -> 13 |
+| 299.144348 | 41748 | 662 | 13 -> 675 |
+
+The high-level search of 41748 to its new goal ran at 298.577271 and at
+299.084656, in the first update of each new goal, and is not repeated for the
+later attempts. A new goal ends a running wait in that first update even though
+the local search is refused: 41748 had a wait of 5 updates since 298.547424, is
+refused at 298.577271 (stands, turned to its goal), searches at 298.607117, and
+its look-ahead then sets a new wait of 5 updates for 33702.
+
 **The window is two update cycles.** The count of used iterations is
 set to 0 before every second update cycle: before the cycles with an
 odd number `m` (the update cycle `m` of SPEC-0018, ticks `6 m + 1` while

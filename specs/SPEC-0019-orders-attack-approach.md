@@ -830,6 +830,9 @@ time to time:
   its new goal: in `c-RXD-1` creep 9 began a 5-update wait for kobold 6
   in tick 1759 and moved again at its new goal in tick 1771, the third
   update of the wait.
+  If the local search is refused then (budget or queue, SPEC-0021, "The
+  queue holds back new searches too"), the wait is over all the same, but the
+  attacker stands, turned to the goal, until the search runs.
 - **Start of the attack.** At each update, before moving, the attacker
   stops and starts its swing if the target or the goal point is within
   the range test above (`rangeN1 + c_a + c_t`). In 15 swings against a

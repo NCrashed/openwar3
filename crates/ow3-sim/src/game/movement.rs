@@ -13170,6 +13170,10 @@ pub(super) fn chase_anew(state: &mut State, h: u32, target: u32) -> bool {
         return false;
     };
     stop_commit(state, h);
+    // A search held since it took the target stays held (SPEC-0020, "Search throttle";
+    // c-SEA-4: image 37960, searched at 302.834891, walking anew from 302.914889, its next
+    // search at 303.134883).
+    follow::keep_hold(state, h);
     order(state, h, Order::Attack { target }, id, pos)
 }
 

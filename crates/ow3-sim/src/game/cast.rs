@@ -5052,9 +5052,6 @@ fn cannibalize_heals(s: &mut State, h: u32, c: &Casting) {
         u.life.stamp = Some(clock);
         u.life.turns = 0;
     }
-    if let Some(corpse) = c.target {
-        super::graveyard::corpse_lost(s, corpse, c.effect_q);
-    }
     s.eating.insert(h, Eating {
         corpse: c.target,
         heal,

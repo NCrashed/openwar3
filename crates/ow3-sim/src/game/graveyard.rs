@@ -172,9 +172,25 @@ fn corpse_made(state: &mut State, type_id: i32, at: [u32; 2]) -> Option<(u32, u3
     Some((h, hold))
 }
 
+/// Corpse `corpse` is taken into use for a meal at queue time `q`: its decay event runs,
+/// five records gone at the end of the tick round the hold's (SPEC-0054, "Losing a corpse";
+/// c-SEA-4: 35721 at 303.464875, 121263 .. 121267 and 98206).
+/// PROVISIONAL: a corpse raised or taken by beetles has the event too, its records not read.
+pub(super) fn corpse_eaten(state: &mut State, corpse: u32, q: u32) {
+    if !state.graveyards.values().any(|g| g.places.iter().flatten().any(|p| p.0 == corpse)) {
+        return;
+    }
+    let tick = state.table.now;
+    let event = state.table.take_n(tick, 5, "graveyard: corpse decay");
+    state.table.defer(event[3], "graveyard: corpse decay");
+    corpse_lost(state, corpse, q);
+    for k in [4, 2, 1, 0] {
+        state.table.defer(event[k], "graveyard: corpse decay");
+    }
+}
+
 /// Corpse `corpse` is taken into use, or removed, at queue time `q`: its
 /// place is free, and a Graveyard that was full starts its timer.
-/// PROVISIONAL: the decay event it runs is not done.
 pub(super) fn corpse_lost(state: &mut State, corpse: u32, q: u32) {
     let Some((h, i, hold)) = state.graveyards.iter().find_map(|(&h, g)| {
         let i = g

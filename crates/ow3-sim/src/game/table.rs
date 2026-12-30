@@ -7480,14 +7480,20 @@ pub(super) fn cast_started(state: &mut super::State, h: u32) {
         .is_some_and(|c| c.order_id == super::cast::CANNIBALIZE_ORDER);
     if eats {
         let tick = state.table.now;
-        let parts = state.table.take_n(tick, 3, "cannibalize: channel");
-        state.table.defer(parts[0], "cannibalize: channel");
+        let part = state.table.take(tick, "cannibalize: channel");
+        state.table.defer(part, "cannibalize: channel");
+        // A Graveyard's corpse leaves its place as the meal begins.
+        let corpse = super::cast::cast_target(state, h);
+        if let Some(corpse) = corpse {
+            let q = state.event_time.unwrap_or_else(|| state.timers.time());
+            super::graveyard::corpse_eaten(state, corpse, q);
+        }
+        let parts = state.table.take_n(tick, 2, "cannibalize: channel");
         if let Some(e) = entries(state, h) {
-            e.eating = vec![parts[2], parts[1]];
+            e.eating = vec![parts[1], parts[0]];
         }
         // The corpse's death objects still waiting go, the newest first
         // (c-SEA-4: troll 40672's 81346 .. 81344).
-        let corpse = super::cast::cast_target(state, h);
         if let Some(corpse) = corpse {
             let pending: Vec<u32> = dead_queue_of(state, corpse)
                 .into_iter()

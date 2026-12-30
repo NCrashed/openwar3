@@ -1495,23 +1495,51 @@ An idle unit with a weapon attacks an enemy unit on its own:
   but its swing at footman 5 started in the callback of its old
   cooldown at 12.2299929 (the last swing at footman 4 at 10.6299929
   plus `cool1` 1.6), the hit at 12.5599929.
-- **A move order holds a ranged attack for 0.5 s.** When a `move`
-  order (851986) starts or ends, a unit with a ranged weapon gets its
-  cooldown timer set to 0.5 s from that queue time. It is set only if
-  less than that is left of the running cooldown. A melee unit does not
-  get it. The expiry acts as any cooldown expiry (above): a unit that is
-  ready swings in it. Read in `c-SEA-4` (vector
-  `c-SEA-4.bloodmage42608-swing-188.05-189.00.tsv`): the Blood Mage's
-  move away ends at 188.057968 (queue 188.062881), its old cooldown
-  having run out at 188.017014. The timer is set to 0.5 s. It faces
-  its target at 188.272873 and does not swing. It switches target at
-  188.442169 and is ready again at 188.452866. It swings at the expiry,
-  188.562881. Footman 43219's move away ended at 188.182709 with no such
-  timer. Not read: whether every ranged weapon type has it (the game
-  leaves out some kinds, not decoded), a player's `move`, and other
-  orders. That the start of the move sets it too is from the code path
-  only (static reading): in the one ranged case (187.279587) more was left of the
-  cooldown.
+- **A move order holds a ranged attack for 0.5 s.** At certain moments of an
+  order a unit with a ranged weapon gets its cooldown timer set to 0.5 s from
+  that queue time, if less than that is left of the running cooldown. A melee
+  unit does not get it. The expiry acts as any cooldown expiry (above): a unit
+  that is ready swings in it. What counts is the order that begins or runs to
+  its end, not whether the unit stands or walks:
+
+  | Moment | Hold |
+  |---|---|
+  | `move` (851986) begins | yes |
+  | `move` runs to its end by itself (the unit gets no order) | yes |
+  | another order replaces a `move` before its end | no, only that order's own beginning counts |
+  | the AI move (851988) begins, for a unit that makes no own checks on it | yes |
+  | 851988 begins, for a unit that keeps its own checks (mana above 0, not a true hero) | no (read) |
+  | 851988 ends by itself | no |
+  | 851983 begins | no |
+
+  - "Keeps its own checks" is the rule of SPEC-0027, "The AI move (851988) of a
+    member with mana".
+  - An order given again unchanged (same id, same point or target) is dropped
+    and does not begin. That is why at 308.000000 of `c-SEA-4` only archer
+    40021 gets the hold: it was on 851988 to the captain unit and gets 851988
+    to the point (5803.5, -6329.25), which the other seven already have. At
+    296.000000 all eight change to that point, seven of them from 851988 to
+    the captain unit, and all eight get the hold. So 851988 after another
+    851988 sets it, if it is a new one.
+  - Counts in `c-SEA-4`, 296 .. 310, units of all kinds: `move` begins 20 of 20;
+    `move` ends by itself 3 of 3 (headhunter 40122 at 298.517578, at its home);
+    851983 replaces `move` 12 of 12 without; 851988 begins 14 of 14 (40122 at
+    300.536835, archers at 296.000000, 306.764662, 308.000000, 309.314352);
+    851988 given up 4 of 4 without (40021 at 306.764662 and 309.314352); 851983
+    replaces 851988 without (40122 at 304.224846).
+  - Read in the rule only: a user's `move` is the same order and has the same
+    hold; `smart` (851971) on a point holds at its beginning and at its end
+    like `move`; `smart` on an enemy was not worked out.
+  - Ranged weapon here = `weapTp` instant, artillery, aline, missile, msplash,
+    mbounce or mline. The game leaves out some weapons by what they may hit;
+    not decoded.
+  - Read in `c-SEA-4` (vector `c-SEA-4.bloodmage42608-swing-188.05-189.00.tsv`):
+    the Blood Mage's move away ends at 188.057968 (queue 188.062881), its old
+    cooldown having run out at 188.017014. The timer is set to 0.5 s. It faces
+    its target at 188.272873 and does not swing. It switches target at
+    188.442169 and is ready again at 188.452866. It swings at the expiry,
+    188.562881. Footman 43219's move away ended at 188.182709 with no such
+    timer.
 - **The chase at the expiry.** The expiry's callback itself runs the
   attack start on the held target, also for a unit that stands waiting
   for the cooldown after a swing. In reach, the swing (or the steps of

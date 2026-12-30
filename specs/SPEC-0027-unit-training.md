@@ -591,7 +591,8 @@ and 1375. Vectors `c-SEA-4.undead-reorder-170-records.tsv`,
     the answer to a call for help) does not tell the captain.
     Then the captain looks at its own state, for this report and for a
     member's call for help alike:
-    - within 500 of its home: nothing if it is retreating and less than
+    - at home (at most 710.63 from it, "The retreat state" below):
+      nothing if it is retreating and less than
       half its members (rounded down) are inside the inner range; else the
       retreat ends and the step runs;
     - away from home and retreating: nothing;
@@ -1590,8 +1591,46 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
 
 - The captain walks home with a reach of 500: its agent stops at the
   first update whose place is within 500 of the home (502.9 before,
-  488.0 at the stop). "At home" everywhere below means a distance of at
-  most 500.
+  488.0 at the stop).
+- "At home" everywhere in this spec is a wider test: the distance from the
+  captain's agent, at its place at that moment, to the home point is at most
+  sqrt(2 * 500^2 + 5000) = 710.63. The game compares squares. Seen for the
+  Orc attack captain (vector `c-SEA-4.captain-events-300.00-320.00.tsv`): at
+  home at 599.3, 599.7, 656.2, 705.0 and 706.9; away at 719.3 (three times),
+  721.9, 724.7 and more. An agent between 500 and 710.63 is at home while it
+  still walks.
+- **A call ends the state.** A retreating captain that is at home when a
+  member calls for help or reports an enemy, with half of its members inside
+  (rounded down), stops retreating at that call and does the enemy step with
+  it at once: the target, the group order and the walk of the agent all come
+  in the event of the call. Nothing before the call ends it. The mark "weak"
+  is not asked at home, so a weak captain takes the enemy too (308.984407),
+  and it can be sent home again as soon as it is away. All calls to the Orc
+  attack captain while it retreated, with the distance of its agent:
+
+  | Clock | Caller, enemy | Distance | Inside | Result |
+  |---|---|---|---|---|
+  | 306.284697 | 43593, 38997 | 1051.5 | 6 of 6 | not retreating, weak: sent home |
+  | 306.329693 | 40483, 43213 | 1051.5 | 6 of 6 | nothing |
+  | 306.644670 | 43647, 33702 | 1055.3 | 6 of 6 | nothing |
+  | 307.024643 | 43593, 43414 | 944.4 | 6 of 6 | nothing |
+  | 307.739591 | 40483, 43213 | 599.7 | 6 of 6 | ends, target 43213 |
+  | 308.684458 | 43647, 39515 | 721.9 | 6 of 6 | not retreating, weak: sent home |
+  | 308.954412 | 40483, 43213 | 721.9 | 6 of 6 | nothing |
+  | 308.984407 | 38455, 33702 | 706.9 | 6 of 6 | ends, target 33702 |
+  | 309.689289 | 43647, 43213 | 820.2 | 5 of 5 | not retreating, weak: sent home |
+  | 310.164209 | 40483, 43213 | 719.3 | 5 of 5 | nothing |
+  | 310.424166 | 43647, 39515 | 599.3 | 5 of 5 | ends, target 39515 |
+  | 311.224031 | 43647, 43213 | 719.3 | 5 of 5 | not retreating, weak: sent home |
+  | 311.433996 | 40483, 43213 | 724.7 | 5 of 5 | nothing |
+  | 312.643793 | 40483, 43213 | 656.2 | 5 of 5 | ends, target 43213 |
+  | 315.543306 | 43590, 33702 | 854.6 | 4 of 4 | not retreating, weak: sent home |
+  | 318.147869 | 38423, 33702 | 705.0 | 4 of 4 | ends, target 33702 |
+
+- An arrival that gets a group order to the enemy the AI keeps does not look
+  at the state: 311.953909, agent 485.8 from the home, 5 of 5 inside, order to
+  43329, and it is still retreating at 312.643793. The members get `move` to
+  the home point in that group order.
 - Set: when the captain is sent home and has at least one member, in the
   same event as the home order. Undead 188.502045, Human 202.418106,
   each at the death of the last target.
@@ -1627,7 +1666,7 @@ Vector: `c-SEA-4.troll40642-death-188.502-records.tsv`.
   unit that is no enemy, and
   - it is a usable building of the town-hall kind,
   - its owner is the captain's own player,
-  - the captain is not at home (more than 500 from its home), and
+  - the captain is not at home (more than 710.63 from its home), and
   - the AI setting of `SetCaptainChanges` is on (it is by default; no
     script of `c-SEA-4` calls it),
 
@@ -1853,7 +1892,7 @@ and the captain has no target.
 **Idle members on the captain's own 1.0 s timer.** The rules above run
 once, when the order ends. Besides them, each run of the captain's own
 1.0 s timer (just before the range checks of the whole second) does this
-while the captain is more than 500 from its home:
+while the captain is not at home (more than 710.63 from it):
 
 - Every member that has no order at that moment gets the captain's last
   kind of order on the captain unit: `move` (851986) for a captain walking
@@ -2159,7 +2198,7 @@ moment, which is neither the victim's place nor the captain unit's.
   (reach 200) and its members get 851988 to the point ("The captain's
   group order"). It gets no target from this.
 - The attack captain only when it is serious, and also (read) it has at least
-  3 members or its agent is within 500 of its home; some member can attack
+  3 members or its agent is at home (710.63); some member can attack
   the enemy; and the AI has no unit set by `SetAllianceTarget` (the last is
   a guess at what that unit is).
 
@@ -2186,8 +2225,8 @@ defense captain (home (9024, 8928)); track
 `c-SEA-4.orc-defense-captain-agent-244.66-260.29.tsv`.
 
 When the target is gone (dead, or dropped by the 1.0 s timer) and there is
-no next target, the captain first tries to go home. An agent within 500 of
-the home is not sent. The captain then gets a group order (reach 200) to the
+no next target, the captain first tries to go home. An agent at home (at most
+710.63 from it) is not sent. The captain then gets a group order (reach 200) to the
 first of these that exists (all three were seen, the order of the list was
 read):
 
@@ -2228,9 +2267,9 @@ than the dead one; for the dead one see "Which unit the agent goes to".
 - The goal does not follow the enemy. That the AI forgets 33702 at its 2.0 s
   pass of 249.999161 does not stop the walk either.
 - An ordinary arrival ends the walk, and the captain tries to go home again.
-  Farther than 500 and without a member (252.558838), the agent is placed at
+  Farther than 710.63 and without a member (252.558838), the agent is placed at
   the home in that same tick and gets a walk to it with reach 500. This walk
-  only turns the agent to heading 0 and arrives at 252.738464. Within 500
+  only turns the agent to heading 0 and arrives at 252.738464. At home
   (256.847321) nothing happens and the agent stays where it is.
 - The cluster and the path of a walk are freed at the next movement update
   after its arrival.

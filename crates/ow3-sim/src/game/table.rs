@@ -15700,6 +15700,14 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
 /// the records of SPEC-0027 ("Records of the attack-move re-order"; c-SEA-4:
 /// the Undead group at 170.0, 77223 .. 77376).
 fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u32) {
+    // Out of a second's check its members and its agent stop at the tick's clock, as in
+    // `attack_formation` (c-SEA-4: the Orc agent at 299.134399, the queue time being
+    // 299.134491).
+    let second = if state.captain_second.is_some() {
+        second
+    } else {
+        super::movement::order_tick_end(state)
+    };
     let tick = state.table.now;
     let members: Vec<u32> = state
         .clusters

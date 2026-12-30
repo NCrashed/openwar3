@@ -14486,10 +14486,14 @@ pub(super) fn captain_flees(state: &mut super::State, key: i32, at: u32) -> bool
         state.table.agent_walks_gone.push((key, old));
     }
     for h in state.table.attack_members.get(&key).cloned().unwrap_or_default() {
-        // A summon keeps its order and its target (c-SEA-4: beetle 39552).
+        // A summon keeps its order and its target (c-SEA-4: beetle 39552), an image as well
+        // (40483 at 306.284697).
         // PROVISIONAL: a member casting keeps its order too.
         let goes = state.unit(Some(h)).is_some_and(|u| {
-            u.alive && u.casting.is_none() && !super::cast::is_summon_type(state, u.type_id)
+            u.alive
+                && u.casting.is_none()
+                && u.illusion.is_none()
+                && !super::cast::is_summon_type(state, u.type_id)
         });
         if goes {
             super::movement::attack_given_up(state, h);

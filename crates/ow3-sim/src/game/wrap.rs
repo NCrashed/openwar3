@@ -21,6 +21,14 @@ pub(super) fn back(t: &mut u32, by: u32) {
     }
 }
 
+/// The end time `t` of something moves back by `by`, one never set too: right
+/// after the move the world clock of the tick's start lies below 0.
+pub(super) fn end(t: &mut u32, by: u32) {
+    if f32::from_bits(*t).is_finite() {
+        *t = sub(*t, by);
+    }
+}
+
 pub(super) fn back_opt(t: &mut Option<u32>, by: u32) {
     if let Some(t) = t.as_mut().filter(|t| f32::from_bits(**t).is_finite()) {
         *t = sub(*t, by);
@@ -63,9 +71,9 @@ impl Unit {
         self.life.clocks_back(by);
         self.mana.clocks_back(by);
         back(&mut self.next_acquire, by);
-        back(&mut self.call_until, by);
-        back(&mut self.cooldown_end, by);
-        back(&mut self.backswing_end, by);
+        end(&mut self.call_until, by);
+        end(&mut self.cooldown_end, by);
+        end(&mut self.backswing_end, by);
         back_opt(&mut self.idle_periodic, by);
         back_opt(&mut self.stun_back, by);
         back_opt(&mut self.aura_q, by);

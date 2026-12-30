@@ -2703,6 +2703,7 @@ impl AiEngine {
             // Its natives see the queue at its expiry (SPEC-0027, "Timers of
             // the engine").
             let outer = state.borrow_mut().timers.enter(time);
+            let from = state.borrow().table.deferred_count();
             let context = &mut self.contexts[context];
             let sleep = match context.vm.resume(&mut thread) {
                 Ok(Outcome::Sleep(duration)) => Some((duration, thread)),
@@ -2716,6 +2717,15 @@ impl AiEngine {
             if let Some((duration, thread)) = sleep {
                 context.sleeps.sleep(time, duration, next_sleep, thread);
                 next_sleep += 1;
+            }
+            // Its 0.0001 s frees past the end of the tick come in the next one (c-SEA-4: the
+            // group 120005 of 299.999939 at 300.000031, after the captains' orders of 300.0).
+            {
+                let mut s = state.borrow_mut();
+                let end = add(time, 0.0001f32.to_bits());
+                if f32::from_bits(end) > f32::from_bits(s.step_end) {
+                    s.table.defer_past(from);
+                }
             }
             state.borrow_mut().timers.enter(outer);
         }

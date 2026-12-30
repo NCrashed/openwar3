@@ -2157,6 +2157,9 @@ fn decide(
             if !follow.final_goal {
                 follow.take_segment(order);
                 follow.next = Next::Search;
+                // The path is gone: a held search finds it standing, turning to its place
+                // (c-SEA-4: huntress 41796 at 298.214142 .. 298.368347, no block).
+                follow.local.clear();
                 if walker.tree.is_some() {
                     return Steer::Keep;
                 }

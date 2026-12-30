@@ -883,12 +883,15 @@ impl ObjectTable {
     /// their 0.0001 s frees then: ahead of those given up after it in the
     /// tick (SPEC-0024, "Missiles"; c-SEA-4: 78591 .. 78587 at 179.870087
     /// before peasant 33669's of the update at 179.873215).
+    /// So do those of a corpse's death (118789 of ghoul 42894 at 299.293671).
     /// Their count, at the front of the frees.
     pub fn missiles_first(&mut self, limit: u32) -> usize {
         let now = self.now;
         let (due, later): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.timed_q).into_iter().partition(|&(q, e, tag)| {
-                tag == "missile" && self.movable(e) && f32::from_bits(q) < f32::from_bits(limit)
+                matches!(tag, "missile" | "death order queue")
+                    && self.movable(e)
+                    && f32::from_bits(q) < f32::from_bits(limit)
             });
         self.timed_q = later;
         let front: Vec<_> = due
@@ -1006,6 +1009,14 @@ impl ObjectTable {
     /// The entries of the 0.0001 s frees given up since `from`.
     pub fn deferred_entries(&self, from: usize) -> Vec<u32> {
         self.deferred.iter().skip(from).map(|d| d.1).collect()
+    }
+
+    /// The 0.0001 s frees given up since `from` come in the next tick.
+    pub fn defer_past(&mut self, from: usize) {
+        let next = self.now + 1;
+        for d in self.deferred.iter_mut().skip(from) {
+            d.0 = d.0.max(next);
+        }
     }
 
     /// Frees taken out with `deferred_since` wait again.
@@ -1624,15 +1635,17 @@ pub struct UnitEntries {
 impl UnitEntries {
     /// Its times moved back by `by` (`wrap`).
     pub(super) fn clocks_back(&mut self, by: u32) {
-        use super::wrap::{back, back_opt};
+        use super::wrap::{back, back_opt, end};
+        // (c-SEA-4: ghoul 38997, never held, in no net at 300.0.)
         for t in [
             &mut self.ensnare_until,
-            &mut self.early_walk_q,
             &mut self.cooldown_chased,
             &mut self.stun_end_q,
             &mut self.spell_answer_until,
-            &mut self.watch_base,
         ] {
+            end(t, by);
+        }
+        for t in [&mut self.early_walk_q, &mut self.watch_base] {
             back(t, by);
         }
         for t in [

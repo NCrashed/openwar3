@@ -1575,7 +1575,7 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 /// that walks"), at the queue time of the updates.
 pub(super) fn walked_hits(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     let hits = std::mem::take(&mut state.borrow_mut().webs.hits);
-    for m in hits {
+    for (m, objects) in hits {
         let at = state.borrow().timers.time();
         state.borrow_mut().event_time = Some(at);
         let eat = super::cast::cannibalize_corpse(&state.borrow(), m.target, false);
@@ -1596,7 +1596,7 @@ pub(super) fn walked_hits(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         );
         let mut s = state.borrow_mut();
         s.event_time = None;
-        super::walking::hit_done(&mut s, m.attacker, m.target);
+        super::walking::hit_done(&mut s, m.attacker, m.target, objects);
     }
 }
 

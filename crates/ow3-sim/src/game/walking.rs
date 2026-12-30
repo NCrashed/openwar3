@@ -164,8 +164,7 @@ pub struct Hit {
     pub(super) attack_type: i32,
 }
 
-/// A missile that walks, or the walk of one that has arrived, which goes at
-/// the next update.
+/// A missile that walks.
 #[derive(Clone, Debug)]
 pub struct Walking {
     /// The fiend, and the unit the missile walks to.
@@ -203,7 +202,7 @@ pub struct Webs {
     missiles: Vec<Walking>,
     buffs: Vec<Webbed>,
     /// The arrivals of this update whose damage is still to be done.
-    pub(super) hits: Vec<Hit>,
+    pub(super) hits: Vec<(Hit, Vec<u32>)>,
 }
 
 impl Webs {
@@ -307,12 +306,6 @@ pub(super) fn step(state: &mut State, given: Option<u64>) {
             continue;
         }
         m.stepped = tick;
-        if m.arrived {
-            for e in m.path.drain(..) {
-                state.table.free(tick, e, "missile: walk");
-            }
-            continue;
-        }
         let min = [state.world_bounds[0], state.world_bounds[1]];
         let place = state
             .unit(Some(m.target))
@@ -328,22 +321,26 @@ pub(super) fn step(state: &mut State, given: Option<u64>) {
             continue;
         }
         m.arrived = true;
-        for e in m.objects.drain(..) {
-            state.table.defer(e, "missile");
+        // Its walk goes at the next update, by its age among those freed there.
+        for e in m.path.drain(..) {
+            state.table.cluster_walks.push(e);
+            state.table.late_frees.push((tick + 6, e));
         }
-        if m.back {
-            continue;
-        }
+        let objects = std::mem::take(&mut m.objects);
         match m.hit.filter(|_| there && place.is_some()) {
-            Some(hit) => state.webs.hits.push(hit),
+            Some(hit) => state.webs.hits.push((hit, objects)),
             None => {
+                records_go(state, objects);
+                if m.back {
+                    continue;
+                }
                 let (fiend, from) = (m.fiend, m.walk.goal);
                 let from = [add(from[0], min[0]), add(from[1], min[1])];
                 returns(state, fiend, from);
             }
         }
     }
-    list.retain(|m| !m.path.is_empty());
+    list.retain(|m| !m.arrived);
     // Those sent back in this update start at the next one.
     for m in &mut state.webs.missiles {
         m.stepped = tick;
@@ -352,9 +349,18 @@ pub(super) fn step(state: &mut State, given: Option<u64>) {
     state.webs.missiles = list;
 }
 
+/// The missile's own records go, after what its hit gave up (c-SEA-4: 120409 ..
+/// 120405 after the captain's old records at 302.055010).
+fn records_go(state: &mut State, objects: Vec<u32>) {
+    for e in objects {
+        state.table.defer(e, "missile");
+    }
+}
+
 /// The hit of a missile of `fiend` on `target` is done: the buff of the web,
 /// or the way back at once from a target it killed.
-pub(super) fn hit_done(state: &mut State, fiend: u32, target: u32) {
+pub(super) fn hit_done(state: &mut State, fiend: u32, target: u32, objects: Vec<u32>) {
+    records_go(state, objects);
     let Some(at) = super::movement::position_of(state, target) else {
         return;
     };
@@ -425,7 +431,6 @@ pub(super) fn views(state: &State) -> Vec<(u32, [u32; 2], [u32; 2])> {
         .webs
         .missiles
         .iter()
-        .filter(|m| !m.arrived)
         .map(|m| {
             let dt = super::wrap::passed_step(state.move_clock, m.walk.since);
             let at = [0, 1].map(|i| add(m.walk.origin[i], mul(m.walk.velocity[i], dt)));

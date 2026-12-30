@@ -1655,6 +1655,8 @@ pub struct State {
     /// The end of this tick's step of the timer queue: what comes due up to it
     /// fires in the tick.
     pub(super) step_end: u32,
+    /// Its time before the step, the world clock of the events in it.
+    step_begin: u32,
     /// The blight of the ground (SPEC-0026).
     blight: blight::Blight,
     /// The second of the attack captains' last own timers
@@ -2052,6 +2054,7 @@ impl State {
             no_deliver_kept: BTreeMap::new(),
             ai_human_returns: Vec::new(),
             step_end: 0,
+            step_begin: 0,
             blight: blight::Blight::default(),
             captain_targets_at: 0,
             night_at: 0,
@@ -2733,8 +2736,8 @@ impl AiEngine {
             // group 120005 of 299.999939 at 300.000031, after those of 300.0).
             {
                 let mut s = state.borrow_mut();
-                let clock = f32::from_bits(s.move_clock);
-                let end = f32::from_bits(add(s.move_clock, 0.0001f32.to_bits()));
+                let (from_q, end) = (s.step_begin, add(s.step_begin, 0.0001f32.to_bits()));
+                let (clock, end) = (f32::from_bits(from_q), f32::from_bits(end));
                 let second = clock.floor() + 1.0;
                 if second > clock && second < end {
                     s.table.defer_past(from);
@@ -3080,12 +3083,14 @@ impl<'a> Game<'a> {
         // its expiry is below the cycle's `U`, else after it (SPEC-0002,
         // "AI threads"; SPEC-0018, "Order within an update tick").
         let elapsed = self.state.borrow().ticks;
+        let step_begin = self.state.borrow().timers.time();
         let (step_end, update) = {
             let state = self.state.borrow();
             let end = add(state.timers.time(), crate::timers::TICK);
             (end, movement::coming_update_time(&state))
         };
         self.state.borrow_mut().step_end = step_end;
+        self.state.borrow_mut().step_begin = step_begin;
         let in_step = move |expiry: u32| f32::from_bits(expiry) <= f32::from_bits(step_end);
         if elapsed > 0 {
             self.state.borrow_mut().table.flush(elapsed);

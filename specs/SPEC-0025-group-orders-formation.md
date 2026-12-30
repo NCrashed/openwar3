@@ -643,8 +643,8 @@ This rule belongs to path following in general (SPEC-0020, SPEC-0021),
 for single units as well as group members; it is given here because it
 draws the script generator.
 
-Every unit following a path has a patience counter `P`, 0 when it is
-not blocked. The counter is used at every update at which the unit's
+Every unit following a path has a patience counter `P`, 0 while it has
+path to walk. The counter is used at every update at which the unit's
 look-ahead check (SPEC-0020) is blocked and no unit makes it wait by
 the rules of SPEC-0021 ("Blocked by a unit"), whatever closes the
 cells: units, buildings, trees, markers, or the static pathing map
@@ -656,7 +656,7 @@ walkable; no occupancy entry in it), and no other cell; no unit to wait
 for; `P` was set to 7 + one bit of the script generator, as below. A
 single block of a unit alone near its goal (`P = 2`, no draw) looks
 exactly like "stand and search again": only a second consecutive block
-(case 2) or the draw shows the counter. At such an update:
+at the end of the path (case 2) or the draw shows the counter. At such an update:
 
 1. if `P = 0`, it is set:
    - `P = 2` if the squared distance in cells from the unit's position
@@ -692,11 +692,26 @@ same segment goal (SPEC-0020, step 2, with the throttle and the shared
 budget of SPEC-0020 and SPEC-0021). That search sees the units that
 stand in the way (SPEC-0021, "What each check sees"), so it usually
 leads round them, and the look-ahead check is then made along the new
-path. `P` is cleared to 0 at any update at which the look-ahead is free
-again. So `P` counts consecutive updates at which the unit is blocked by
-units in spite of a fresh path, each of them followed by a new search;
-`P = 2` reaches case 2 at the second such update, 7 or 8 at the seventh
-or eighth. The counter is in updates of the unit (every 6 ticks).
+path.
+
+**When `P` is cleared.** `P` is set to 0 at every update at which the
+unit still has path to walk (it is not within 0.49 cells of the last
+point of its local path, below), before its look-ahead check is made,
+whatever that check then finds. So a block by the look-ahead always
+finds `P = 0` and sets it anew, with a new draw in the 7 or 8 case: also
+at the very next update, after a new search whose path is closed at
+once, and after a wait of 5 updates. `P` counts on (cases 2 and 3) only
+over blocks at the end of the local path, with no such update between
+them. Read in the game, 22 windows of `c-SEA-4`: `P` was 0 at all 15432
+look-ahead checks read; 120 of them ended in a block, 110 set `P` and
+the other 10 were the touch case below. Example, `c-SEA-4` archer 42659
+at (8500.49, -6413.99): blocked by the standing archer 39111 at
+296.567627 (`P` = 8, draw); new path at 296.597473, 39111 now walking in
+the same cells, so a wait of 5 updates; at 296.746704 39111 stands
+again: blocked, `P` = 8 with a second draw. Archer 39111 draws in the
+same way at 296.537781, 296.806396 and 297.015320, with waits for 40844
+between them. Vector `c-SEA-4.night-elf-path-checks-296.50-297.93.tsv`.
+(An earlier version cleared `P` only when the look-ahead was free.)
 
 The same counter, with the same steps 1 to 3, is used when the unit
 comes within 0.49 cells of the last point of its local path (one that

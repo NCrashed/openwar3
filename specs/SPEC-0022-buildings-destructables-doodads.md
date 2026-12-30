@@ -114,9 +114,12 @@ red part, drew its patience; `c-SEA-1.acolyte10076-block-report.md`).
 The test of the cells ahead against the pathing map (SPEC-0025) finds
 nothing there. The cells of the whole texture outside the red part do
 not block a ground walker (the acolyte's look-ahead at (657, 520) and
-(657, 521) was free). Whether the high-level search sees the red parts
-was not read here; the earlier tests of this section found it routing
-round buildings.
+(657, 521) was free). The same for the edges of a Tree of Ages, an Altar
+of Elders, a gold mine and an entangled gold mine in `c-SEA-4`, 295.96
+.. 310.03: 663 look-ahead checks that met such edge cells and no unit
+were all free. A unit standing on an edge cell stops a walker as on open
+ground. Whether the high-level search sees the red parts was not read
+here; the earlier tests of this section found it routing round buildings.
 
 **Order of the entries in a cell.** In each cell of a building the four
 entries come in the order of the table above (whole texture, red part,

@@ -720,6 +720,25 @@ time to time:
   throughout. The earlier reading of a reach of about 66 to the
   current path point (`c-RXD-1` worker 5 at 3583) was a misreading of
   this test (it is the arrival of worker 5 at 3583 above).
+- **The end of the path, or a block, beside the target.** When the walk of
+  a chase reaches the last point of its own path (the position tested is
+  within 0.49 cells of it) without being within its reach, or its
+  look-ahead is blocked, the cells around the cell of the position tested
+  are looked at first: the same square as for touching the target in the
+  search (for size class 1 `x - 2 .. x + 1`, `y - 2 .. y + 1`; for the
+  smallest size, one cell, the 3 x 3 cells around it).
+  - The target has a cell there: the unit makes this update's step,
+    stands, turns to its goal and is marked as arrived. The next reach
+    test passes at any distance, once it is turned within 0.2 rad. A new
+    search takes the mark away.
+  - It has not: the unit counts as blocked (SPEC-0021, patience), stands
+    and searches again at the next update.
+
+  The test uses the cells the target has now, not its goal place. Seen for
+  the walking missile of the crypt fiend, four path ends (SPEC-0016,
+  vectors `c-SEA-4.fiend-missile-*.tsv`): marked at 302.024911, 306.644670
+  and 312.883753, not marked at 310.334181. The size class 1 square, and
+  the case of a block, are read only.
 - **A start within the reach.** The same test decides: within the reach and
   the direction to the place at most 0.2 rad off the heading. A walk that
   starts within its reach but turned away makes no search and no step. At

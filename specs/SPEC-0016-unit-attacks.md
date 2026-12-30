@@ -235,7 +235,9 @@ damages at its damage point like a melee one (above).
   answers the launch and sends a missile that is a unit-like walk. Speed
   is `Missilespeed` of the unit (500). No other missile of the game does
   this. Read in `c-SEA-4` and in three test maps (FMS1 to FMS3); vector
-  `c-SEA-4.fiend-missile-301.194912-305.934722.tsv`.
+  `c-SEA-4.fiend-missile-301.194912-305.934722.tsv` (two flights) and
+  `c-SEA-4.fiend-missile-307.934577-312.913748.tsv` (three flights at a
+  walking target).
   - Start: the launch point above, each coordinate floored to 0.25, with
     heading 0 whatever the attacker's facing. The walk is a chase of the
     target (helper, cluster, path), made at the launch.
@@ -245,15 +247,30 @@ damages at its damage point like a melee one (above).
     before that update's turn. So a target above (direction 1.79) costs
     two updates of turning on the spot, and the first step is made at the
     fourth update.
-  - The goal is the target's place at the launch. It is renewed by the
-    chase rule (a new search), not at every update.
+  - The goal is the target's place at the launch. It is renewed only by
+    the chase schedule (SPEC-0019, "Schedule"): every 17 updates (102
+    ticks) counted from the first update, to the target's place after its
+    step of that update. The new search is made in the same update; the
+    missile keeps its speed and only turns (308.474493, 312.463823).
+    Between renewals the target's walking changes nothing.
   - Reach: 32 + the target's collision size (footman 63, hero of size 32
-    64, farm 104). It arrives at the first update whose test finds it
-    within the reach and turned within 0.2 rad. It also arrives earlier:
-    when the look-ahead of an update meets the target's own cells, that
-    update makes its step, sets the speed to 0 and turns to the target,
-    and the next update arrives whatever the distance (76.5 and 68.5 in
-    the vector).
+    64, farm 104), measured to the **goal**, not to where the target
+    is now. It arrives at the first update whose test finds it within the
+    reach and turned within 0.2 rad; the test uses the place after the
+    update's step. Within the reach but not turned: it stands at that
+    place, turns to the goal, and the next update arrives (62.6 away with
+    0.238 rad at 308.654463, arrival at 308.684458).
+  - Its own path ends beside the target's cells, which can be outside the
+    reach. At the update whose step brings it within 0.49 cells (15.68)
+    of the last point, "The end of the path, or a block, beside the
+    target" of SPEC-0019 decides: target there, it stands, turns to the
+    goal and arrives at the next update whatever the distance (76.5,
+    68.5 and 81.7 in the vectors); target gone, it stands, turns, and
+    searches again at the next update (310.334181, arrival at 310.424166
+    at 55.1 from the goal while the target was about 184 away).
+  - The target's own cells do not stop it: at 308.594473 and 308.624468
+    its look-ahead met them and it walked on. (An earlier version of this
+    text had them as the reason for the stop.)
   - It passes units and buildings: the test flights went straight through
     three footmen and through a farm. No draws in the two flights read.
   - There is no "below 90" case: a target 30 from the launch point is hit

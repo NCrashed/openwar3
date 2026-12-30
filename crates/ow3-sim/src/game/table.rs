@@ -12466,6 +12466,11 @@ fn captain_member_sent(
                 None
             };
             old.extend(std::mem::take(&mut e.captain_tasks));
+            // On a target it took itself the parts of that attack too (c-SEA-4: hero
+            // 43647's 122069 .. 122067 at 306.284697).
+            if std::mem::take(&mut e.own_attack) {
+                old.extend(std::mem::take(&mut e.target_death).into_iter().map(|(_, o)| o));
+            }
             old.extend(std::mem::take(&mut e.captain_cleanup));
             old.extend(std::mem::take(&mut e.reaction));
             old.extend(e.current.take());

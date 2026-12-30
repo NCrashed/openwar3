@@ -477,7 +477,21 @@ pub(super) fn hits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, limit: Option
                     }
                     // A missile weapon launches at the damage point; the
                     // damage comes when the missile arrives (SPEC-0016).
-                    if weapon.kind != WeaponKind::Normal
+                    if super::walking::walks(s, h) {
+                        let hit = (!evades(s, a.target)).then_some(super::walking::Hit {
+                            attacker: h,
+                            target: a.target,
+                            amount,
+                            attack_type: weapon.attack_type,
+                        });
+                        if let Some((_, from)) = launch_point(s, h) {
+                            super::walking::launched(s, h, a.target, from, hit);
+                        }
+                        if let Some(at) = a.hit_at {
+                            super::table::fog_pass(s, h, at, false);
+                        }
+                        None
+                    } else if weapon.kind != WeaponKind::Normal
                         && let Some(missile) = launch(
                             s,
                             h,
@@ -1048,6 +1062,22 @@ fn drawn_position(state: &State, h: u32) -> [u32; 2] {
     }
 }
 
+/// The point unit `h` launches from, along the facing it shows, `launchY` ahead
+/// and `launchX` to the right, and that point floored to quarters (c-RXR-1, five
+/// troll missiles).
+fn launch_point(state: &State, h: u32) -> Option<([u32; 2], [u32; 2])> {
+    let u = state.unit(Some(h))?;
+    let (fx, fy) = (cos(u.facing), sin(u.facing));
+    let [side, ahead] = state.data.units.get(&u.type_id)?.launch;
+    let [bx, by] = drawn_position(state, h);
+    let origin = [
+        add(bx, add(mul(fx, ahead), mul(fy, side))),
+        add(by, sub(mul(fy, ahead), mul(fx, side))),
+    ];
+    let quarter = |v: u32| mul(floor(mul(v, 4.0f32.to_bits())), 0.25f32.to_bits());
+    Some((origin, origin.map(quarter)))
+}
+
 /// The missile of `h` launched now at `target`, if its type has a missile
 /// speed and the target is not nearer than `Missilespeed * 0.1` to the
 /// launch point (then it hits at once). The launch point is `launchY`
@@ -1076,17 +1106,7 @@ fn launch(
         return None;
     }
     let to = super::movement::position_of(state, target)?;
-    // Along the facing the unit shows, `launchY` ahead and `launchX` to
-    // the right, floored to quarters (c-RXR-1, five troll missiles).
-    let (fx, fy) = (cos(u.facing), sin(u.facing));
-    let [side, ahead] = data.launch;
-    let [bx, by] = drawn_position(state, h);
-    let quarter = |v: u32| mul(floor(mul(v, 4.0f32.to_bits())), 0.25f32.to_bits());
-    let origin = [
-        add(bx, add(mul(fx, ahead), mul(fy, side))),
-        add(by, sub(mul(fy, ahead), mul(fx, side))),
-    ];
-    let at = [quarter(origin[0]), quarter(origin[1])];
+    let (origin, at) = launch_point(state, h)?;
     let velocity = super::movement::walking_velocity(state, target).filter(|_| !artillery);
     // A walking target is led by a plain missile: it flies to where the
     // target will be, solved from the launch point before its floor (hub
@@ -1551,6 +1571,37 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     s.table.impact_frees = s.table.deferred_entries(from);
 }
 
+/// The missiles that walk and arrived in this update hit (SPEC-0016, "A missile
+/// that walks"), at the queue time of the updates.
+/// PROVISIONAL: after all the updates; the game does the damage at the missile's
+/// own turn among them.
+pub(super) fn walked_hits(vm: &mut Vm, state: &Rc<RefCell<State>>) {
+    let hits = std::mem::take(&mut state.borrow_mut().webs.hits);
+    for m in hits {
+        let at = state.borrow().timers.time();
+        state.borrow_mut().event_time = Some(at);
+        let eat = super::cast::cannibalize_corpse(&state.borrow(), m.target, false);
+        if let Some((ability, corpse)) = eat {
+            super::cast::cannibalize(&mut state.borrow_mut(), m.target, ability, corpse);
+        }
+        strike(
+            vm,
+            state,
+            m.attacker,
+            m.target,
+            m.amount,
+            m.attack_type,
+            None,
+            None,
+            false,
+            false,
+        );
+        let mut s = state.borrow_mut();
+        s.event_time = None;
+        super::walking::hit_done(&mut s, m.attacker, m.target);
+    }
+}
+
 /// A missile in flight as a viewer sees it: the type of the unit that
 /// launched it, where it is (world units) and where it goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1564,6 +1615,11 @@ pub struct MissileView {
 /// launch point to the target by the share of its flight time gone.
 pub(super) fn views(state: &State) -> Vec<MissileView> {
     let clock = f32::from_bits(state.move_clock);
+    let walking = super::walking::views(state).into_iter().map(|(h, at, to)| MissileView {
+        type_id: state.unit(Some(h)).map_or(0, |u| u.type_id),
+        at: at.map(f32::from_bits),
+        towards: to.map(f32::from_bits),
+    });
     state
         .missiles
         .iter()
@@ -1593,6 +1649,7 @@ pub(super) fn views(state: &State) -> Vec<MissileView> {
                 towards: to,
             })
         })
+        .chain(walking)
         .collect()
 }
 

@@ -75,6 +75,7 @@ mod revive;
 pub mod table;
 mod training;
 mod widgets;
+mod walking;
 mod wrap;
 
 /// The first handle id (SPEC-0006).
@@ -1415,6 +1416,8 @@ pub struct State {
     /// Missiles of attacks that arrived at the end of the last tick, with
     /// the queue time of their impact.
     pub(super) held_impacts: Vec<(attack::Missile, u32)>,
+    /// The missiles that walk (`walking`).
+    pub(super) webs: walking::Webs,
     /// The held impacts of the next tick are done already (`Game::begin_tick`).
     pub(super) held_done: bool,
     /// Workers that started to wait at a gold mine in this tick.
@@ -1965,6 +1968,7 @@ impl State {
             stepped_at: None,
             reacquire: Vec::new(),
             held_impacts: Vec::new(),
+            webs: walking::Webs::default(),
             held_done: false,
             harvest_waiters: Vec::new(),
             building_steps: Vec::new(),
@@ -3410,6 +3414,7 @@ impl<'a> Game<'a> {
         // Wind Walk fades, at the start of the tick before the updates
         // (SPEC-0040).
         cast::fades(&mut self.state.borrow_mut());
+        walking::buffs_due(&mut self.state.borrow_mut());
         // The checks that expire before `U` (SPEC-0019).
         // PROVISIONAL: after the hits before `U`, not interleaved with them
         // by expiry.
@@ -3500,6 +3505,7 @@ impl<'a> Game<'a> {
             state.table.mark_early_first(missiles);
         }
         movement::updates(&mut self.vm, &mut self.state.borrow_mut());
+        attack::walked_hits(&mut self.vm, &self.state);
         if at.is_some() {
             // A tree taken there is walked to from the next cycle on.
             harvest::wisps_turn(&mut self.state.borrow_mut());

@@ -5112,6 +5112,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
     let mut stepped: Vec<i32> = led.clone();
     let mut going: Vec<i32> = led_going;
     for (walk, h) in visits {
+        super::walking::step(
+            state,
+            Some(walk.unwrap_or_else(|| {
+                state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
+            })),
+        );
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
         }
@@ -7338,6 +7344,9 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         super::burrow::entered(state, peon, building, heading);
     }
     super::harvest::standby_taken(state, None);
+    if state.update_now {
+        super::walking::step(state, None);
+    }
     super::table::cluster_walks_flushed(state, None);
     for (k, _) in arrivals {
         if k >= super::table::ATTACK_CAPTAIN {

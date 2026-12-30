@@ -8983,6 +8983,16 @@ pub(super) fn missile_launched(state: &mut super::State) -> Vec<u32> {
     vec![m[4], m[2], m[3], m[1], m[0]]
 }
 
+/// The walk of a missile (SPEC-0016, "A missile that walks"; c-SEA-4: 120410 ..
+/// 120412 at 301.194912): a search helper freed at once, the cluster and the
+/// path. The path first, as they are freed.
+pub(super) fn missile_walk(state: &mut super::State) -> Vec<u32> {
+    let tick = state.table.now;
+    let w = state.table.take_n(tick, 3, "missile: walk");
+    state.table.free(tick, w[0], "missile: walk");
+    vec![w[2], w[1]]
+}
+
 /// A missile hits at queue time `at`: its objects are freed by a 5.0 s
 /// timer from there, at that tick's end (c-RZJ-1: 5.094869 -> 10.099306;
 /// c-SAK-1: the Storm Bolt's, 3.699956 -> 8.704540).

@@ -170,6 +170,7 @@ impl State {
         for m in &mut self.missiles {
             m.clocks_back(by);
         }
+        self.webs.clocks_back(by);
         for (m, q) in &mut self.held_impacts {
             m.clocks_back(by);
             back(q, by);

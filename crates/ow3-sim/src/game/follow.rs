@@ -210,7 +210,7 @@ pub struct Budget {
     /// By the field of the searching unit's path (`move_kind`, its owner):
     /// each has its own table (c-SBJ-1: kobold 5's search of 13.679911
     /// not held by the heroes' long searches; analyst 11-15 02:05).
-    used: [u32; 16],
+    pub(super) used: [u32; 16],
     /// The iterations of the gathering walks' high-level searches (the
     /// 2000 / 300 table), by the same field as `used`: each player has its own table (c-SEA-1 at
     /// 0.12: the Orc peons search after a wisp's failed search).
@@ -285,7 +285,7 @@ fn to_world(p: [u32; 2]) -> [u32; 2] {
     p.map(|c| mul(c, WORLD))
 }
 
-fn close(a: [u32; 2], b: [u32; 2]) -> bool {
+pub(super) fn close(a: [u32; 2], b: [u32; 2]) -> bool {
     let (dx, dy) = (sub(b[0], a[0]), sub(b[1], a[1]));
     real(add(mul(dx, dx), mul(dy, dy))) <= real(mul(ARRIVAL, ARRIVAL))
 }

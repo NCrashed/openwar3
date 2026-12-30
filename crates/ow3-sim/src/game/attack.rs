@@ -2552,6 +2552,8 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         // Out of reach the new walk searches at its first update (c-SEA-4:
         // ghoul 33702, backswing end 178.008865, its new path at 178.038803).
         if !in_reach && !halted {
+            // A search still held stays held for it (SPEC-0020, "Search throttle").
+            super::follow::keep_hold(state, h);
             state.paths.remove(&h);
         }
         // With an update in the next tick, where the goal would come after it, the
@@ -2620,6 +2622,10 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         }
         // A new path: the wait of the old one goes (c-SEA-4: ghoul 42894,
         // walking from its backswing's end at 177.849197).
+        // A search held since it took this target stays held (SPEC-0020, "Search
+        // throttle"; c-SEA-4: grunt 43590, searched at 302.114909, standing from its
+        // backswing's end of 302.254905 to its search of 302.414901).
+        super::follow::keep_hold(state, h);
         state.paths.remove(&h);
         super::table::walk_made_at_order(state, h);
         entry_started(state, h, true);

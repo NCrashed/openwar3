@@ -204,11 +204,14 @@ pub(super) fn fire_engine_timers(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     // this tick, before the later timers of the queue (SPEC-0027; c-SEA-1:
     // the three workers of 15.1 and their frees at 15.100099; the peon of
     // 30.263439, its frees at 30.263538 before a critter's wander at
-    // 30.265921).
-    if let Some(start) = worker_frees {
+    // 30.265921). Not when that time is past the tick's clock (c-SEA-4: the rifleman
+    // of 301.764832, its frees at 301.764931 after the SetProduce of 301.764912).
+    if let (Some(start), Some((at, _))) = (worker_frees, last) {
         let mut s = state.borrow_mut();
         let tick = s.table.now;
-        s.table.flush_since(start, tick);
+        if f32::from_bits(sub(s.move_clock, at)) >= 0.0001 {
+            s.table.flush_since(start, tick);
+        }
     }
 }
 

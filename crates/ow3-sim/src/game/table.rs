@@ -15151,6 +15151,16 @@ fn captain_step_after(
             late.push(offer_started(state, h, new, point));
         }
     }
+    // Those orders came before the group's step: the agent's walk is newer (c-SEA-4: the
+    // Undead agent's search of 298.005219 ahead of ghoul 43414's, so with no hold).
+    if hidden
+        && !again.is_empty()
+        && !near
+        && let given = state.orders_given
+        && let Some(agent) = state.captain_agents.get_mut(&key)
+    {
+        agent.given = given;
+    }
     // The group record of the order whose last walks went here goes an update after them
     // (c-SEA-4: 117195 of 292.200134 at 298.064911, after ghoul 43329's 117256, 117255 and
     // the Crypt Lord's 117273, 117272; ghoul 38997 on the walk of a later order).

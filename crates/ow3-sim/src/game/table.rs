@@ -347,6 +347,8 @@ pub struct ObjectTable {
     pub call_step_waits: bool,
     /// That step: the captain's key, the attacker and the time.
     pub call_step: Option<(i32, u32, u32)>,
+    /// The answers to a weapon hit's call left for after it, before that step.
+    pub call_left: Option<super::movement::CallLeft>,
     /// A move away being ordered: unit, order target, order, kept and
     /// transient records (`flee_ordered`).
     pub flee_pending: Option<(u32, u32, u32, Vec<u32>, Vec<u32>)>,
@@ -574,6 +576,7 @@ impl ObjectTable {
             ai_spell_order: false,
             call_step_waits: false,
             call_step: None,
+            call_left: None,
             flee_pending: None,
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),

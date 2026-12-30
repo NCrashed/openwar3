@@ -9934,10 +9934,50 @@ fn captain_call_step(state: &mut State, key: i32, attacker: u32, at: u32) {
     }
 }
 
+/// What a call for help still has to do: the units it reached in their order (`called`),
+/// those of them that may take the attacker by their captain's rules, and whether the AI
+/// knows of it already.
+#[derive(Clone, Debug, Default)]
+pub struct CallLeft {
+    owner: i32,
+    attacker: u32,
+    called: Vec<u32>,
+    /// The count of those that had their turn.
+    done: usize,
+    taking: Vec<u32>,
+    reported: bool,
+}
+
+/// The first `count` units of the call answer; what is left of it.
+fn call_answers(state: &mut State, mut call: CallLeft, count: usize) -> CallLeft {
+    let end = call.called.len().min(call.done + count);
+    for h in call.called[call.done..end].to_vec() {
+        // The first building or worker reached tells the AI at its turn (SPEC-0027, "An
+        // enemy at the base: which captain goes"; c-SEA-4: Blacksmith 41864 at
+        // 247.060272; peon 43046 at 284.116791, after headhunter 38423's answer and
+        // before that of 37960).
+        if !call.reported && super::base::reports(state, call.owner, h) {
+            call.reported = true;
+            super::base::reported(state, call.owner, call.attacker, &call.called);
+        }
+        if call.taking.contains(&h)
+            && super::table::captain_member_call_takes(state, h, call.attacker)
+        {
+            super::table::captain_member_call_answered(state, h, call.attacker);
+        }
+    }
+    call.done = end;
+    call
+}
+
 /// The step a weapon hit's call left for after the victim's flee order
 /// (c-SEA-4: ghoul 42460 hit by troll 35710 at 231.717178, 96488 .. 96505
 /// for its flee, then its captain's step onto the troll).
 pub(super) fn call_step_left(state: &mut State) {
+    if let Some(call) = state.table.call_left.take() {
+        let all = call.called.len();
+        call_answers(state, call, all);
+    }
     if let Some((key, attacker, at)) = state.table.call_step.take() {
         captain_call_step(state, key, attacker, at);
     }
@@ -10347,19 +10387,19 @@ fn retaliate_hit(
     for &h in &called {
         alert(state, h, told_at);
     }
-    let mut reported = !(computer && calls);
-    for &h in &called {
-        // The first building or worker reached tells the AI at its turn (SPEC-0027, "An
-        // enemy at the base: which captain goes"; c-SEA-4: Blacksmith 41864 at
-        // 247.060272; peon 43046 at 284.116791, after headhunter 38423's answer and
-        // before that of 37960).
-        if !reported && super::base::reports(state, owner, h) {
-            reported = true;
-            super::base::reported(state, owner, attacker, &called);
-        }
-        if !responders.contains(&h) && super::table::captain_member_call_takes(state, h, attacker) {
-            super::table::captain_member_call_answered(state, h, attacker);
-        }
+    // A weapon hit's victim takes the attacker before the damage; the units it calls
+    // answer after its choice to move away (SPEC-0027, "Place in the hit"; c-SEA-4:
+    // Blademaster 43647 hit by the Crypt Lord at 303.059885, his move away 121101 .. 121118
+    // before the answers of 43593, 38455, 43590 and 38423).
+    let first = usize::from(called.first() == Some(&victim));
+    let taking: Vec<u32> = called.iter().copied().filter(|h| !responders.contains(h)).collect();
+    let left = CallLeft { owner, attacker, called, done: 0, taking, reported: !(computer && calls) };
+    if state.table.call_step_waits {
+        let rest = call_answers(state, left, first);
+        state.table.call_left = Some(rest);
+    } else {
+        let all = left.called.len();
+        call_answers(state, left, all);
     }
     if calls
         && (impact.is_none() || creep_victim)

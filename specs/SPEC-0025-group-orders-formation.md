@@ -325,10 +325,41 @@ changed; `c-SEA-4.undead-searches-169.34.tsv`): 42830 (701 pops, limit
 found the budget of 1100 used up and got no search (they stand and
 try again at the next updates: 42460 again without a search at
 169.371826, with one at 169.401764); 43213 was refused by the
-per-path throttle test. In the members' own updates of the same tick
-the order was 42460, 33702, 42894, 43414, 42830, 43329, 43213.
-Searches made in a unit's own update (block, path end, throttle retry)
-come in the order of those updates.
+per-path throttle test. The searches after a block, at the end of a path or after a refused
+search are made in the same place and order: in 22 recorded windows of
+`c-SEA-4` all 728 path searches, 151 blocks, 158 waits and 119 patience
+draws came inside the visits of the walks, in member order. (An earlier
+version put these searches into "own updates" of the units in another
+order. That second pass over the units comes after all walks and makes
+no search, wait, block or draw.)
+
+**All members decide first, then all move.** At a walk's visit every
+member, in member order, makes its arrival test, search, look-ahead
+check, wait or block. Only then do all members, in the same order, get
+their new positions and velocities. So a member that decided to stop is
+still met with the velocity and cells of its last update by the members
+after it. (That a member which has just begun to wait is already skipped
+as a waiting unit by the later ones, SPEC-0021 "Blocked by a unit",
+follows from the rules; no such case was read.) Walks follow each other completely: a newer walk
+has moved before an older one decides. Examples in `c-SEA-4`:
+- 296.567627: archer 39111 (member 4 of 7) searches through the cells of
+  42659 (member 5), which is blocked later in that visit;
+- 129.325104: members 42667, Blood Mage 42608, footman 41519, in this
+  order. The mage begins to wait for the footman; the footman, tested
+  after it, does not have the mage in its cells and walks on. It meets
+  the mage at 129.384979, standing: blocked, draw.
+
+**Walks and members at a new order.** The member order of a walk is the
+order of the units in the request; a computer's captain gives them in the
+order of its member list. A unit that gets the order leaves its old walk
+and is in a new one, whatever it did before (walking, standing, waiting,
+turning); no place is kept from the old walk. New walks go to the front,
+the last made first. The old walk stays at its place until its next
+visit, takes no step there and ends. A member that is left out because
+its order is unchanged stays in its walk, and that walk keeps its place:
+at 308.000000 only 40021 and the captain's agent got new walks, and the
+seven others were handled after both. Vector
+`c-SEA-4.night-elf-update-order-295.57-310.00.tsv`.
 
 ### Members that wait for their rank to pass
 

@@ -14327,6 +14327,8 @@ pub(super) fn attack_target_of(state: &super::State, h: u32) -> Option<u32> {
 /// The attack captains' comparison of strengths at their 1.0 s timers, at whole
 /// second `second` (SPEC-0027, "The weak group"; c-SEA-4: the Undead one weak at
 /// 278.998169, 7.6054 to 12.7947).
+/// A member hero that is an image does not keep the mark away (c-SEA-4: copy 40483 with
+/// 238.2 of 550 life at 306.0, the Orc captain weak and gone home at 306.284697).
 /// PROVISIONAL: a unit's size is not added to the range.
 pub(super) fn captain_groups_weighed(state: &mut super::State, second: u32) {
     const RANGE: f32 = 1200.0;
@@ -14385,6 +14387,7 @@ pub(super) fn captain_groups_weighed(state: &mut super::State, second: u32) {
             state.table.captain_members.get(&key).into_iter().flatten().any(|&h| {
                 state.unit(Some(h)).is_some_and(|u| {
                     u.alive
+                        && u.illusion.is_none()
                         && crate::data::is_hero(u.type_id)
                         && f32::from_bits(u.life.value()) > 0.4 * f32::from_bits(u.life.max)
                 })

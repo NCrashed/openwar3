@@ -6766,6 +6766,22 @@ pub(super) fn walk_made(state: &mut super::State, h: u32) {
         state.table.defer(e, "acquisition: attack object");
     }
 }
+/// Unit `h` has `walk`, cluster and path, made with the order it was just given: its
+/// first search takes none.
+fn walk_of_order(state: &mut super::State, h: u32, walk: &[u32]) {
+    walk_dropped(state, h);
+    if let Some(given) = state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.given) {
+        for &e in walk {
+            state.table.walk_key.insert(e, given);
+        }
+    }
+    if let Some(e) = entries(state, h) {
+        e.walk = walk.iter().rev().copied().collect();
+        e.quiet_walk = false;
+        e.walk_ready = true;
+    }
+}
+
 /// Unit `h` made a walk at its order: its first search takes none.
 pub(super) fn walk_made_at_order(state: &mut super::State, h: u32) {
     walk_made(state, h);
@@ -17757,6 +17773,21 @@ fn captain_targets_gone(
                     at,
                 };
                 captain_step_after(state, key, near, end_frees, &after);
+                // With its goal out of sight one walks on its order; where the update comes
+                // before its check, 0.01 s on, the order's walk is still its own there
+                // (c-SEA-4: ghoul 43414's 119439, 119440 to 298.035065, no search at the
+                // update of 298.005219).
+                // PROVISIONAL: read at a target dropped by the captain's timer only.
+                let soon = super::movement::next_update_tick(state) <= state.ticks + 2;
+                if soon && !super::fog::unit_visible(state, next, key % ATTACK_CAPTAIN) {
+                    walks.retain(|(h, walk)| {
+                        let own = after.again.contains(h);
+                        if own {
+                            walk_of_order(state, *h, walk);
+                        }
+                        !own
+                    });
+                }
                 // The walks given up go with the group's at the next update, the
                 // newest first (c-SEA-4: 96870, 96869, 96819, 96818 .. 96759, 96758
                 // at 232.370819).

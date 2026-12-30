@@ -24,8 +24,6 @@ const RENEW: u64 = 102;
 const LIMIT: u32 = 700;
 /// The ticks after which one that cannot arrive ends (10 s, not seen).
 const LONGEST: u64 = 2000;
-/// 1/32: world units to path cells.
-const CELLS: u32 = 0x3D00_0000;
 
 fn real(bits: u32) -> f32 {
     f32::from_bits(bits)

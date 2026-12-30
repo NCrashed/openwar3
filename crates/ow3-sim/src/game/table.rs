@@ -15785,7 +15785,12 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     // stops where it is at the whole second itself (c-SEA-4: ghoul 42460,
     // 0.029419 s after its update at 169.970581).
     let at = second;
-    state.table.attack_members.insert(key, members.clone());
+    // The busy ones stay of the group (c-SEA-4: 37960 given 120457 at 301.394912).
+    let mut all = members.clone();
+    for &(i, h) in busy.iter().rev() {
+        all.insert(i, h);
+    }
+    state.table.attack_members.insert(key, all);
     state.table.attack_targets.insert(key, enemy);
     // A new target ends a retreat (SPEC-0027, "The retreat state").
     state.captains_retreating.remove(&key);

@@ -1282,6 +1282,8 @@ pub struct UnitEntries {
     /// Its attack is its captain's re-order on an enemy: its checks while
     /// attacking look for a better target (`movement::captain_attack_moved`).
     pub captain_attack: bool,
+    /// On its captain's move by the AI (851988), with a target of its own check.
+    pub on_ai_move: bool,
     /// That attack is to a point: its acquisition takes the captain's four
     /// records and a walk (`acquired`).
     pub captain_point: bool,

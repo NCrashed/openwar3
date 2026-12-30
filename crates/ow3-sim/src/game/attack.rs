@@ -1573,8 +1573,6 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 
 /// The missiles that walk and arrived in this update hit (SPEC-0016, "A missile
 /// that walks"), at the queue time of the updates.
-/// PROVISIONAL: after all the updates; the game does the damage at the missile's
-/// own turn among them.
 pub(super) fn walked_hits(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     let hits = std::mem::take(&mut state.borrow_mut().webs.hits);
     for m in hits {

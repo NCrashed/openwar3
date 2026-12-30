@@ -4905,7 +4905,9 @@ fn groups_step(state: &mut State, tick: u64, led: &[i32]) -> (BTreeMap<u32, Cont
 }
 
 /// The updates due at this tick, after the timers.
-pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
+pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State>>) {
+    let mut guard = shared.borrow_mut();
+    let mut state: &mut State = &mut guard;
     // A Crypt starts in the tick's timers, before the updates: its builder
     // keeps the facing it has then (c-SEA-1: the acolyte at 1.349999).
     let usep = i32::from_be_bytes(*b"usep");
@@ -5118,6 +5120,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                 state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
             })),
         );
+        // A missile that walks hits at its own turn: who comes after it sees the
+        // result (SPEC-0016, "A missile that walks").
+        if !state.webs.hits.is_empty() {
+            drop(guard);
+            super::attack::walked_hits(vm, shared);
+            guard = shared.borrow_mut();
+            state = &mut guard;
+        }
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
         }
@@ -7344,8 +7354,12 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
         super::burrow::entered(state, peon, building, heading);
     }
     super::harvest::standby_taken(state, None);
-    if state.update_now {
-        super::walking::step(state, None);
+    super::walking::step(state, None);
+    if !state.webs.hits.is_empty() {
+        drop(guard);
+        super::attack::walked_hits(vm, shared);
+        guard = shared.borrow_mut();
+        state = &mut guard;
     }
     super::table::cluster_walks_flushed(state, None);
     for (k, _) in arrivals {
@@ -8836,6 +8850,9 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             && !idle
         {
             u.entries.captain_attack = true;
+            // It holds that order still (SPEC-0048, "An offer refused by the unit's
+            // order"; c-SEA-4: image 37960 keeping 43414 at 302.054910).
+            u.entries.on_ai_move = true;
             u.entries.captain_point = true;
         }
         freeze(state, h);
@@ -9176,9 +9193,13 @@ fn prefers(state: &State, h: u32, current: u32, other: u32) -> bool {
 /// Whether unit `h`, attacking `current`, takes `other` when told that
 /// `other` attacks some unit (SPEC-0027, step 5): by its rating, and one that
 /// an Ensnare holds only within its reach (SPEC-0027, "The members' attack
-/// targets"; c-SEA-4: beetle 39552 keeping 35710 at 230.000000).
+/// targets"; c-SEA-4: beetle 39552 keeping 35710 at 230.000000). One on the AI's
+/// move takes nothing it is offered (SPEC-0048, "An offer refused by the unit's order").
+/// PROVISIONAL: the other orders of that rule are not tested here.
 pub(super) fn notice_takes(state: &State, h: u32, current: u32, other: u32) -> bool {
-    (!super::attack::held(state, h) || within_range(state, h, other)) && prefers(state, h, current, other)
+    !state.unit(Some(h)).is_some_and(|u| u.entries.on_ai_move)
+        && (!super::attack::held(state, h) || within_range(state, h, other))
+        && prefers(state, h, current, other)
 }
 
 /// How far a unit that can be attacked again announces itself.
@@ -11712,6 +11733,7 @@ pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: u
         }
         u.shown_order = Some((ORDER_ATTACK, state.ticks));
         u.entries.captain_attack = true;
+        u.entries.on_ai_move = false;
     }
     // Its target checks start again 0.01 s on (SPEC-0027; c-SEA-4: all
     // seven Undead members at 170.010498, then every 1.0 s).
@@ -12417,6 +12439,7 @@ pub(super) fn captain_target_retaken(state: &mut State, h: u32, at: [u32; 2], ta
         set_attack_move(state, h, None);
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
             u.entries.captain_attack = true;
+            u.entries.on_ai_move = false;
             // Its first tick of motion is not lost (c-SEA-4: ghoul 43329 walking
             // from 179.630493 with a full step at 179.660431).
             if let Some(m) = u.movement.as_mut() {
@@ -12511,6 +12534,7 @@ pub(super) fn captain_attack_point(state: &mut State, h: u32, point: [u32; 2]) -
     let seq = state.acquire_starts;
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
+        u.entries.on_ai_move = false;
         u.entries.captain_order_point = Some(point);
         u.entries.formation_attack = false;
         u.entries.order_check_seq = seq;
@@ -12540,6 +12564,7 @@ pub(super) fn captain_order_checks(state: &mut State, h: u32, at: u32, enemy: u3
     let seq = state.acquire_starts;
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
+        u.entries.on_ai_move = false;
         u.entries.order_check_seq = seq;
         u.entries.formation_attack = true;
         u.entries.target_attack = true;
@@ -12563,6 +12588,7 @@ pub(super) fn captain_order_waits(state: &mut State, h: u32, point: [u32; 2]) {
     // 250.388351, 103087 .. 103093).
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.entries.captain_attack = true;
+        u.entries.on_ai_move = false;
         u.entries.formation_attack = false;
         u.entries.target_attack = false;
         u.entries.captain_point = true;

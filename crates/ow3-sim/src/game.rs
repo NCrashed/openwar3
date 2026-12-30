@@ -3504,8 +3504,7 @@ impl<'a> Game<'a> {
             let missiles = state.table.missiles_first(at);
             state.table.mark_early_first(missiles);
         }
-        movement::updates(&mut self.vm, &mut self.state.borrow_mut());
-        attack::walked_hits(&mut self.vm, &self.state);
+        movement::updates(&mut self.vm, &self.state);
         if at.is_some() {
             // A tree taken there is walked to from the next cycle on.
             harvest::wisps_turn(&mut self.state.borrow_mut());

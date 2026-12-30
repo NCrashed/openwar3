@@ -1580,6 +1580,9 @@ pub struct UnitEntries {
     pub(super) place_part: Option<u32>,
     /// The objects a computer's unit keeps of its tail (`computer_tail`):
     /// the first two and, for a unit not a worker, the last.
+    /// The record of a computer player's building's first alarm check
+    /// (SPEC-0026), kept until its remains go.
+    pub alarm_part: Option<u32>,
     pub computer_kept: Vec<u32>,
     /// The two records of that first assignment released immediately after
     /// the ordinary update that stops the worker at its mine.
@@ -11861,22 +11864,43 @@ pub(super) fn repair_load_back(state: &mut super::State, h: u32) {
     super::harvest::no_delivery(state, h, kept);
 }
 
+/// Building `h` of a computer player keeps the record `part` of its first alarm check.
+pub(super) fn alarm_checked(state: &mut super::State, h: u32, part: u32) {
+    if let Some(e) = entries(state, h) {
+        e.alarm_part = Some(part);
+    }
+}
+
+/// StructureDecayTime of the game's constants: how long a dead building's remains stay
+/// after its death time.
+const STRUCTURE_DECAY: f32 = 30.0;
+
 /// A finished building `h` of a computer player dies (SPEC-0055; c-SEA-4: burrow
 /// 41919, 112062 .. 112070 at 276.565704): a record and eight queue objects. Three
 /// parts of its making go at once; 0.0001 s later its fire's record, three parts
 /// more (the last two of the computer player's), the record, the last three of the queue, what it took at its finish, the
 /// first part of the four and the fifth of the queue. The third and fourth of the
-/// queue go at the end of its death time, the first two stay.
-/// PROVISIONAL: the later three parts are those of an Orc Burrow; when the first two
-/// of the queue go is not read.
+/// queue go at the end of its death time. StructureDecayTime later its remains go
+/// (307.204730): the second of the queue, its first alarm check's record, the rest of
+/// its making and the first of the queue.
+/// PROVISIONAL: the later three parts and the order of the remains' are those of an
+/// Orc Burrow.
 fn building_died(state: &mut super::State, h: u32) {
+    // The parts of its making that stay with its remains, in the order they go.
+    const REMAINS: [usize; 17] = [28, 26, 24, 22, 21, 20, 14, 8, 7, 6, 5, 4, 9, 2, 3, 1, 0];
     let tick = state.table.now;
     let record = state.table.take(tick, "building death: record");
     let queue = state.table.take_n(tick, 8, "building death: queue");
-    let (made, fire, supply, tail) = entries(state, h)
+    let (made, fire, supply, tail, alarm) = entries(state, h)
         .map(|e| {
             let tail = std::mem::take(&mut e.computer_kept);
-            (std::mem::take(&mut e.made), e.fire.take(), std::mem::take(&mut e.supply), tail)
+            (
+                std::mem::take(&mut e.made),
+                e.fire.take(),
+                std::mem::take(&mut e.supply),
+                tail,
+                e.alarm_part.take(),
+            )
         })
         .unwrap_or_default();
     for e in made.iter().skip(11).take(3) {
@@ -11903,6 +11927,10 @@ fn building_died(state: &mut super::State, h: u32) {
     let end = ow3_math::add(at, death);
     state.table.rest_q.push((end, queue[3]));
     state.table.rest_q.push((end, queue[2]));
+    let gone = ow3_math::add(end, STRUCTURE_DECAY.to_bits());
+    let parts = REMAINS.iter().filter_map(|&k| made.get(k).copied());
+    let remains = [queue[1]].into_iter().chain(alarm).chain(parts).chain([queue[0]]);
+    state.table.rest_q.extend(remains.map(|e| (gone, e)));
 }
 
 /// The ability target of `building`, kept for the workers sent to repair it.

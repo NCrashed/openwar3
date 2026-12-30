@@ -1606,7 +1606,8 @@ pub(super) fn building_steps_before(state: &mut State, before: Option<u32>) {
             .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER);
         if computer {
             let tick = state.table.now;
-            state.table.take(tick, "building: first alarm check");
+            let part = state.table.take(tick, "building: first alarm check");
+            super::table::alarm_checked(state, h, part);
             super::burrow::alarm_started(state, h);
         }
     }

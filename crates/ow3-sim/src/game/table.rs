@@ -165,6 +165,8 @@ pub struct ObjectTable {
     /// The first member and the kept object of a captain's group order to
     /// more members, by player (`ai_captain_arrived`).
     pub captain_group_late: std::collections::BTreeMap<i32, (u32, u32)>,
+    /// The tick that order was given at.
+    pub captain_group_at: std::collections::BTreeMap<i32, u64>,
     /// The members of that order's ready request: its group is theirs.
     pub captain_group_ready: std::collections::BTreeMap<i32, Vec<u32>>,
     /// The movement groups of the captains' steps still to go, the newest last.
@@ -481,6 +483,7 @@ impl ObjectTable {
             captain_counted: Default::default(),
             captain_members: Default::default(),
             captain_group_late: Default::default(),
+            captain_group_at: Default::default(),
             captain_group_ready: Default::default(),
             step_groups: Vec::new(),
             captain_group_arrived: Default::default(),
@@ -4227,6 +4230,7 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 // the Undead 74963 of 160.0 at 162.471176, after the
                 // AttackMoveKill order of 162.431259).
                 state.table.captain_group_ready.insert(owner, requests.get(ready_request).cloned().unwrap_or_default());
+                state.table.captain_group_at.insert(owner, state.ticks);
                 if let Some((_, old)) = state.table.captain_group_late.insert(owner, (h, kept)) {
                     state.table.group_sweeps.push((old, 2));
                 }
@@ -15499,7 +15503,24 @@ fn attack_formation(state: &mut super::State, key: i32, enemy: u32, second: u32)
     };
     // With nobody left in the formation its group goes an update after its walks
     // (c-SEA-4: 104613 at 255.048660).
-    if starts.len() == members.len()
+    // One off that order's walk before does not hold it (c-SEA-4: 117195 of 292.200134 at
+    // 298.064911, ghoul 43414 on a walk of its own).
+    // Nor one with the walk of a later order (ghoul 38997 there). An order of this very
+    // tick stays (117195 itself at its order; 103954 of 253.392105 at 261.946045).
+    let walk_of = |m: u32| {
+        state
+            .unit(Some(m))
+            .filter(|u| u.alive && !u.entries.captain_walk_gone)
+            .and_then(|u| u.entries.captain_walk.first())
+            .map(|&e| state.table.creation_of(e))
+    };
+    let last = starts.iter().filter_map(|&h| walk_of(h)).max();
+    let holds = members
+        .iter()
+        .any(|&m| !starts.contains(&m) && walk_of(m).is_some_and(|w| Some(w) <= last));
+    let fresh = state.table.captain_group_at.get(&key) == Some(&state.ticks);
+    let left = starts.len() == members.len() || (!starts.is_empty() && !fresh && !holds);
+    if left
         && let Some((_, group)) = state.table.captain_group_late.remove(&key)
     {
         let next = super::movement::next_update_tick(state);
@@ -17069,6 +17090,31 @@ pub(super) fn order_let_go(state: &mut super::State, h: u32, gave_up: bool) {
     }
     for e in order {
         state.table.defer(e, "order let go");
+    }
+}
+
+/// Unit `h`, sent home by its captain, gave up its walk short of the place: the end of
+/// the move and the giving up each make the three-object order, the first freed after the
+/// first of the order's records, the second after the last (c-SEA-4: headhunter 40122 at
+/// 298.517578, 118774, 119558 .. 119556, 118773 .. 118767, 119560, 119561, 119559).
+pub(super) fn home_walk_given_up(state: &mut super::State, h: u32) {
+    let sent = entries(state, h).is_some_and(|e| !e.order.is_empty() && e.home_record.is_none());
+    let computer = state.unit(Some(h)).is_some_and(|u| {
+        state
+            .setup
+            .slots
+            .get(u.owner as usize)
+            .is_some_and(|s| s.controller == super::players::CONTROL_COMPUTER)
+    });
+    if !sent || !computer {
+        return;
+    }
+    let tick = state.table.now;
+    let first = state.table.take_n(tick, 3, "captain: at home");
+    let second = state.table.take_n(tick, 3, "captain: at home");
+    if let Some(e) = entries(state, h) {
+        e.order.splice(1..1, first.into_iter().rev());
+        e.order.extend([second[1], second[2], second[0]]);
     }
 }
 

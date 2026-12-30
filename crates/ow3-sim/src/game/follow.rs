@@ -1974,14 +1974,6 @@ fn decide(
         }
         follow.local = found.points;
         follow.partial = !found.reached;
-        // A new local path to the end of its high-level path clears the
-        // patience counter (c-SEA-2: peon 11189 blocked again after each
-        // search, drawing at 56.307, 56.337 and 56.367; c-RYP-1: peasant 4's
-        // search that ended at once kept it).
-        // PROVISIONAL: read on these two cases, for a unit alone.
-        if follow.final_goal && follow.local.len() > 1 && walker.cluster <= 1 {
-            follow.patience = 0;
-        }
         // A search that met nothing in the way walks straight to the end.
         // One from its mine's entry walks to the path's next point, from
         // where it came out (c-SDE-1: unit 4 from (112, -208) towards
@@ -2373,6 +2365,10 @@ fn decide(
         follow.target = farthest_seen(&searched, at, &follow.local, follow.target, class);
     }
     let target = follow.local[follow.target];
+    // With path to walk its patience starts anew, whatever the check then finds
+    // (SPEC-0025, "When `P` is cleared"; c-SEA-4: archer 42659 blocked at
+    // 296.567627 and 296.746704, a draw at each).
+    follow.patience = 0;
     // The look-ahead check sees every unit.
     shared.events.push(PathEvent {
         tick,
@@ -2390,7 +2386,6 @@ fn decide(
         })
         .collect();
     if failing.is_empty() {
-        follow.patience = 0;
         return Steer::Walk(to_world(target));
     }
     // A walk to a building blocked where it touches the building arrives
@@ -2513,15 +2508,8 @@ fn decide(
     } else {
         // It counts for a worker the AI has reassigned too (c-SEA-2: Orc
         // peon at 98.964 blocked by its town's building, drawing).
-        // A member of a group standing at its block counts afresh, drawing
-        // again (c-RTW-3: footman 900 at 5467 and 5473, standing short
-        // of its place).
-        if walker.cluster > 1 && walker.squared_speed == 0 {
-            follow.patience = 0;
-        }
-        let fresh = follow.patience == 0;
         count_block(follow, shared, walker, order, at);
-        if fresh && follow.patience > 1 {
+        if follow.patience > 1 {
             follow.patience -= 1;
         }
     }
@@ -2962,8 +2950,6 @@ pub struct CaptainAgent {
     /// The unit of the script's call it goes to while its captain is on a target of
     /// its own (SPEC-0027, "Which unit the agent goes to").
     goal_unit: Option<u32>,
-    /// Its patience counter (SPEC-0025, "Blocked units").
-    patience: u32,
     /// The reach of its walk to W, squared cells: 6.25 for a re-order on a
     /// new target, 7.25 for the walk of a group order (0: 6.25).
     reach: f32,
@@ -3848,23 +3834,18 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
         // 178.038803; at 189.050903 to (703.5, 559.5), a W short of its goal).
         // It counts its patience as a unit does (c-SEA-4: draws at 189.050903
         // and 189.230530, none in its blocks near its W before).
-        // PROVISIONAL: a count at 1 does not end its walk.
         if blocked {
             let toward = if agent.w + 1 < agent.walk.len() {
                 w_goal
             } else {
                 goal
             };
-            if agent.patience == 0 {
-                let w = agent.walk.get(agent.w).copied().unwrap_or(ahead);
-                let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
-                agent.patience = if real(add(mul(dx, dx), mul(dy, dy))) <= NEAR_GOAL {
-                    2
-                } else {
-                    7 + ((state.random.step() >> 22) & 1)
-                };
-            } else if agent.patience > 1 {
-                agent.patience -= 1;
+            // The counter starts anew, as a unit's (SPEC-0025, "When `P` is cleared").
+            let w = agent.walk.get(agent.w).copied().unwrap_or(ahead);
+            let (dx, dy) = (sub(w[0], at[0]), sub(w[1], at[1]));
+            // Farther than that from its goal the setting takes a draw.
+            if real(add(mul(dx, dx), mul(dy, dy))) > NEAR_GOAL {
+                state.random.step();
             }
             agent.heading = heading_before;
             agent.heading = agent_turn(agent, velocity_before, toward);
@@ -3875,7 +3856,6 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             agent.local.clear();
             return;
         }
-        agent.patience = 0;
     }
     if walk {
         agent.waited = false;

@@ -1231,6 +1231,11 @@ pub(super) fn form_clusters_of(
             {
                 kept.0 = given;
             }
+            // So do the checks of its own it keeps on that move (c-SEA-4: image 37960
+            // of the order of 295.622498, ghoul 43414 found at 299.134399).
+            if u.entries.move_checks == Some(m.given) {
+                u.entries.move_checks = Some(given);
+            }
             m.given = given;
         }
         }
@@ -7296,6 +7301,8 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                                 && u.entries.home_record == u.entries.order.first().copied()
                         }) {
                             super::table::order_let_go(state, h, m.gave_up);
+                        } else if m.gave_up {
+                            super::table::home_walk_given_up(state, h);
                         }
                         super::table::order_ended(state, h);
                     }

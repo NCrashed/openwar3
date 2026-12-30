@@ -196,9 +196,10 @@ Offers recorded in `c-SEA-4` in windows between 271 and 310, each counted
 once: on 851988 all 28 were refused (24 by image 37960, which had a target, 4
 by headhunter 40122, no illusion, without one); on 851986 all 115, 851974 all
 48, 851971 all 37, 852018 (peons) all 14. On 851983 1166 were rated and 24
-refused for another reason; with no order 65 and 1. Example 302.054910: the Orc captain offers crypt fiend 39515,
-which attacks hero 43647 (part 14), to its six members, all on ghoul 43414
-before. 43647, 43593, 38455, 43590 and 38423 hold 851983 and take it; 37960
+refused for another reason; with no order 65 and 1.
+
+Example 302.054910: the Orc captain offers crypt fiend 39515, which attacks
+hero 43647 (part 14), to its six members, all on ghoul 43414 before. 43647, 43593, 38455, 43590 and 38423 hold 851983 and take it; 37960
 holds 851988 to (6231.50, 10574.00) since 299.134399, refuses it at the call
 for help, in step 5 and in the group step, and keeps 43414. Its own check of
 302.629896 then gives it Crypt Lord 43213.

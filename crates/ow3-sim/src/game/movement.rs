@@ -1224,13 +1224,6 @@ pub(super) fn form_clusters_of(
         if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
             && let Some(m) = u.movement.as_mut()
         {
-            // A member that keeps its place in the list keeps it under the
-            // group's order (c-SEA-4: ghoul 42830 before 43329 at 163.399246).
-            if let Some(kept) = state.kept_agents.get_mut(&h)
-                && kept.0 == m.given
-            {
-                kept.0 = given;
-            }
             // So do the checks of its own it keeps on that move (c-SEA-4: image 37960
             // of the order of 295.622498, ghoul 43414 found at 299.134399).
             if u.entries.move_checks == Some(m.given) {
@@ -5013,31 +5006,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
             Some(Object::Unit(u)) => u.movement.map_or(0, |m| m.given),
             _ => 0,
         };
-        // The members of an AI captain's group starting together go in at
-        // the front of the list one by one in the cluster's order, so the
-        // last first (c-SEA-4: footman 41519 before the Blood Mage from
-        // 129.020737).
-        // PROVISIONAL: a player's group keeps the cluster's order (c-RTW-3);
-        // what sets the two apart is not read.
-        let ai_group = state.ai_group_orders.contains(&given);
-        // Clusters step newest first, so a kept place orders only within its
-        // group (c-SEA-4: ghoul 33702's group cluster of 160.0163 ahead of
-        // turtle 41102's wander cluster of 159.6969 at 161.273666).
-        let kept = match state.kept_agents.get(h) {
-            Some(&(new, old)) if new == given => old,
-            _ => given,
-        };
+        // The members of a group decide in its cluster's order (SPEC-0025, "All members
+        // decide first, then all move").
         let member = state
             .clusters
             .iter()
             .find_map(|c| c.members.iter().position(|m| m == h))
             .unwrap_or(0);
-        let member = if ai_group {
-            usize::MAX - member
-        } else {
-            member
-        };
-        (std::cmp::Reverse(given), std::cmp::Reverse(kept), member)
+        (std::cmp::Reverse(given), member)
     };
     moving.sort_by_key(key);
     // One given a new movement at its visit is in the list twice.
@@ -6980,7 +6956,7 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             }
                         }
                     }
-                    // One that arrives with it leaves it to the first of the others on
+                    // One that arrives with it leaves it to the last of the others on
                     // their way, which updates last (c-SEA-4: the Night Elf agent's
                     // 106566, 106565 of 260.0 at 260.055786, after archer 42897's
                     // arrival; the Priestess, last in the group, there at the first
@@ -6993,13 +6969,14 @@ pub(super) fn updates(_vm: &mut Vm, state: &mut State) {
                             .into_iter()
                             .flatten()
                             .copied()
-                            .find(|&o| {
+                            .filter(|&o| {
                                 o != h
                                     && state
                                         .unit(Some(o))
                                         .and_then(|u| u.movement)
                                         .is_some_and(|m| !m.arrived)
-                            });
+                            })
+                            .last();
                         if let Some(o) = other {
                             // One already past its update here checks at the next.
                             let searched = searched && state.updated.contains(&o);
@@ -11222,7 +11199,7 @@ pub(super) fn seen_velocity(state: &State, h: u32, m: &Moving) -> [u32; 2] {
 
 /// Whether unit `h` is a member of a group cluster some of whose
 /// members have their update of this tick still to come.
-fn cluster_pending(state: &State, h: u32) -> bool {
+pub(super) fn cluster_pending(state: &State, h: u32) -> bool {
     state
         .clusters
         .iter()

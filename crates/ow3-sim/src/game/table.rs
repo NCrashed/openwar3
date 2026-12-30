@@ -4362,21 +4362,6 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                     .extend(arrival.iter().skip(1).rev().map(|&entry| (tick + 5, entry)));
             }
             let captain = captain_point(state, captain_key(state, h).unwrap_or(-1));
-            // One in the list of moving units before, walking or standing,
-            // keeps its place there (c-SEA-4: footman 42667 at 129.0, updated
-            // after the other two; the Keeper standing at 142.0, after archers
-            // 42659 and 40844).
-            // One kept so before keeps that place again (c-SEA-4: ghoul 42830
-            // updated before 43329 at 163.399246, by their moves on the
-            // captain of 162.431259).
-            let walking = state
-                .unit(Some(h))
-                .and_then(|u| u.movement)
-                .filter(|m| state.moving.contains(&h) || m.velocity != [0, 0])
-                .map(|m| match state.kept_agents.get(&h) {
-                    Some(&(new, old)) if new == m.given => old,
-                    _ => m.given,
-                });
             if let Some(captain) = captain {
                 super::movement::captain_reordered(state, h, at, captain);
                 if mana {
@@ -4396,15 +4381,6 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                     let tick_end = super::movement::order_tick_end(state);
                     super::movement::captain_order_checks(state, h, tick_end, enemy);
                 }
-            }
-            if n > 1
-                && let Some(old) = walking
-                && let Some(given) = state
-                    .unit(Some(h))
-                    .and_then(|u| u.movement)
-                    .map(|m| m.given)
-            {
-                state.kept_agents.insert(h, (given, old));
             }
             // A member before the last walks on the group's walk: its searches
             // take none (c-SEA-2: the Blood Mage's of 119.032791 and
@@ -15586,8 +15562,26 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
     let n = members.len();
     let mut frees = Vec::new();
     let mut late = old_pair;
+    // One off the formation on a target of its own keeps what it does and takes the one
+    // record, in its place among the others (SPEC-0027, "An attacking member keeps what it
+    // does"; c-SEA-4: image 37960's 119736 at 299.134399, before headhunter 38423's).
+    let list = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    let mut busy: Vec<(usize, u32)> = Vec::new();
+    let mut before = 0;
+    for h in list {
+        if members.contains(&h) {
+            before += 1;
+        } else if state.unit(Some(h)).is_some_and(|u| u.alive)
+            && attack_target_of(state, h).is_some()
+        {
+            busy.push((before, h));
+        }
+    }
     for (i, &h) in members.iter().enumerate() {
         let last = i + 1 == n;
+        for &(_, h) in busy.iter().filter(|&&(at, _)| at == i) {
+            frees.extend(captain_order_renewed(state, h));
+        }
         let target = state.table.take(tick, "AI captain: order target");
         let task = state.table.take(tick, "AI captain: task");
         let run = state.table.take_n(tick, 11, "AI captain: search");
@@ -15615,6 +15609,9 @@ fn attack_move_reorder(state: &mut super::State, key: i32, enemy: u32, second: u
                 .chain([target])
                 .collect();
         }
+    }
+    for &(_, h) in busy.iter().filter(|&&(at, _)| at == n) {
+        frees.extend(captain_order_renewed(state, h));
     }
     // Each member's order started: two tasks, a task target, a transient,
     // and its walk (helper freed at once, cluster, path). A walking member

@@ -842,12 +842,11 @@ fn see(
     // for creep 8 at 2803), and so do the stops of the members of a
     // group cluster, after their cluster's update (c-RTW-3: 954 waits
     // for 936 at 4855).
-    let grouped = state.renewed_now.contains(&o) || super::movement::group_of(state, o).is_some();
+    let grouped = state.renewed_now.contains(&o) || super::movement::cluster_pending(state, o);
     let velocity = |m: &super::movement::Moving| match state.start_velocities.get(&o) {
         Some(&start) if m.velocity == [0, 0] && grouped => start,
         _ => m.velocity,
     };
-    // A unit stopped this tick stands for the searches (`stands`).
     let (moving, stands, position, velocity) = match &u.movement {
         // A group member that started at its update earlier in this
         // tick, while its cluster has updates to come, still stands.
@@ -867,11 +866,13 @@ fn see(
         // One that stopped at its update earlier in this tick covers the cells it had
         // before it, as a walking one does, until the updates of its cluster are done
         // (SPEC-0021, "When the other unit's cells and velocity count"; c-SEA-4:
-        // footman 41519 for the Blood Mage at 268.606720).
+        // footman 41519 for the Blood Mage at 268.606720), moving for the searches too
+        // (SPEC-0025, "All members decide first, then all move"). One alone that takes a
+        // new goal after its swing stands for them (c-RTW-3 at 4039).
         Some(m) if velocity(m) != [0, 0] => {
             let here = super::movement::held_before(state, o)
                 .unwrap_or_else(|| super::movement::relative([u.x, u.y], min));
-            (true, true, here, velocity(m))
+            (true, !super::movement::cluster_pending(state, o), here, velocity(m))
         }
         _ => (
             false,

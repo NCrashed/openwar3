@@ -1443,10 +1443,6 @@ pub struct State {
     /// Accepted melee-AI workers whose replacement order gets its first
     /// high-level path in the next update even after the shared budget.
     pub(super) ai_path_priority: BTreeSet<u32>,
-    /// Members of an AI captain's group order that were walking before it:
-    /// their place among the moving units, the order's time and theirs
-    /// before (`movement::updates`).
-    pub(super) kept_agents: BTreeMap<u32, (u64, u64)>,
     /// The AI captains' group orders (`movement::updates`).
     pub(super) ai_group_orders: BTreeSet<u64>,
     /// The world time of the whole or half second whose captain checks run:
@@ -1972,7 +1968,6 @@ impl State {
             cooldowns_done: None,
             path_trace: None,
             ai_path_priority: BTreeSet::new(),
-            kept_agents: BTreeMap::new(),
             ai_group_orders: BTreeSet::new(),
             captain_second: None,
             stepped: 0,

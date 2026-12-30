@@ -268,7 +268,7 @@ fn lumber_numbers(state: &State, h: u32) -> Option<Gathering> {
 }
 
 /// Whether worker `h` works on trees with `Ahrl` (a ghoul).
-fn ghoul_lumber(state: &State, h: u32) -> bool {
+pub(super) fn ghoul_lumber(state: &State, h: u32) -> bool {
     state
         .unit(Some(h))
         .is_some_and(|u| ability_of(state, u.type_id, code(b"Ahrl")).is_some())

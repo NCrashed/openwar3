@@ -4224,6 +4224,11 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                 || super::movement::next_update_after(tick),
                 |m| m.next_update,
             );
+            let worker = super::harvest::ghoul_lumber(state, h)
+                || state
+                    .unit(Some(h))
+                    .and_then(|u| state.data.units.get(&u.type_id))
+                    .is_some_and(|t| t.worker);
             let mut old_cleanup = Vec::new();
             let mut old_late = None;
             // What its next harvest order frees around its own (c-SEA-1: ghoul
@@ -4236,7 +4241,9 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                     e.stale_update = Some(next);
                 }
                 old_cleanup = std::mem::take(&mut e.captain_cleanup);
-                let tail = (e.computer_kept.len() > 2).then(|| e.computer_kept.remove(2));
+                // A fighter keeps that one (c-SEA-4: headhunter 40122's 113034 past
+                // 304.224846).
+                let tail = (worker && e.computer_kept.len() > 2).then(|| e.computer_kept.remove(2));
                 e.captain_cleanup = tail
                     .into_iter()
                     .chain([order])
@@ -15698,6 +15705,12 @@ pub(super) fn formation_offered(
         state.table.late_frees.push((next + 6, group));
     }
     for h in starts {
+        // The group record of one ordered alone goes with it (c-SEA-4: 121411 at
+        // 304.274842).
+        if let Some(group) = entries(state, h).and_then(|e| e.captain_late.take()) {
+            let next = super::movement::next_update_tick(state);
+            state.table.late_frees.push((next + 6, group));
+        }
         let walk = entries(state, h).map(|e| {
             e.group_walk = false;
             std::mem::take(&mut e.captain_walk)

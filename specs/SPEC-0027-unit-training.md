@@ -921,6 +921,8 @@ vectors
       in range: it takes 42894 with its own walk (reach 450). 37960,
       43593, 43590 and 38455 are on `move` (851986) to the captain unit:
       they are alerted and take nothing, at any distance.
+      The rule by order is in SPEC-0048, "An offer refused by the
+      unit's order"; the AI move (851988) refuses too.
     - 42894 becomes the target. The captain unit is 289.5 away: its walk
       comes first, then the cluster group and the members. 37960, 43593,
       43590 and 38455 get 851983 in full, 38423 and 43647 one record.

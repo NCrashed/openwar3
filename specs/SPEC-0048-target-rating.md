@@ -166,6 +166,43 @@ has one ability that was not identified).
 | 4 | an altar otherwise |
 | 2 | `hlum`, `hwtw`, `ofor`, `edob`, `ugrv` |
 
+### An offer refused by the unit's order
+
+An offered enemy is rated only when the order the unit holds allows it.
+The test is for units of a computer player and for creeps:
+
+| Order held | An offer |
+|---|---|
+| none, attack-move or attack (851983), 851985, 851973 | is rated |
+| harvest (852018) | is rated for a ghoul, refused by other workers |
+| `move` (851986) | is rated for a neutral unit, refused by a player's unit |
+| the AI move (851988) and every other order | is refused |
+
+- It does not matter whether the unit has an attack target or is fighting,
+  whether it is in range, or whether it is an illusion. A refusing unit
+  makes no comparison and no new record. It is still alerted, as members on
+  `move` are (SPEC-0027, "An attacking member keeps what it does").
+- The test is a part of taking an offer, so it is the same for a captain's
+  step 5, its group step, a call for help and the unit's own hit.
+- The unit's own checks do not have it. A unit on 851988 that makes own
+  checks (SPEC-0027, "The AI move (851988) of a member with mana") changes
+  its target there by the rating.
+- A unit that casts or channels refuses too (read).
+- Read in the rule: some order steps that can be broken off are an exception
+  and let the offer through under any order; no case seen. 851985, 851973
+  and the ghoul's harvest were not seen either.
+
+Offers recorded in `c-SEA-4` in windows between 271 and 310, each counted
+once: on 851988 all 28 were refused (24 by image 37960, which had a target, 4
+by headhunter 40122, no illusion, without one); on 851986 all 115, 851974 all
+48, 851971 all 37, 852018 (peons) all 14. On 851983 1166 were rated and 24
+refused for another reason; with no order 65 and 1. Example 302.054910: the Orc captain offers crypt fiend 39515,
+which attacks hero 43647 (part 14), to its six members, all on ghoul 43414
+before. 43647, 43593, 38455, 43590 and 38423 hold 851983 and take it; 37960
+holds 851988 to (6231.50, 10574.00) since 299.134399, refuses it at the call
+for help, in step 5 and in the group step, and keeps 43414. Its own check of
+302.629896 then gives it Crypt Lord 43213.
+
 ### The current target
 
 At a check of a unit that has a target, the current target is rated

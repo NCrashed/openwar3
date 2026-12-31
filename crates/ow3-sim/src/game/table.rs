@@ -4607,6 +4607,12 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
 fn captain_order_renewed(state: &mut super::State, h: u32) -> Option<u32> {
     let order = state.table.take(state.table.now, "AI captain: order");
     let e = entries(state, h)?;
+    // One with none of its captain's yet keeps it (c-SEA-4: 122807 of image 40483, from
+    // 307.739591 to its next one at 307.844683).
+    if e.captain_cleanup.is_empty() {
+        e.captain_cleanup.push(order);
+        return None;
+    }
     // The record comes first where the order has fewer parts (c-SEA-4: 112669 of beetle
     // 39552 at 292.200134).
     let at = e.captain_cleanup.len().saturating_sub(7);
@@ -16285,7 +16291,14 @@ pub(super) fn formation_offered(
     let holds = members
         .iter()
         .any(|&m| !starts.contains(&m) && holds_group_walk(state, key, m));
-    let left = starts.len() == members.len() || (!starts.is_empty() && !fresh && !holds);
+    // Nor does one that attacks hold the walk of an order of this very tick (c-SEA-4:
+    // 122805 of 307.739591 at 307.784588, five on walks of their own, image 40483
+    // attacking).
+    let all_off = !starts.is_empty()
+        && members
+            .iter()
+            .all(|m| starts.contains(m) || attacking.contains(m));
+    let left = all_off || (!starts.is_empty() && !fresh && !holds);
     if left && let Some((_, group)) = state.table.captain_group_late.remove(&key) {
         let next = super::movement::next_update_tick(state);
         state.table.late_frees.push((next + 6, group));

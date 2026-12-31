@@ -7242,6 +7242,51 @@ pub(super) fn walk_visits(state: &super::State) -> Vec<(u64, u32)> {
     visits
 }
 
+/// The entries of the walks given up in this tick so far.
+pub(super) fn walks_given_up_now(state: &super::State) -> std::collections::BTreeSet<u32> {
+    let tick = state.table.now;
+    state
+        .units
+        .iter()
+        .filter_map(|&h| state.unit(Some(h)))
+        .flat_map(|u| u.entries.stale.iter())
+        .filter(|&&(t, _)| t == tick)
+        .map(|&(_, e)| e)
+        .collect()
+}
+
+/// The walks given up since `before` (`walks_given_up_now`) by a hit at place `at` of
+/// the update's list, whose own places come after it: they are due in this pass. Each
+/// with its place, the newest first.
+pub(super) fn walks_left_by_hit(
+    state: &mut super::State,
+    before: &std::collections::BTreeSet<u32>,
+    at: u64,
+) -> Vec<(u64, u32)> {
+    let tick = state.table.now;
+    let mut left = Vec::new();
+    for h in state.units.clone() {
+        if state.unit(Some(h)).is_none_or(|u| u.movement.is_none()) {
+            continue;
+        }
+        let keys = std::mem::take(&mut state.table.walk_key);
+        if let Some(e) = entries(state, h) {
+            for (t, entry) in &mut e.stale {
+                let key = keys.get(entry).copied().unwrap_or(0);
+                if *t == tick && !before.contains(entry) && (1..=at).contains(&key) {
+                    *t = tick.saturating_sub(1);
+                    if !left.contains(&(key, h)) {
+                        left.push((key, h));
+                    }
+                }
+            }
+        }
+        state.table.walk_key = keys;
+    }
+    left.sort_by_key(|&(key, _)| std::cmp::Reverse(key));
+    left
+}
+
 /// The creation number of unit `h`'s given-up walk of movement `key` that
 /// its visit frees (`walk_visited`), the newest of them.
 pub(super) fn visited_walk_creation(state: &super::State, h: u32, key: u64) -> Option<u32> {

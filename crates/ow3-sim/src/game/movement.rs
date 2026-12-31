@@ -33,7 +33,7 @@
 //! (SPEC-0018, open question 1).
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use ow3_jass::semantics::Value;
@@ -5127,19 +5127,21 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
             .and_then(|u| u.movement)
             .map_or(0, |m| m.given)
     };
-    let mut visits: Vec<(Option<u64>, u32)> = Vec::with_capacity(moving.len() + walks.len());
+    // Each with its place in the list: the movement it had as the pass began.
+    let mut visits: VecDeque<(Option<u64>, u32, u64)> =
+        VecDeque::with_capacity(moving.len() + walks.len());
     let mut w = walks.into_iter().peekable();
     for &h in &moving {
         while let Some(&(key, walker)) = w.peek() {
             if key < given_of(h) {
                 break;
             }
-            visits.push((Some(key), walker));
+            visits.push_back((Some(key), walker, key));
             w.next();
         }
-        visits.push((None, h));
+        visits.push_back((None, h, given_of(h)));
     }
-    visits.extend(w.map(|(key, walker)| (Some(key), walker)));
+    visits.extend(w.map(|(key, walker)| (Some(key), walker, key)));
     let mut still = Vec::with_capacity(moving.len());
     let mut attacks_after = Vec::new();
     let mut faced_ends = Vec::new();
@@ -5183,21 +5185,40 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
     early.retain(|(_, key)| !led.contains(key));
     let mut stepped: Vec<i32> = led.clone();
     let mut going: Vec<i32> = led_going;
-    for (walk, h) in visits {
+    // A walk an agent gives up in this pass, after its step, waits for the next one
+    // (c-SEA-4: the Orc agent's 123208, 123207 of 308.684458 at 308.714453).
+    let waiting: BTreeSet<u32> = walks_gone.iter().map(|&(_, c)| c).collect();
+    while let Some((walk, h, place)) = visits.pop_front() {
         let turn = walk.unwrap_or_else(|| {
             state
                 .unit(Some(h))
                 .and_then(|u| u.movement)
                 .map_or(0, |m| m.given)
         });
-        missiles_step(state, Some(turn), &mut early, &mut stepped, &mut going);
+        let hit_at = missiles_step(state, Some(turn), &mut early, &mut stepped, &mut going);
         // A missile that walks hits at its own turn: who comes after it sees the
         // result (SPEC-0016, "A missile that walks").
         if !state.webs.hits.is_empty() {
+            let before = super::table::walks_given_up_now(state);
             drop(guard);
             super::attack::walked_hits(vm, shared);
             guard = shared.borrow_mut();
             state = &mut guard;
+            // The walks its orders end go at their own places in this pass, those
+            // whose place is still to come (c-SEA-4: the grunts' 122907, 122906,
+            // 122900 and 122899 of 307.739591 at 308.684458).
+            let left = super::table::walks_left_by_hit(state, &before, hit_at.unwrap_or(0));
+            if !left.is_empty() {
+                visits.push_front((walk, h, place));
+                for (key, walker) in left {
+                    let at = visits
+                        .iter()
+                        .position(|&(_, _, p)| p <= key)
+                        .unwrap_or(visits.len());
+                    visits.insert(at, (Some(key), walker, key));
+                }
+                continue;
+            }
         }
         if let Some(p) = visited.take() {
             attack_move_visited(state, p);
@@ -7478,7 +7499,7 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
     state.moving = still;
     // The other captains' own agents update after the units (SPEC-0027).
     if state.update_now {
-        follow::agent_walks_freed(state, &stepped);
+        follow::agent_walks_freed(state, &stepped, Some(&waiting));
         let keys: Vec<i32> = state
             .captain_agents
             .keys()
@@ -7684,14 +7705,17 @@ fn distance(a: [u32; 2], b: [u32; 2]) -> u32 {
 /// after the captains' agents on walks newer than it (SPEC-0016, "A missile that walks";
 /// c-SEA-4: the Orc agent ordered at 301.394912 steps at 302.054910 before the missile
 /// launched at 301.194912, whose hit orders it again).
+/// The place of the first of them.
 fn missiles_step(
     state: &mut State,
     given: Option<u64>,
     early: &mut Vec<(u64, i32)>,
     stepped: &mut Vec<i32>,
     going: &mut Vec<i32>,
-) {
+) -> Option<u64> {
+    let mut first = None;
     while let Some(turn) = super::walking::next(state, given) {
+        first = first.or(Some(turn));
         let mut newer: Vec<(u64, i32)> = state
             .captain_agents
             .iter()
@@ -7706,6 +7730,7 @@ fn missiles_step(
         stepped.extend(keys);
         super::walking::step(state, Some(turn));
     }
+    first
 }
 
 /// Those of captains `keys` on their way home whose agents are not there yet,

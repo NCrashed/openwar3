@@ -3459,7 +3459,7 @@ pub(super) fn agents_among_units(state: &State) -> Vec<(u64, i32)> {
 /// The updates of the agents of captains `keys` (SPEC-0027, "The captain's own
 /// agent").
 pub(super) fn agents_update(state: &mut State, keys: &[i32]) {
-    agent_walks_freed(state, keys);
+    agent_walks_freed(state, keys, None);
     agents_step(state, keys);
 }
 
@@ -3467,14 +3467,25 @@ pub(super) fn agents_update(state: &mut State, keys: &[i32]) {
 /// update or, for one that stepped among the units, after them (c-SEA-4: peon
 /// 42626's delivery at 177.589737 before the Undead agent's 77559, though
 /// its members were on newer orders than the peon).
-pub(super) fn agent_walks_freed(state: &mut State, keys: &[i32]) {
+/// With `only` just those whose first record is one of these creations.
+pub(super) fn agent_walks_freed(
+    state: &mut State,
+    keys: &[i32],
+    only: Option<&std::collections::BTreeSet<u32>>,
+) {
     for &key in keys {
         // A walk its captain gave up goes at its update, path first (c-SEA-4:
         // 77559, 77558 at 177.589737).
         let tick = state.table.now;
         let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut state.table.agent_walks_gone)
             .into_iter()
-            .partition(|(k, _)| *k == key);
+            .partition(|(k, walk)| {
+                *k == key
+                    && only.is_none_or(|o| {
+                        walk.first()
+                            .is_none_or(|&e| o.contains(&state.table.creation_of(e)))
+                    })
+            });
         state.table.agent_walks_gone = kept;
         for (_, walk) in gone {
             for &e in walk.iter().rev() {

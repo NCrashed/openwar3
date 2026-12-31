@@ -811,7 +811,11 @@ fn order_given(state: &mut State, h: u32, order: Order, order_id: i32, target: [
     // Among the updates themselves a new walk comes ahead of the turns left, so it waits
     // for the next ones (c-SEA-4: the Orc group sent home by the missile's hit of
     // 308.684458 searches at 308.714453).
-    let from = if state.among_updates { state.ticks + 1 } else { 0 };
+    let from = if state.among_updates {
+        state.ticks + 1
+    } else {
+        0
+    };
     let moving = match busy {
         // Taken at the next update, which the unit keeps.
         Some(m) => Moving {
@@ -1098,14 +1102,23 @@ pub(super) fn walk_clusters(state: &State, units: &[u32], limits: (u32, u32)) ->
         // at 281.000000).
         let class = [a, b]
             .into_iter()
-            .filter_map(|h| state.unit(Some(h)).and_then(|u| state.data.units.get(&u.type_id)))
+            .filter_map(|h| {
+                state
+                    .unit(Some(h))
+                    .and_then(|u| state.data.units.get(&u.type_id))
+            })
             .map(|t| crate::path::size_class(t.collision))
             .max()
             .unwrap_or(0);
         crate::path::high_level_path_cost(grid, s, g, class, limits.1)
             .is_some_and(|(_, cost)| cost <= limits.0)
     };
-    fn adds(from: u32, left: &mut Vec<u32>, found: &mut Vec<u32>, joined: &dyn Fn(u32, u32) -> bool) {
+    fn adds(
+        from: u32,
+        left: &mut Vec<u32>,
+        found: &mut Vec<u32>,
+        joined: &dyn Fn(u32, u32) -> bool,
+    ) {
         for h in left.clone() {
             if left.contains(&h) && joined(from, h) {
                 left.retain(|&o| o != h);
@@ -1121,7 +1134,13 @@ pub(super) fn walk_clusters(state: &State, units: &[u32], limits: (u32, u32)) ->
         let mut found = vec![first];
         adds(first, &mut left, &mut found, &joined);
         // In the order of the request.
-        clusters.push(units.iter().copied().filter(|h| found.contains(h)).collect());
+        clusters.push(
+            units
+                .iter()
+                .copied()
+                .filter(|h| found.contains(h))
+                .collect(),
+        );
     }
     clusters
 }
@@ -1242,16 +1261,16 @@ pub(super) fn form_clusters_of(
         let given = state.orders_given;
         state.group_orders.insert(given);
         for &h in &taken {
-        if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
-            && let Some(m) = u.movement.as_mut()
-        {
-            // So do the checks of its own it keeps on that move (c-SEA-4: image 37960
-            // of the order of 295.622498, ghoul 43414 found at 299.134399).
-            if u.entries.move_checks == Some(m.given) {
-                u.entries.move_checks = Some(given);
+            if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
+                && let Some(m) = u.movement.as_mut()
+            {
+                // So do the checks of its own it keeps on that move (c-SEA-4: image 37960
+                // of the order of 295.622498, ghoul 43414 found at 299.134399).
+                if u.entries.move_checks == Some(m.given) {
+                    u.entries.move_checks = Some(given);
+                }
+                m.given = given;
             }
-            m.given = given;
-        }
         }
     }
 }
@@ -1274,7 +1293,10 @@ pub(super) fn alert(state: &mut State, h: u32, at: u32) {
 fn alerted(state: &State, h: u32) -> bool {
     let now = real_of(state.move_clock);
     let lasts = |start: u32| real_of(start) <= now && now < real_of(start) + ALERTED;
-    state.alerted.get(&h).is_some_and(|&s| real_of(s) + ALERTED > now)
+    state
+        .alerted
+        .get(&h)
+        .is_some_and(|&s| real_of(s) + ALERTED > now)
         || state
             .unit(Some(h))
             .and_then(|u| u.attack)
@@ -1523,8 +1545,7 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 || cluster.updates > 0
                     && (follow::partial_path(state, h)
                         || (!went_on && state.members_replaced.contains(&h)))
-        })
-        {
+        }) {
             cluster.countdown = 66;
             true
         } else {
@@ -1567,14 +1588,17 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
                 // its last leg has no walk to search (`short` below).
                 let there = !went_on
                     && cluster.current + 1 == cluster.waypoints.len()
-                    && state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
-                        m.velocity == [0, 0]
-                            && within_reach(
-                                m.position(state.move_clock),
-                                member_goal(state, h, m.target),
-                                ARRIVAL,
-                            )
-                    });
+                    && state
+                        .unit(Some(h))
+                        .and_then(|u| u.movement)
+                        .is_some_and(|m| {
+                            m.velocity == [0, 0]
+                                && within_reach(
+                                    m.position(state.move_clock),
+                                    member_goal(state, h, m.target),
+                                    ARRIVAL,
+                                )
+                        });
                 if !there && !held.get(i).copied().unwrap_or(false) {
                     member_step_search(state, h, size, tick);
                 }
@@ -1624,21 +1648,20 @@ fn update_clusters(state: &mut State, tick: u64) -> BTreeMap<u32, Control> {
         // Blademaster and its image at their own 300).
         let told = cluster.members.iter().any(|&h| alerted(state, h));
         let own_speeds = arriving || arrived_counted || cluster.first_in || told;
-        let speed = (!held.iter().any(|&h| h) && !own_speeds && staying >= 2)
-            .then(|| {
-                let speeds: Vec<u32> = cluster
-                    .members
-                    .iter()
-                    .filter_map(|&h| state.unit(Some(h)))
-                    .map(|u| state.data.units.get(&u.type_id).map_or(0, |t| t.speed))
-                    .collect();
-                speeds[1..].iter().fold(
-                    speeds[0],
-                    |a, &s| {
-                        if real_of(s) < real_of(a) { s } else { a }
-                    },
-                )
-            });
+        let speed = (!held.iter().any(|&h| h) && !own_speeds && staying >= 2).then(|| {
+            let speeds: Vec<u32> = cluster
+                .members
+                .iter()
+                .filter_map(|&h| state.unit(Some(h)))
+                .map(|u| state.data.units.get(&u.type_id).map_or(0, |t| t.speed))
+                .collect();
+            speeds[1..].iter().fold(
+                speeds[0],
+                |a, &s| {
+                    if real_of(s) < real_of(a) { s } else { a }
+                },
+            )
+        });
         let last = cluster.current + 1 == cluster.waypoints.len();
         let size = cluster.members.len();
         for (i, &h) in cluster.members.iter().enumerate() {
@@ -1881,7 +1904,11 @@ fn lone_searches(
     tick: u64,
 ) {
     let walk = |state: &State, h: u32| state.unit(Some(h)).and_then(|u| u.movement);
-    let Some(given) = members.first().and_then(|&h| walk(state, h)).map(|m| m.given) else {
+    let Some(given) = members
+        .first()
+        .and_then(|&h| walk(state, h))
+        .map(|m| m.given)
+    else {
         return;
     };
     if !state.ai_group_orders.contains(&given) {
@@ -1949,7 +1976,9 @@ fn member_step_search(state: &mut State, h: u32, size: usize, tick: u64) {
         wisp: false,
         cast: false,
         arrive: None,
-        place: (size > 1).then(|| state.member_now.get(&h).copied()).flatten(),
+        place: (size > 1)
+            .then(|| state.member_now.get(&h).copied())
+            .flatten(),
     };
     follow::search(state, &walker, tick);
 }
@@ -1970,16 +1999,19 @@ fn members_ending(state: &State, tick: u64) -> Vec<Vec<u32>> {
                 .iter()
                 .copied()
                 .filter(|&h| {
-                    state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
-                        m.next_update <= tick
-                            && !m.arrived
-                            && state.ai_group_orders.contains(&m.given)
-                            && within_reach(
-                                m.position(state.move_clock),
-                                relative(m.target, min),
-                                ARRIVAL,
-                            )
-                    })
+                    state
+                        .unit(Some(h))
+                        .and_then(|u| u.movement)
+                        .is_some_and(|m| {
+                            m.next_update <= tick
+                                && !m.arrived
+                                && state.ai_group_orders.contains(&m.given)
+                                && within_reach(
+                                    m.position(state.move_clock),
+                                    relative(m.target, min),
+                                    ARRIVAL,
+                                )
+                        })
                 })
                 .collect::<Vec<u32>>()
         })
@@ -2376,20 +2408,26 @@ pub(super) fn ai_build_order(
         return Vec::new();
     };
     let hhou = human;
-    let orc = state.data.units.get(&type_id).is_some_and(|t| t.race == "orc");
+    let orc = state
+        .data
+        .units
+        .get(&type_id)
+        .is_some_and(|t| t.race == "orc");
     // A Graveyard's acolyte (c-SEA-4: acolyte 33563's of 135.432404).
     // PROVISIONAL: read on this one; its walk and kept records go as an altar's.
     // A Ziggurat's too when no other order is kept (c-SEA-4: 33563's 70895 ..
     // 70890 at 199.429321; not the one of 61.43).
     // So does that of any later building but the first Crypt and Altar (c-SEA-4:
     // 33563's 89883 .. 89878 at 267.432861).
-    let undead = state.data.units.get(&type_id).is_some_and(|t| t.race == "undead");
+    let undead = state
+        .data
+        .units
+        .get(&type_id)
+        .is_some_and(|t| t.race == "undead");
     let acolyte = undead
         && type_id != usep
         && type_id != uaod
-        && state
-            .unit(Some(worker))
-            .is_some_and(|u| {
+        && state.unit(Some(worker)).is_some_and(|u| {
             u.type_id == i32::from_be_bytes(*b"uaco")
                 && (type_id != uzig || u.entries.order.is_empty())
         });
@@ -3073,7 +3111,11 @@ fn start_construction(state: &mut State, h: u32, type_id: i32, site: [u32; 2]) -
     construction.inside = goes_in.then_some(h);
     if race == "undead" {
         // It keeps its build order 1 s, then stands idle (c-SDD-1: 201 ticks).
-        let start = if state.update_now { state.update_time } else { order_time(state) };
+        let start = if state.update_now {
+            state.update_time
+        } else {
+            order_time(state)
+        };
         state.released.push((h, add(start, ONE)));
     }
     // The rest of its start after the start event's triggers, if its owner
@@ -3368,7 +3410,8 @@ pub(super) fn end_cast_at(state: &mut State, h: u32, now: u32) {
 pub(super) fn attacks_now(state: &State, h: u32) -> bool {
     state.unit(Some(h)).is_some_and(|u| {
         u.attack.is_some()
-            || u.movement.is_some_and(|m| matches!(m.order, Order::Attack { .. }))
+            || u.movement
+                .is_some_and(|m| matches!(m.order, Order::Attack { .. }))
     })
 }
 
@@ -4112,7 +4155,10 @@ pub(super) fn freeze_now(state: &mut State, h: u32) {
 }
 
 fn freeze(state: &mut State, h: u32) {
-    let (clock, later) = (state.captain_second.unwrap_or(state.move_clock), state.player_orders);
+    let (clock, later) = (
+        state.captain_second.unwrap_or(state.move_clock),
+        state.player_orders,
+    );
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(m) = u.movement.as_mut()
         && m.walking
@@ -4450,7 +4496,10 @@ fn chase_sees(state: &State, h: u32, target: u32) -> bool {
         return true;
     }
     let min = [state.world_bounds[0], state.world_bounds[1]];
-    let [x, y] = state.start_origins.get(&target).map_or([t.x, t.y], |&at| absolute(at, min));
+    let [x, y] = state
+        .start_origins
+        .get(&target)
+        .map_or([t.x, t.y], |&at| absolute(at, min));
     super::fog::point_visible(state, x, y, owner)
 }
 
@@ -5136,7 +5185,10 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
     let mut going: Vec<i32> = led_going;
     for (walk, h) in visits {
         let turn = walk.unwrap_or_else(|| {
-            state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
+            state
+                .unit(Some(h))
+                .and_then(|u| u.movement)
+                .map_or(0, |m| m.given)
         });
         missiles_step(state, Some(turn), &mut early, &mut stepped, &mut going);
         // A missile that walks hits at its own turn: who comes after it sees the
@@ -5152,7 +5204,10 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
         }
         if let Some(at) = groups_at
             && walk.unwrap_or_else(|| {
-                state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
+                state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .map_or(0, |m| m.given)
             }) <= at
         {
             groups_at = None;
@@ -5165,11 +5220,13 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
             going.extend(led_going);
         }
         if walk.is_none()
-            && let given = state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given)
+            && let given = state
+                .unit(Some(h))
+                .and_then(|u| u.movement)
+                .map_or(0, |m| m.given)
             && early.iter().any(|&(g, _)| given <= g)
         {
-            let (now, later): (Vec<_>, Vec<_>) =
-                early.into_iter().partition(|&(g, _)| given <= g);
+            let (now, later): (Vec<_>, Vec<_>) = early.into_iter().partition(|&(g, _)| given <= g);
             early = later;
             let keys: Vec<i32> = now.into_iter().map(|(_, key)| key).collect();
             going.extend(agents_going(state, &keys));
@@ -5196,7 +5253,10 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
                 None => Some(super::table::walk_creation(state, h)),
             };
             if let Some(c) = older {
-                let given = state.unit(Some(h)).and_then(|u| u.movement).map_or(0, |m| m.given);
+                let given = state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .map_or(0, |m| m.given);
                 let (now, later): (Vec<_>, Vec<_>) =
                     arrivals.into_iter().partition(|&(key, agent)| {
                         // An agent with no walk yet has its order's place (c-SEA-4: the Orc
@@ -5209,7 +5269,10 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
                         } else if c > 0 {
                             agent > c
                         } else {
-                            state.captain_agents.get(&key).is_none_or(|a| given <= a.given)
+                            state
+                                .captain_agents
+                                .get(&key)
+                                .is_none_or(|a| given <= a.given)
                         }
                     });
                 arrivals = later;
@@ -5247,7 +5310,8 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
             super::widgets::captain_items_picked(state);
         }
         if !state.standby_takes.is_empty() {
-            if let Some(c) = walk.and_then(|key| super::table::visited_walk_creation(state, h, key)) {
+            if let Some(c) = walk.and_then(|key| super::table::visited_walk_creation(state, h, key))
+            {
                 super::table::cluster_walks_flushed(state, Some(c));
             }
             super::harvest::standby_taken(state, Some(h));
@@ -5420,7 +5484,8 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
         // turns to it (SPEC-0029, "A held worker ordered to a tree"; c-SEA-4:
         // ghoul 43329 ending at 190.128662, 191.181473 and 193.162354).
         if state.ensnared_wood.contains(&h)
-            && let Some(tree) = super::harvest::target_of(state, h).and_then(|t| position_of(state, t))
+            && let Some(tree) =
+                super::harvest::target_of(state, h).and_then(|t| position_of(state, t))
         {
             let goal = relative(tree, min);
             if real_of(heading_and_turn(&m, goal).1).abs() <= 0.2 {
@@ -6507,7 +6572,11 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
                             chase: Some(chase_of(
                                 state,
                                 target,
-                                if chase_sees(state, h, target) { full_reach } else { ARRIVAL },
+                                if chase_sees(state, h, target) {
+                                    full_reach
+                                } else {
+                                    ARRIVAL
+                                },
                             )),
                             building: None,
                             mine: false,
@@ -6746,13 +6815,17 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
                         // sizes (SPEC-0029): 6.0 cells to a town hall (c-RXD-1,
                         // SPEC-0019), 5.0 to a War Mill (c-SEA-4: peon 43345
                         // at 221.358719).
-                        Order::Return { building } if !state.assault_return_kept.contains_key(&h) => {
+                        Order::Return { building }
+                            if !state.assault_return_kept.contains_key(&h) =>
+                        {
                             let reach = super::harvest::drop_off_reach(state, h, building);
                             Some((mul(reach.to_bits(), CELL), m.heading, false))
                         }
-                        Order::Board { building } => {
-                            Some((super::burrow::board_reach(state, h, building), m.heading, false))
-                        }
+                        Order::Board { building } => Some((
+                            super::burrow::board_reach(state, h, building),
+                            m.heading,
+                            false,
+                        )),
                         // A walk to a point that gave up with the mark of reach
                         // arrives once turned to the point (SPEC-0025).
                         Order::Point if follow::touching(state, h) => {
@@ -7019,7 +7092,10 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
                             state.member_pairs.insert(o, (pair, searched, left));
                         } else {
                             let at = state.ticks + 6;
-                            state.table.late_frees.extend(pair.into_iter().map(|e| (at, e)));
+                            state
+                                .table
+                                .late_frees
+                                .extend(pair.into_iter().map(|e| (at, e)));
                         }
                     }
                     // (Not at the first pass: the walk of its search goes on.)
@@ -7058,7 +7134,11 @@ pub(super) fn updates(vm: &mut Vm, shared: &std::rc::Rc<std::cell::RefCell<State
                 if real_of(d).abs() <= real_of(turn_rate) {
                     face_target(state, &mut m, building, min);
                 } else {
-                    let turn = if real_of(d) > 0.0 { turn_rate } else { turn_rate ^ SIGN };
+                    let turn = if real_of(d) > 0.0 {
+                        turn_rate
+                    } else {
+                        turn_rate ^ SIGN
+                    };
                     m.heading = wrapped(add(heading, turn));
                 }
             }
@@ -8107,7 +8187,10 @@ pub(super) fn attack_dropped(state: &mut State, h: u32) {
 
 /// The next check of unit `h`'s attack-move.
 pub(super) fn attack_check_due(state: &State, h: u32) -> Option<u32> {
-    state.unit(Some(h)).and_then(|u| u.attack_move).map(|a| a.next_check)
+    state
+        .unit(Some(h))
+        .and_then(|u| u.attack_move)
+        .map(|a| a.next_check)
 }
 
 /// Unit `h`, off its attack-move, goes on with the checks due `at`.
@@ -8305,8 +8388,7 @@ pub(super) fn attack_moves(state: &mut State) {
                 // One ensnared was given this order with its walk at the hit
                 // (`table::ensnared`): its next search makes no other.
                 let kept = state.unit(Some(h)).is_some_and(|u| {
-                    u.entries.walk_ready
-                        && u.entries.in_net(f32::from_bits(state.move_clock))
+                    u.entries.walk_ready && u.entries.in_net(f32::from_bits(state.move_clock))
                 });
                 order(state, h, Order::Point, ORDER_ATTACK, a.point);
                 if kept && let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
@@ -8535,7 +8617,9 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
         .copied()
         // A hero hidden by its Mirror Image is no target either (c-SEA-4: 43647, let go
         // by ghoul 42894, whose check of 274.665497 takes burrow 41919).
-        .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.alive) && !super::cast::mirror_away(state, h))
+        .filter(|&h| {
+            state.unit(Some(h)).is_some_and(|u| u.alive) && !super::cast::mirror_away(state, h)
+        })
         .collect();
     let mut starts = state.acquire_starts;
     // (expiry, start number, unit, check).
@@ -8976,7 +9060,11 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
             // records and before the next check.
             let key = super::table::captain_key(state, h).filter(|k| {
                 *k >= super::table::ATTACK_CAPTAIN
-                    && state.table.attack_members.get(k).is_some_and(|m| m.contains(&h))
+                    && state
+                        .table
+                        .attack_members
+                        .get(k)
+                        .is_some_and(|m| m.contains(&h))
                     && state.table.attack_targets.get(k) != Some(&target)
             });
             if let Some(key) = key {
@@ -9069,8 +9157,7 @@ fn attack_checks(state: &mut State) {
             mul(collision_of(state, target), CELL),
         );
         let here = relative([u.x, u.y], min);
-        let reached = in_range(here, relative(at, min), reach)
-            || follow::contact(state, h, target);
+        let reached = in_range(here, relative(at, min), reach) || follow::contact(state, h, target);
         // Not one whose backswing ends later in this tick: that end makes the
         // walk (c-SEA-4:
         // murloc 36758 on footman 43219, backswing end at q 187.732956 after
@@ -9264,7 +9351,13 @@ pub(super) fn announced(state: &mut State, h: u32, at: u32) {
     else {
         return;
     };
-    let size = |state: &State, t: i32| state.data.units.get(&t).map_or(0.0, |d| real_of(d.collision));
+    let size = |state: &State, t: i32| {
+        state
+            .data
+            .units
+            .get(&t)
+            .map_or(0.0, |d| real_of(d.collision))
+    };
     let own = size(state, type_id);
     // Those within reach in the order of a call for help (c-SEA-4: 39515, 33702, 43329 and
     // 43213 at 305.279769).
@@ -9358,8 +9451,7 @@ fn rating(
     let collision = |d: Option<&crate::data::UnitType>| d.map_or(0.0, |d| real_of(d.collision));
     let (dx, dy) = (real_of(o.x) - real_of(u.x), real_of(o.y) - real_of(u.y));
     let distance = dx * dx + dy * dy;
-    let range =
-        real_of(super::attack::range_for(state, h, Some(other)));
+    let range = real_of(super::attack::range_for(state, h, Some(other)));
     let reach = range + collision(ud) + collision(od);
     // In range by the path agents, their last commits (SPEC-0048; c-SAK-1:
     // gnoll 16, walking, took footman 2 at 4925, footman 3 162.06 from its
@@ -9388,7 +9480,11 @@ fn rating(
     // PROVISIONAL: the switch `SetTargetHeroes` is taken to be on for the players;
     // creeps, for which it may be off, keep the limit without the sizes.
     let near_hero = big && hero && {
-        let r = if u.owner < super::creeps::CREEPS { reach } else { range } + 150.0;
+        let r = if u.owner < super::creeps::CREEPS {
+            reach
+        } else {
+            range
+        } + 150.0;
         distance <= r * r
     };
     // Whom `other` attacks: its attack, else the target of its attack
@@ -9424,13 +9520,17 @@ fn rating(
     // A stunned unit still counts as one that can attack (c-RXD-1,
     // c-RZH-1).
     // Nor does a hero arriving by its Town Portal, its order not over yet.
-    let can_attack = !disarmed && state.arriving != Some(other) && od.is_some_and(|d| d.weapon.is_some());
+    let can_attack =
+        !disarmed && state.arriving != Some(other) && od.is_some_and(|d| d.weapon.is_some());
     // Part 17: an attacker that poisons prefers one without its poison
     // (SPEC-0048, "Poison attackers"; c-SEA-4: murloc 36720 taking footman
     // 43219 over 42667 at 191.979813).
     let clock = real_of(state.move_clock);
     let poisons = super::table::poison_of(state, h).is_some()
-        && !state.poisoned.get(&other).is_some_and(|&until| real_of(until) > clock);
+        && !state
+            .poisoned
+            .get(&other)
+            .is_some_and(|&until| real_of(until) > clock);
     let ensnared = o.entries.in_net(clock);
     let life = real_of(o.life.value());
     let rank = threat(state, h, other);
@@ -9448,7 +9548,11 @@ fn rating(
     // PROVISIONAL: every computer player is taken to run it.
     let multiplier = (creep && u.owner < super::creeps::CREEPS).then(|| {
         super::attack::weapon_for(state, u.type_id, Some(other)).map_or(0.0, |w| {
-            real_of(state.combat.multiplier(w.attack_type, od.and_then(|d| d.armor_type)))
+            real_of(
+                state
+                    .combat
+                    .multiplier(w.attack_type, od.and_then(|d| d.armor_type)),
+            )
         })
     });
     let moves = od.is_some_and(|d| real_of(d.speed) > 0.0);
@@ -9468,7 +9572,9 @@ fn rating(
             (t.owner == u.owner || state.setup.is_ally(u.owner, t.owner))
                 && state.data.units.get(&t.type_id).and_then(|d| d.armor_type) == Some(FORTIFIED)
         })
-        && od.and_then(|d| d.weapon.as_ref()).is_some_and(|w| w.attack_type == SIEGE);
+        && od
+            .and_then(|d| d.weapon.as_ref())
+            .is_some_and(|w| w.attack_type == SIEGE);
     // Part 11: a worker busy repairing or building (c-SEA-4: peon 42556 at
     // 268.442566).
     // PROVISIONAL: one that casts is left out.
@@ -9480,7 +9586,11 @@ fn rating(
                 .is_some_and(|m| !m.walking && matches!(m.order, Order::Repair { .. })));
     // Part 39: the building's number, the higher the better.
     let current_in_range = current == Some(other) && in_range;
-    let priority = if melee { building_priority(o.type_id, current_in_range, o.mana.value()) } else { 0 };
+    let priority = if melee {
+        building_priority(o.type_id, current_in_range, o.mana.value())
+    } else {
+        0
+    };
     let less = |limit: f32| multiplier.is_some_and(|m| m < limit);
     let flags = [
         asleep,                                              // 1
@@ -9675,8 +9785,7 @@ impl Targets {
             if rated.0 < best.1.0
                 || (rated.0 == best.1.0 && rated.1 < best.1.1)
                 || tie
-                    && super::table::found_before(state, [x, y], limit, other, best.0)
-                        == Some(true)
+                    && super::table::found_before(state, [x, y], limit, other, best.0) == Some(true)
             {
                 best = (other, rated);
             }
@@ -9764,7 +9873,9 @@ impl Targets {
 pub(super) fn standing_target(state: &State, h: u32, current: Option<u32>) -> Option<u32> {
     let owner = state.unit(Some(h))?.owner;
     let mut targets = Targets::new(state);
-    targets.list.retain(|t| super::fog::unit_visible(state, t.5, owner));
+    targets
+        .list
+        .retain(|t| super::fog::unit_visible(state, t.5, owner));
     match current {
         Some(current) => targets.better_than(state, h, current),
         None => targets.nearest_enemy(state, h),
@@ -9857,9 +9968,8 @@ fn own_target(state: &State, h: u32) -> Option<u32> {
         && super::creeps::may_answer(state, u)
         && u.wind_walk.is_none_or(|w| !w.invisible(tick))
         && u.casting.is_none()
-        && u.stunned_until.is_none_or(|t| tick >= t)
-    )
-        .then_some(target)
+        && u.stunned_until.is_none_or(|t| tick >= t))
+    .then_some(target)
 }
 
 /// Whether creep `h` leaves the target it took on its own for `enemy`, which
@@ -9961,8 +10071,7 @@ fn captain_call_step(state: &mut State, key: i32, attacker: u32, at: u32) {
                 continue;
             }
             state.table.ai_spell_order = true;
-            let cast =
-                super::cast::point_order(state, m, "flamestrike", point) == Some(true);
+            let cast = super::cast::point_order(state, m, "flamestrike", point) == Some(true);
             state.table.ai_spell_order = false;
             if cast {
                 state.ai_spell_casters.insert(m);
@@ -10034,12 +10143,7 @@ pub(super) fn victim_takes(state: &mut State, victim: u32, attacker: u32) {
     state.table.victim_first = false;
 }
 
-fn retaliate_hit(
-    state: &mut State,
-    victim: u32,
-    attacker: u32,
-    impact: Option<([u32; 2], f32)>,
-) {
+fn retaliate_hit(state: &mut State, victim: u32, attacker: u32, impact: Option<([u32; 2], f32)>) {
     let tick = state.ticks;
     let (Some(v), Some(a)) = (state.unit(Some(victim)), state.unit(Some(attacker))) else {
         return;
@@ -10454,8 +10558,19 @@ fn retaliate_hit(
     // Blademaster 43647 hit by the Crypt Lord at 303.059885, his move away 121101 .. 121118
     // before the answers of 43593, 38455, 43590 and 38423).
     let first = usize::from(called.first() == Some(&victim));
-    let taking: Vec<u32> = called.iter().copied().filter(|h| !responders.contains(h)).collect();
-    let left = CallLeft { owner, attacker, called, done: 0, taking, reported: !(computer && calls) };
+    let taking: Vec<u32> = called
+        .iter()
+        .copied()
+        .filter(|h| !responders.contains(h))
+        .collect();
+    let left = CallLeft {
+        owner,
+        attacker,
+        called,
+        done: 0,
+        taking,
+        reported: !(computer && calls),
+    };
     if state.table.call_step_waits {
         let rest = call_answers(state, left, first);
         state.table.call_left = Some(rest);
@@ -10579,9 +10694,9 @@ fn retaliate_hit(
         // walks on (c-SEA-4: ghouls 42830, 43414 and 42894 at 261.975891, on the
         // burrow that hit beetle 39552).
         let member = walker
-            && state.unit(Some(h)).is_some_and(|u| {
-                u.entries.target_attack && u.entries.captain_point
-            });
+            && state
+                .unit(Some(h))
+                .is_some_and(|u| u.entries.target_attack && u.entries.captain_point);
         if member && state.impact_now && impact_update_due(state) {
             stop_at(state, h, now.to_bits());
         } else if walker {
@@ -11437,9 +11552,12 @@ pub(super) fn held_expiry(state: &mut State, h: u32, target: u32, order_id: i32)
         u.entries.early_goal = in_reach;
     }
     chase(state, h, target, order_id, None, in_reach);
-    let faces = state.unit(Some(h)).and_then(|u| u.movement).is_none_or(|m| {
-        real_of(heading_and_turn(&m, relative(at, min)).1).abs() <= ATTACK_HALF_ANGLE
-    });
+    let faces = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .is_none_or(|m| {
+            real_of(heading_and_turn(&m, relative(at, min)).1).abs() <= ATTACK_HALF_ANGLE
+        });
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         if in_reach && faces {
             u.attack = attack;
@@ -11723,10 +11841,13 @@ pub(super) fn on_captain_move(state: &State, h: u32, target: [u32; 2]) -> bool {
 pub(super) fn on_group_order_near(state: &State, h: u32, point: [u32; 2]) -> bool {
     const KEPT_WITHIN: f32 = 40000.0;
     on_group_move(state, h)
-        && state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
-            let (dx, dy) = (sub(m.target[0], point[0]), sub(m.target[1], point[1]));
-            real_of(add(mul(dx, dx), mul(dy, dy))) < KEPT_WITHIN
-        })
+        && state
+            .unit(Some(h))
+            .and_then(|u| u.movement)
+            .is_some_and(|m| {
+                let (dx, dy) = (sub(m.target[0], point[0]), sub(m.target[1], point[1]));
+                real_of(add(mul(dx, dx), mul(dy, dy))) < KEPT_WITHIN
+            })
 }
 
 /// Whether unit `h` is on the move of its captain's group order, to its own
@@ -11797,14 +11918,20 @@ fn ai_move_ordered(state: &mut State, h: u32, place: [u32; 2], hold: bool) {
     let again = !state.captain_walkers.contains_key(&h)
         && state.unit(Some(h)).is_some_and(|u| {
             u.entries.ai_move.is_some()
-                && u.movement.is_some_and(|m| {
-                    u.entries.ai_move == Some(m.given) && m.target == place
-                })
+                && u.movement
+                    .is_some_and(|m| u.entries.ai_move == Some(m.given) && m.target == place)
         });
     let checks = state.unit(Some(h)).is_some_and(|u| {
         (u.illusion.is_some() || !crate::data::is_hero(u.type_id)) && real_of(u.mana.value()) > 0.0
     });
-    order_held(state, h, Order::Point, ORDER_MOVE, place, hold && !again && !checks);
+    order_held(
+        state,
+        h,
+        Order::Point,
+        ORDER_MOVE,
+        place,
+        hold && !again && !checks,
+    );
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.shown_order = Some((851_988, state.ticks));
         u.entries.ai_move = u.movement.map(|m| m.given);
@@ -11936,7 +12063,11 @@ fn start_ai_build(state: &mut State, plan: super::AiBuild) {
         .unit(Some(worker))
         .and_then(|u| state.data.units.get(&u.type_id))
         .is_some_and(|unit_type| unit_type.race.eq_ignore_ascii_case("undead"));
-    let orc = state.data.units.get(&type_id).is_some_and(|t| t.race == "orc");
+    let orc = state
+        .data
+        .units
+        .get(&type_id)
+        .is_some_and(|t| t.race == "orc");
     let other = orc
         || matches!(
             &type_id.to_be_bytes(),
@@ -12436,7 +12567,8 @@ pub(super) fn ai_build_checks_due(state: &mut State) {
             continue;
         };
         let (type_id, site) = (state.ai_builds[i].2, state.ai_builds[i].3);
-        let near = units_on_site(state, worker, type_id, site, 24.0).filter(|(on, _)| !on.is_empty());
+        let near =
+            units_on_site(state, worker, type_id, site, 24.0).filter(|(on, _)| !on.is_empty());
         let Some((near, square)) = near else {
             let plan = state.ai_builds.remove(i);
             // The failed checks' records go first in the start's run (c-SEA-4:
@@ -12504,7 +12636,10 @@ fn start_check_failed(
 ) {
     let worker = plan.1;
     for h in near {
-        if state.unit(Some(h)).is_some_and(|u| !u.entries.site_move.is_empty()) {
+        if state
+            .unit(Some(h))
+            .is_some_and(|u| !u.entries.site_move.is_empty())
+        {
             state.random.fraction();
             state.random.fraction();
         } else {
@@ -12527,8 +12662,14 @@ fn start_check_failed(
     let tick = state.table.now;
     let record = state.table.site_check_failed(tick, order);
     super::table::site_moves_taken(state);
-    state.ai_build_check_records.entry(worker).or_default().push(record);
-    state.ai_build_checks.push((add(at, 0.5f32.to_bits()), worker));
+    state
+        .ai_build_check_records
+        .entry(worker)
+        .or_default()
+        .push(record);
+    state
+        .ai_build_checks
+        .push((add(at, 0.5f32.to_bits()), worker));
 }
 
 /// Unit `h`, given a new walk while it walks, steps on at its search,
@@ -12798,7 +12939,13 @@ pub(super) fn caster_taken_held(state: &mut State, h: u32, caster: u32, at: u32)
         u.entries.ensnare_point = Some(place);
     }
     attack_check_after(state, h, at);
-    if !order(state, h, Order::Attack { target: caster }, ORDER_ATTACK, place) {
+    if !order(
+        state,
+        h,
+        Order::Attack { target: caster },
+        ORDER_ATTACK,
+        place,
+    ) {
         return;
     }
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
@@ -12818,7 +12965,10 @@ pub(super) fn caster_taken_held(state: &mut State, h: u32, caster: u32, at: u32)
 /// one 0.01 s after the event that gave it (SPEC-0027; c-SEA-4: image 37960 at 275.207764
 /// and each second from there, the check of 275.197784 having told its captain).
 pub(super) fn captain_check_after(state: &mut State, h: u32) {
-    let at = add(state.event_time.unwrap_or_else(|| state.timers.time()), AFTER_DEATH);
+    let at = add(
+        state.event_time.unwrap_or_else(|| state.timers.time()),
+        AFTER_DEATH,
+    );
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
         u.next_acquire = at;
         u.entries.skip_check = false;
@@ -12889,9 +13039,9 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
         .is_some_and(|a| !enemies(state, u.owner, a.owner));
     // Not one on the AI's move to its captain (order 851988; c-SEA-4: the
     // Blood Mage at 198.141998).
-    let moving = u.movement.is_some_and(|m| {
-        m.order_id == ORDER_MOVE && u.entries.ai_move != Some(m.given)
-    });
+    let moving = u
+        .movement
+        .is_some_and(|m| m.order_id == ORDER_MOVE && u.entries.ai_move != Some(m.given));
     if !allowed || (!ally_hit && moving) {
         return;
     }
@@ -12922,10 +13072,13 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
         return;
     }
     // Not from an ally that attacks it (SPEC-0027).
-    let theirs = a.attack.map(|t| t.target).or(match a.movement.map(|m| m.order) {
-        Some(Order::Attack { target }) => Some(target),
-        _ => None,
-    });
+    let theirs = a
+        .attack
+        .map(|t| t.target)
+        .or(match a.movement.map(|m| m.order) {
+            Some(Order::Attack { target }) => Some(target),
+            _ => None,
+        });
     if ally_hit && theirs == Some(h) {
         return;
     }
@@ -12937,10 +13090,13 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
     // caster, also when an enemy damaged it before (41519, moving away, at
     // 184.111176: 700 from the Blood Mage).
     let ally = !enemies(state, u.owner, a.owner);
-    let own_target = u.attack.map(|t| t.target).or(match u.movement.map(|m| m.order) {
-        Some(Order::Attack { target }) => Some(target),
-        _ => None,
-    });
+    let own_target = u
+        .attack
+        .map(|t| t.target)
+        .or(match u.movement.map(|m| m.order) {
+            Some(Order::Attack { target }) => Some(target),
+            _ => None,
+        });
     let last_id = own_target.filter(|&t| state.unit(Some(t)).is_some_and(|t| t.alive));
     let last = last_id
         .and_then(|l| state.unit(Some(l)))
@@ -13030,8 +13186,14 @@ pub(super) fn flee_test(state: &mut State, h: u32, attacker: u32, life_before: u
         let facing = u.facing;
         let k = ow3_math::div(d, FLEE.to_bits());
         [
-            add(up[0], mul(mul(FLEE.to_bits(), ow3_math::natives::cos(facing)), k)),
-            add(up[1], mul(mul(FLEE.to_bits(), ow3_math::natives::sin(facing)), k)),
+            add(
+                up[0],
+                mul(mul(FLEE.to_bits(), ow3_math::natives::cos(facing)), k),
+            ),
+            add(
+                up[1],
+                mul(mul(FLEE.to_bits(), ow3_math::natives::sin(facing)), k),
+            ),
         ]
     } else {
         [
@@ -13125,15 +13287,18 @@ pub(super) fn cluster_arrives_at_once(state: &State) -> bool {
                     Some(p) => p.get(i).copied(),
                     None => Some(member_goal(state, h, m.target)),
                 };
-                state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
-                    m.order == Order::Point
-                        && !m.arrived
-                        && !state.updated.contains(&h)
-                        && m.velocity == [0, 0]
-                        && goal(&m).is_some_and(|goal| {
-                            within_reach(m.position(state.move_clock), goal, ARRIVAL)
-                        })
-                })
+                state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .is_some_and(|m| {
+                        m.order == Order::Point
+                            && !m.arrived
+                            && !state.updated.contains(&h)
+                            && m.velocity == [0, 0]
+                            && goal(&m).is_some_and(|goal| {
+                                within_reach(m.position(state.move_clock), goal, ARRIVAL)
+                            })
+                    })
             })
         })
 }
@@ -13172,8 +13337,8 @@ fn first_places(state: &State, c: &Cluster, min: [u32; 2]) -> Vec<[u32; 2]> {
         .iter()
         .zip(&c.members)
         .map(|(&o, &h)| {
-            let place = replaced_place(state, h, w, o)
-                .unwrap_or([add(w[0], o[0]), add(w[1], o[1])]);
+            let place =
+                replaced_place(state, h, w, o).unwrap_or([add(w[0], o[0]), add(w[1], o[1])]);
             mul_both(place, CELLS_TO_WORLD)
         })
         .collect()

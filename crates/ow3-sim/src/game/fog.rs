@@ -519,7 +519,10 @@ pub(super) fn unit_visible(state: &State, h: u32, player: i32) -> bool {
 
 /// Whether point (`x`, `y`) lies in a cell visible to `player`.
 pub(super) fn point_visible(state: &State, x: u32, y: u32, player: i32) -> bool {
-    state.heights.cell_of(x, y).is_some_and(|(i, j)| state.fog.state(player, i, j) == VISIBLE)
+    state
+        .heights
+        .cell_of(x, y)
+        .is_some_and(|(i, j)| state.fog.state(player, i, j) == VISIBLE)
 }
 
 /// The state of the cell of point (`x`, `y`) for the player of `p`.

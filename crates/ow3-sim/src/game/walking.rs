@@ -2,9 +2,9 @@
 //! SPEC-0016, "A missile that walks"). It chases its target as a unit does,
 //! over units and buildings, and a second one walks back to the fiend.
 
+use super::State;
 use super::follow::{close, to_cells};
 use super::movement::{agent_motion, angle, grid64, relative};
-use super::State;
 use crate::path::{self, Cells};
 use ow3_math::{add, mul, sub};
 
@@ -97,7 +97,9 @@ impl Walk {
             sub(self.goal[1], self.origin[1]),
         ];
         let turn = |heading| real(super::facing::angle_difference(angle(d[0], d[1]), heading));
-        if real(add(mul(d[0], d[0]), mul(d[1], d[1]))) <= real(mul(self.reach, self.reach)) || self.met {
+        if real(add(mul(d[0], d[0]), mul(d[1], d[1]))) <= real(mul(self.reach, self.reach))
+            || self.met
+        {
             if turn(self.heading).abs() <= FACED {
                 self.velocity = [0, 0];
                 return (true, 0);
@@ -129,7 +131,9 @@ impl Walk {
             self.stand();
             let cell = |p: [u32; 2]| p.map(|v| real(v).floor() as i32);
             let [x, y] = cell(at);
-            self.met = cells.iter().any(|&(cx, cy)| (cx - x).abs() <= 1 && (cy - y).abs() <= 1);
+            self.met = cells
+                .iter()
+                .any(|&(cx, cy)| (cx - x).abs() <= 1 && (cy - y).abs() <= 1);
             if !self.met {
                 self.local.clear();
             }
@@ -240,18 +244,17 @@ pub(super) fn walks(state: &State, h: u32) -> bool {
 
 /// `fiend` launches its missile from `from` (world) with `hit`, or with none
 /// at `target` who evaded it.
-pub(super) fn launched(state: &mut State, fiend: u32, target: u32, from: [u32; 2], hit: Option<Hit>) {
-    sent(state, fiend, target, from, hit, false);
-}
-
-fn sent(
+pub(super) fn launched(
     state: &mut State,
     fiend: u32,
     target: u32,
     from: [u32; 2],
     hit: Option<Hit>,
-    back: bool,
 ) {
+    sent(state, fiend, target, from, hit, false);
+}
+
+fn sent(state: &mut State, fiend: u32, target: u32, from: [u32; 2], hit: Option<Hit>, back: bool) {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let collision = |h: u32| {
         state
@@ -303,7 +306,13 @@ pub(super) fn next(state: &State, given: Option<u64>) -> Option<u64> {
         return None;
     }
     let due = |m: &&Walking| m.stepped != state.ticks && given.is_none_or(|g| g <= m.given);
-    state.webs.missiles.iter().filter(due).map(|m| m.given).max()
+    state
+        .webs
+        .missiles
+        .iter()
+        .filter(due)
+        .map(|m| m.given)
+        .max()
 }
 
 /// The missiles whose turn comes in this update before a movement of count
@@ -408,7 +417,10 @@ fn returns(state: &mut State, fiend: u32, from: [u32; 2]) {
         return;
     };
     let (dx, dy) = (sub(u.x, from[0]), sub(u.y, from[1]));
-    let far = mul(2.0f32.to_bits(), super::attack::range_for(state, fiend, None));
+    let far = mul(
+        2.0f32.to_bits(),
+        super::attack::range_for(state, fiend, None),
+    );
     if real(add(mul(dx, dx), mul(dy, dy))) <= real(mul(far, far)) {
         sent(state, fiend, fiend, from, None, true);
     }
@@ -491,7 +503,8 @@ mod tests {
         let mut arrived = 0;
         for i in 1..40u32 {
             let clock = (1.184912f64 + 0.03 * f64::from(i)) as f32;
-            let (there, iterations) = walk.step(clock.to_bits(), u64::from(6 * i), None, None, (768, 768));
+            let (there, iterations) =
+                walk.step(clock.to_bits(), u64::from(6 * i), None, None, (768, 768));
             if i == 1 {
                 assert_eq!(iterations, 35);
             }
@@ -532,7 +545,13 @@ mod tests {
         for i in 1..40u32 {
             let held = (i >= 18).then_some(place);
             let clock = (5.924722f64 + 0.029998 * f64::from(i)) as f32;
-            let (there, n) = walk.step(clock.to_bits(), u64::from(6 * i), Some(place), held, (768, 768));
+            let (there, n) = walk.step(
+                clock.to_bits(),
+                u64::from(6 * i),
+                Some(place),
+                held,
+                (768, 768),
+            );
             if n > 0 {
                 searches.push((i, n));
             }
@@ -568,7 +587,10 @@ mod tests {
             let at = (i >= 18).then_some(held);
             let clock = (7.934577f64 + 0.029995 * f64::from(i)) as f32;
             let tick = u64::from(6 * i);
-            if walk.step(clock.to_bits(), tick, Some(place), at, (768, 768)).0 {
+            if walk
+                .step(clock.to_bits(), tick, Some(place), at, (768, 768))
+                .0
+            {
                 arrived = i;
                 break;
             }

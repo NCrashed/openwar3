@@ -284,7 +284,11 @@ pub(super) fn alarmed(state: &mut State, building: u32, enemy: u32) {
         .copied()
         .filter(|&h| {
             state.unit(Some(h)).is_some_and(|u| {
-                let size = state.data.units.get(&u.type_id).map_or(0.0, |t| real(t.collision));
+                let size = state
+                    .data
+                    .units
+                    .get(&u.type_id)
+                    .map_or(0.0, |t| real(t.collision));
                 u.alive && u.owner == owner && distance([u.x, u.y], at) <= CALL_RANGE + size
             })
         })
@@ -343,7 +347,12 @@ pub(super) fn reported(state: &mut State, owner: i32, enemy: u32, reached: &[u32
     {
         super::attack_group_ordered(state, owner, taken.1, None);
         // Its captain's target is offered after the order, whoever was reported.
-        let members = state.table.captain_members.get(&owner).cloned().unwrap_or_default();
+        let members = state
+            .table
+            .captain_members
+            .get(&owner)
+            .cloned()
+            .unwrap_or_default();
         if let Some(target) = table::captain_target(state, owner)
             && let Some(point) = place(state, target)
         {
@@ -392,7 +401,8 @@ fn better(state: &State, captain: [u32; 2], kept: (u32, [u32; 2]), new: (u32, [u
     let cells = |p: [u32; 2]| follow::to_cells(movement::relative(p, min));
     let cost = |to: [u32; 2]| {
         let grid = state.grid.as_ref()?;
-        crate::path::high_level_path_cost(grid, cells(captain), cells(to), 0, PATH_LIMIT).map(|(_, c)| c)
+        crate::path::high_level_path_cost(grid, cells(captain), cells(to), 0, PATH_LIMIT)
+            .map(|(_, c)| c)
     };
     match (cost(kept.1), cost(new.1)) {
         (Some(old), Some(now)) => now < old,

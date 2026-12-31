@@ -587,7 +587,11 @@ pub(super) fn sent_to_mine(state: &mut State, h: u32, mine: u32, resume: bool) -
     let Some(at) = position(state, mine) else {
         return false;
     };
-    let id = if resume { ORDER_RESUME_HARVESTING } else { ORDER_HARVEST };
+    let id = if resume {
+        ORDER_RESUME_HARVESTING
+    } else {
+        ORDER_HARVEST
+    };
     movement::harvest_order(state, h, Order::Gather { target: mine }, id, at)
 }
 
@@ -630,13 +634,7 @@ pub(super) fn walk_place(state: &State, h: u32) -> Option<[u32; 2]> {
     place_among(state, h, false, true, true)
 }
 
-fn place_among(
-    state: &State,
-    h: u32,
-    push: bool,
-    ordinary: bool,
-    sent: bool,
-) -> Option<[u32; 2]> {
+fn place_among(state: &State, h: u32, push: bool, ordinary: bool, sent: bool) -> Option<[u32; 2]> {
     let grid = state.grid.as_ref()?;
     let u = state.unit(Some(h))?;
     let min = [state.world_bounds[0], state.world_bounds[1]];
@@ -679,7 +677,9 @@ fn place_among(
         // So it does on its walk back after its standby (c-SEA-4: peon 42486 in
         // (669, 666) at peon 42556's coming out of 223.169952, from (669, 667)
         // to (669, 668)).
-        let cycling = w.harvest.is_some_and(|g| g.cycling || sent && g.ai_gathering)
+        let cycling = w
+            .harvest
+            .is_some_and(|g| g.cycling || sent && g.ai_gathering)
             && !waits
             && !off_work
             && !standby_walk(state, o);
@@ -812,13 +812,10 @@ pub(super) fn before_first_hit(state: &State) -> impl Iterator<Item = u32> + '_ 
                 && g.back_at.is_none()
                 && g.swing_end.is_none()
                 && g.target.is_some_and(|t| is_tree(state, t))
-        }) && state
-            .unit(Some(h))
-            .is_some_and(|u| {
-                u.movement.is_none_or(|m| {
-                    matches!(m.order, super::movement::Order::Gather { .. })
-                })
-            })
+        }) && state.unit(Some(h)).is_some_and(|u| {
+            u.movement
+                .is_none_or(|m| matches!(m.order, super::movement::Order::Gather { .. }))
+        })
     })
 }
 
@@ -888,7 +885,12 @@ fn ghoul_check_started(state: &mut State, h: u32) {
 
 /// Ghoul `h`'s next check comes 1.0 s after `now`, its timer the newest.
 fn ghoul_check_set(state: &mut State, h: u32, now: u32) {
-    let last = state.ghoul_checks.values().map(|c| c.start.1).max().unwrap_or(0);
+    let last = state
+        .ghoul_checks
+        .values()
+        .map(|c| c.start.1)
+        .max()
+        .unwrap_or(0);
     let start = (state.ai_sleeps_given, last + 1);
     let at = add(now, 1.0f32.to_bits());
     state.ghoul_checks.insert(h, GhoulCheck { at, start });
@@ -940,7 +942,9 @@ pub(super) fn ghoul_checks_due(
         })
         .collect();
     due.sort_by(|(a, _), (b, _)| {
-        f32::from_bits(a.at).total_cmp(&f32::from_bits(b.at)).then(a.start.cmp(&b.start))
+        f32::from_bits(a.at)
+            .total_cmp(&f32::from_bits(b.at))
+            .then(a.start.cmp(&b.start))
     });
     for (check, h) in due {
         if !on_wood(state, h) {
@@ -1034,7 +1038,6 @@ fn walk_back(state: &mut State, h: u32) -> bool {
         at,
     )
 }
-
 
 fn position(state: &State, h: u32) -> Option<[u32; 2]> {
     match state.objects.get(&h)? {
@@ -3001,7 +3004,11 @@ fn take_another_tree(state: &mut State, h: u32, from_tree: bool) {
     // A wisp's are those within 900 of itself (c-SEA-4: 42666 at 217.486771),
     // so are a worker's whose tree is felled (c-SEA-4: 33135 at 217.127518 and
     // 217.611511).
-    let near = if is_wisp(state, h) || (!from_tree && !is_tree(state, current)) { [u.x, u.y] } else { [cx, cy] };
+    let near = if is_wisp(state, h) || (!from_tree && !is_tree(state, current)) {
+        [u.x, u.y]
+    } else {
+        [cx, cy]
+    };
     let mut trees: Vec<u32> = state
         .objects
         .iter()
@@ -3447,7 +3454,9 @@ impl PayingMine {
     pub(super) fn clocks_back(&mut self, by: u32) {
         super::wrap::back(&mut self.base, by);
         super::wrap::back_opt(&mut self.expiry, by);
-        self.joining.iter_mut().for_each(|j| super::wrap::back(&mut j.1, by));
+        self.joining
+            .iter_mut()
+            .for_each(|j| super::wrap::back(&mut j.1, by));
     }
 }
 
@@ -4179,7 +4188,8 @@ fn sit_on_tree(state: &mut State, h: u32, tree: u32) {
             g.wisp_switch = Some(tree);
             // Off the tree's own point it turns there first, as its second
             // walk does (`wisps_turn`).
-            let turned = off_tree(state, h, tree).is_none_or(|(d, _)| f32::from_bits(d).abs() <= TREE_ANGLE);
+            let turned =
+                off_tree(state, h, tree).is_none_or(|(d, _)| f32::from_bits(d).abs() <= TREE_ANGLE);
             g.switch_at = turned.then_some(state.ticks);
             set(state, h, Some(g));
             if !turned {
@@ -4481,14 +4491,18 @@ pub(super) fn replace(state: &mut State, h: u32) {
 /// at a mine exit"; c-SEA-4: peon 42416 for 42626 at 259.185272, both back with
 /// their loads in that update, 42416 first and not moved by the other).
 pub(super) fn delivered(state: &State, h: u32) -> bool {
-    let Some(super::movement::Order::Work { target }) =
-        state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.order)
+    let Some(super::movement::Order::Work { target }) = state
+        .unit(Some(h))
+        .and_then(|u| u.movement)
+        .map(|m| m.order)
     else {
         return false;
     };
     let own = state.unit(Some(h)).map(|u| u.owner);
     get(state, h).is_some_and(|g| g.carry.is_none())
-        && state.unit(Some(target)).is_some_and(|b| Some(b.owner) == own)
+        && state
+            .unit(Some(target))
+            .is_some_and(|b| Some(b.owner) == own)
 }
 
 /// The mine or tree worker `h` works.
@@ -4669,11 +4683,7 @@ pub(super) fn first_turn_back(state: &State) -> Option<u32> {
 /// exits from the mines due ahead of each, in the order of their timers (c-SEA-4: peon
 /// 42019 out at q 295.858521, between the turns of peasant 33659 at 295.858398 and peon
 /// 42416 at 295.858704).
-pub(super) fn turns_and_exits_before(
-    vm: &mut Vm,
-    state: &Rc<RefCell<State>>,
-    before: Option<u32>,
-) {
+pub(super) fn turns_and_exits_before(vm: &mut Vm, state: &Rc<RefCell<State>>, before: Option<u32>) {
     let mut last = f32::NEG_INFINITY;
     loop {
         let turn = first_turn_back(&state.borrow()).filter(|&b| {
@@ -4712,7 +4722,9 @@ fn off_tree(state: &State, h: u32, tree: u32) -> Option<(u32, u32)> {
 /// Whether wisp `h` stands turning to a tree another wisp sits in.
 pub(super) fn wisp_turning(state: &State, h: u32) -> bool {
     get(state, h).is_some_and(|g| g.wisp_switch.is_some() && g.switch_at.is_none())
-        && state.unit(Some(h)).is_some_and(|u| u.alive && u.movement.is_none())
+        && state
+            .unit(Some(h))
+            .is_some_and(|u| u.alive && u.movement.is_none())
 }
 
 /// The wisps at a tree another wisp sits in, not yet facing it, turn to its own
@@ -4727,9 +4739,11 @@ pub(super) fn wisps_turn(state: &mut State) {
         .units
         .iter()
         .filter_map(|&h| {
-            let g = get(state, h)
-                .filter(|g| g.switch_at.is_none() && g.wisp_held_at < state.ticks)?;
-            state.unit(Some(h)).filter(|u| u.alive && u.movement.is_none())?;
+            let g =
+                get(state, h).filter(|g| g.switch_at.is_none() && g.wisp_held_at < state.ticks)?;
+            state
+                .unit(Some(h))
+                .filter(|u| u.alive && u.movement.is_none())?;
 
             Some((h, g.wisp_switch?))
         })
@@ -4835,14 +4849,19 @@ pub(super) fn placed_at_work(state: &mut State, h: u32) -> bool {
     true
 }
 
-
 /// The cost of worker `h`'s high-level search from `from` to building
 /// point `to` (world), the building's blocks free as a node of the graph,
 /// if within `limit`; the straight distance in cells without a pathing map
 /// or a path (SPEC-0029, "Where the resources go").
 /// PROVISIONAL: the limit is taken on the cost; the blocks freed are the
 /// 3 x 3 round the point, as for a tree.
-fn drop_off_cost(state: &mut State, h: u32, from: [u32; 2], to: [u32; 2], limit: f32) -> Option<f32> {
+fn drop_off_cost(
+    state: &mut State,
+    h: u32,
+    from: [u32; 2],
+    to: [u32; 2],
+    limit: f32,
+) -> Option<f32> {
     let min = [state.world_bounds[0], state.world_bounds[1]];
     let cells = |p: [u32; 2]| {
         let r = relative(p, min);
@@ -4855,7 +4874,9 @@ fn drop_off_cost(state: &mut State, h: u32, from: [u32; 2], to: [u32; 2], limit:
     let (s, g) = (cells(from), cells(to));
     let cost = match state.grid.as_mut() {
         Some(grid) => grid
-            .with_free_around(g, |grid| crate::path::high_level_path_cost(grid, s, g, class, 5000))
+            .with_free_around(g, |grid| {
+                crate::path::high_level_path_cost(grid, s, g, class, 5000)
+            })
             .map(|(_, cost)| cost as f32),
         None => None,
     };
@@ -4871,7 +4892,8 @@ pub(super) fn later_queue_events(state: &State, after: u32) -> bool {
     state.critters.values().any(|&(at, _)| later(at))
         || state.building_steps.iter().any(|&(at, _)| later(at))
         || state.blight_checks.iter().any(|&(at, _)| later(at))
-        || state.paying.values().any(|p| {
-            p.expiry.is_some_and(later) || p.joining.iter().any(|&(_, at)| later(at))
-        })
+        || state
+            .paying
+            .values()
+            .any(|p| p.expiry.is_some_and(later) || p.joining.iter().any(|&(_, at)| later(at)))
 }

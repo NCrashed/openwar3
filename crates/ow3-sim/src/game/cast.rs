@@ -724,7 +724,10 @@ pub(super) fn start(state: &mut State, h: u32, tick: u64) {
     } else if portal.is_some() {
         // The tick that holds its queue time, the drift of the clock counted
         // (c-SEA-4: 273.277649).
-        let end = add(state.event_time.unwrap_or_else(|| state.timers.time()), point);
+        let end = add(
+            state.event_time.unwrap_or_else(|| state.timers.time()),
+            point,
+        );
         tick_of(state, end)
     } else if exact - exact.floor() > 0.01 {
         tick + exact.ceil() as u64
@@ -983,7 +986,10 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
     // given up with its swing under way, its check's timer left as it runs
     // (SPEC-0050, "An order on a hero ends at once"; c-SEA-4: troll 40034 on Crypt
     // Lord 43213 at 221.857681, its check of 1.0 s at 221.871582).
-    if state.unit(Some(target)).is_some_and(|t| crate::data::is_hero(t.type_id)) {
+    if state
+        .unit(Some(target))
+        .is_some_and(|t| crate::data::is_hero(t.type_id))
+    {
         state.cast_tests_from.remove(&h);
         super::table::creep_ensnare_refused(state, h);
         movement::halt(state, h);
@@ -1018,11 +1024,17 @@ pub(super) fn creep_ensnare(state: &mut State, h: u32, ability: i32, target: u32
     let clock = add(state.move_clock, crate::timers::TICK);
     let at = state
         .unit(Some(target))
-        .and_then(|u| u.movement.map(|m| movement::absolute(m.position(clock), min)))
+        .and_then(|u| {
+            u.movement
+                .map(|m| movement::absolute(m.position(clock), min))
+        })
         .or_else(|| movement::position_of(state, target));
     // In range and turned to it the cast starts with the order, with no walk
     // (c-SEA-4: 35710 on 39552 at 220.360794).
-    if turned && let Some(at) = at && within(state, h, target, at) {
+    if turned
+        && let Some(at) = at
+        && within(state, h, target, at)
+    {
         // Its attack is over with the order: after the cast it acquires as an
         // idle one, with a reaction delay (c-SEA-4: 35710 at 221.378677, its
         // walk at 221.508408).
@@ -1876,7 +1888,8 @@ fn cast_ends_now(s: &State, c: &Casting, tick: u64) -> bool {
         && tick >= c.end_at
         && (c.channels
             || c.order_id == CANNIBALIZE_ORDER
-            || tick > c.end_at || f32::from_bits(cast_end_q(s, c, tick)) <= f32::from_bits(end))
+            || tick > c.end_at
+            || f32::from_bits(cast_end_q(s, c, tick)) <= f32::from_bits(end))
 }
 
 /// The effect of `h`'s cast if it is due at the order itself (no cast point).
@@ -2738,7 +2751,9 @@ const ANSWER_PAUSE: f32 = 0.5;
 /// units the count leaves out; the answers of other spells are not built.
 pub(super) fn hit_answered(s: &mut State, h: u32, attacker: u32, at: u32) {
     let real = f32::from_bits;
-    let Some(u) = s.unit(Some(h)).filter(|u| u.alive && is_hero(u.type_id) && u.casting.is_none())
+    let Some(u) = s
+        .unit(Some(h))
+        .filter(|u| u.alive && is_hero(u.type_id) && u.casting.is_none())
     else {
         return;
     };
@@ -2754,7 +2769,9 @@ pub(super) fn hit_answered(s: &mut State, h: u32, attacker: u32, at: u32) {
     };
     if !ready(s, h, ability, level)
         || !super::fog::unit_visible(s, attacker, owner)
-        || !s.unit(Some(attacker)).is_some_and(|a| movement::enemies(s, owner, a.owner))
+        || !s
+            .unit(Some(attacker))
+            .is_some_and(|a| movement::enemies(s, owner, a.owner))
     {
         return;
     }
@@ -3606,11 +3623,8 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
                 // Freed the last two in order, then the first two from the last
                 // (c-SEA-4: 80980, 80981, 80979, 80978 at 196.799881).
                 for k in [2, 3, 1, 0] {
-                    s.table.free_at_q(
-                        add(end, 5.0f32.to_bits()),
-                        area[k],
-                        "flame strike: area",
-                    );
+                    s.table
+                        .free_at_q(add(end, 5.0f32.to_bits()), area[k], "flame strike: area");
                 }
                 let flames = Bounce {
                     caster: b.caster,
@@ -3647,7 +3661,10 @@ fn bounces(s: &mut State, deferred: &mut Vec<Deferred>) {
                         // area of 200 at 183.118240, collision 31).
                         // PROVISIONAL: read on this one.
                         let r = b.area
-                            + s.data.units.get(&t.type_id).map_or(0.0, |d| f32::from_bits(d.collision));
+                            + s.data
+                                .units
+                                .get(&t.type_id)
+                                .map_or(0.0, |d| f32::from_bits(d.collision));
                         t.alive && !t.hidden && dx * dx + dy * dy <= r * r
                     })
                 })
@@ -4761,7 +4778,8 @@ fn corpse_for(state: &State, h: u32, range: u32, skip_targeted: bool) -> Option<
             c != h
                 && state.unit(Some(c)).is_some_and(|w| {
                     w.alive
-                        && w.casting.is_some_and(|k| k.target == Some(o) || k.point == Some(at))
+                        && w.casting
+                            .is_some_and(|k| k.target == Some(o) || k.point == Some(at))
                 })
         })
     };
@@ -4780,7 +4798,11 @@ fn corpse_for(state: &State, h: u32, range: u32, skip_targeted: bool) -> Option<
             let over = since + super::attack::ticks(d.death_time) <= tick;
             let (dx, dy) = (f32::from_bits(t.x) - x, f32::from_bits(t.y) - y);
             let far = dx * dx + dy * dy;
-            let edge = if skip_targeted { 0.0 } else { f32::from_bits(d.collision) };
+            let edge = if skip_targeted {
+                0.0
+            } else {
+                f32::from_bits(d.collision)
+            };
             let reach = reach + edge;
             (!t.alive
                 && !is_hero(t.type_id)
@@ -4789,7 +4811,7 @@ fn corpse_for(state: &State, h: u32, range: u32, skip_targeted: bool) -> Option<
                 && over
                 && far <= reach * reach
                 && !(skip_targeted && targeted(o, [t.x, t.y])))
-                .then_some((far, o))
+            .then_some((far, o))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|(_, o)| o)
@@ -4836,7 +4858,9 @@ fn beetles_effect(s: &mut State, h: u32, c: &Casting, n: &crate::data::AbilityLe
         o != h
             && s.unit(Some(o)).is_some_and(|u| {
                 u.casting.is_some_and(|k| {
-                    k.order_id == CANNIBALIZE_ORDER && k.target == Some(corpse) && k.effect_at.is_some()
+                    k.order_id == CANNIBALIZE_ORDER
+                        && k.target == Some(corpse)
+                        && k.effect_at.is_some()
                 })
             })
     });
@@ -4976,7 +5000,10 @@ pub(super) fn cannibalize_corpse(state: &State, h: u32, timer: bool) -> Option<(
     }
     let busy = u.casting.is_some_and(|c| c.order_id == CANNIBALIZE_ORDER);
     // PROVISIONAL: the AI move (851988) counts as a move here.
-    if busy || u.movement.is_some_and(|m| m.order_id() == movement::ORDER_MOVE) {
+    if busy
+        || u.movement
+            .is_some_and(|m| m.order_id() == movement::ORDER_MOVE)
+    {
         return None;
     }
     let (life, max) = (f32::from_bits(u.life.value()), f32::from_bits(u.life.max));
@@ -5043,8 +5070,14 @@ pub(super) struct Eating {
 /// The times of the areas and waves of spells moved back by `by` (`wrap`).
 pub(super) fn clocks_back(state: &mut State, by: u32) {
     use super::wrap::back;
-    state.mirrors.iter_mut().for_each(|m| back(&mut m.appear_q, by));
-    state.waves.iter_mut().for_each(|w| back(&mut w.start_q, by));
+    state
+        .mirrors
+        .iter_mut()
+        .for_each(|m| back(&mut m.appear_q, by));
+    state
+        .waves
+        .iter_mut()
+        .for_each(|w| back(&mut w.start_q, by));
     state.bounces.iter_mut().for_each(|b| back(&mut b.q, by));
     for q in &mut state.quakes {
         back(&mut q.next, by);
@@ -5066,13 +5099,15 @@ pub(super) fn clocks_back(state: &mut State, by: u32) {
         back(&mut s.end, by);
         s.streams.iter_mut().for_each(|t| back(&mut t.next, by));
     }
-    state.tranquilities.iter_mut().for_each(|t| back(&mut t.step, by));
+    state
+        .tranquilities
+        .iter_mut()
+        .for_each(|t| back(&mut t.step, by));
     for b in &mut state.bladestorms {
         back(&mut b.next, by);
         back(&mut b.end, by);
     }
 }
-
 
 impl Eating {
     /// Its times moved back by `by` (`wrap`).
@@ -5098,12 +5133,15 @@ fn cannibalize_heals(s: &mut State, h: u32, c: &Casting) {
         u.life.stamp = Some(clock);
         u.life.turns = 0;
     }
-    s.eating.insert(h, Eating {
-        corpse: c.target,
-        heal,
-        lag: sub(c.effect_q, clock),
-        end_q: None,
-    });
+    s.eating.insert(
+        h,
+        Eating {
+            corpse: c.target,
+            heal,
+            lag: sub(c.effect_q, clock),
+            end_q: None,
+        },
+    );
 }
 
 /// The heal of eating unit `h` is over: its rate goes, the corpse is used up.
@@ -5218,6 +5256,10 @@ pub(super) fn is_summon_type(state: &State, type_id: i32) -> bool {
         .abilities
         .values()
         .any(|a| a.per_level.iter().any(|l| l.unit_id == type_id));
-    let trained = state.data.units.values().any(|t| t.trains.contains(&type_id));
+    let trained = state
+        .data
+        .units
+        .values()
+        .any(|t| t.trains.contains(&type_id));
     summoned && !trained
 }

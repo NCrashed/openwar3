@@ -1128,7 +1128,23 @@ impl ObjectData {
             melee,
             "Units\\ItemData.slk",
             "itemID",
-            &["HP", "armor", "uses", "abilList", "pickRandom", "Level", "oldLevel", "class", "prio", "powerup", "goldcost", "lumbercost", "stockMax", "stockRegen", "stockStart"],
+            &[
+                "HP",
+                "armor",
+                "uses",
+                "abilList",
+                "pickRandom",
+                "Level",
+                "oldLevel",
+                "class",
+                "prio",
+                "powerup",
+                "goldcost",
+                "lumbercost",
+                "stockMax",
+                "stockRegen",
+                "stockStart",
+            ],
         )? {
             data.items.insert(id, real(values[0].as_ref()));
             // The random item list, in the file's row order (SPEC-0042).
@@ -1398,7 +1414,14 @@ impl ObjectData {
         };
         let sellers = shop_files(
             archives,
-            &["HumanUnit", "OrcUnit", "NightElfUnit", "UndeadUnit", "NeutralUnit", "CampaignUnit"],
+            &[
+                "HumanUnit",
+                "OrcUnit",
+                "NightElfUnit",
+                "UndeadUnit",
+                "NeutralUnit",
+                "CampaignUnit",
+            ],
         );
         for (&id, unit) in data.units.iter_mut() {
             unit.makes_items =

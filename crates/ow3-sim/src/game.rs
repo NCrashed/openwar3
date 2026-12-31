@@ -75,8 +75,8 @@ mod revive;
 mod shops;
 pub mod table;
 mod training;
-mod widgets;
 mod walking;
+mod widgets;
 mod wrap;
 
 /// The first handle id (SPEC-0006).
@@ -471,7 +471,10 @@ impl Construction {
         let Some(tb) = self.tb else {
             return self.base;
         };
-        let life = add(self.base, mul(self.rate, wrap::passed(clock, tb, self.turns)));
+        let life = add(
+            self.base,
+            mul(self.rate, wrap::passed(clock, tb, self.turns)),
+        );
         if f32::from_bits(life) < f32::from_bits(self.base) {
             self.base
         } else {
@@ -509,10 +512,12 @@ const PLAYER_STATE_RESOURCE_FOOD_CAP: i32 = 4;
 pub(crate) fn builders_released(state: &mut State, until: Option<u32>) {
     let end = add(state.move_clock, crate::timers::TICK);
     let (due, later): (Vec<_>, Vec<_>) =
-        std::mem::take(&mut state.released).into_iter().partition(|&(_, at)| {
-            f32::from_bits(at) <= f32::from_bits(end)
-                && until.is_none_or(|u| f32::from_bits(at) < f32::from_bits(u))
-        });
+        std::mem::take(&mut state.released)
+            .into_iter()
+            .partition(|&(_, at)| {
+                f32::from_bits(at) <= f32::from_bits(end)
+                    && until.is_none_or(|u| f32::from_bits(at) < f32::from_bits(u))
+            });
     state.released = later;
     for (h, _) in due {
         movement::stop(state, h);
@@ -946,8 +951,9 @@ impl Regenerating {
             self.base
         } else {
             (f32::from_bits(self.base)
-                + f32::from_bits(self.rate) * (f32::from_bits(t) - f32::from_bits(stamp) + 300.0 * self.turns as f32))
-            .to_bits()
+                + f32::from_bits(self.rate)
+                    * (f32::from_bits(t) - f32::from_bits(stamp) + 300.0 * self.turns as f32))
+                .to_bits()
         };
         if f32::from_bits(value) > f32::from_bits(self.max) {
             self.max
@@ -1030,9 +1036,10 @@ impl Regenerating {
     /// Pays `cost` at world clock `at`, that of the tick the payment is counted in.
     pub(super) fn pay(&mut self, cost: u32, at: u32) {
         let value = match self.stamp {
-            Some(stamp) if self.rate != 0 => {
-                add(self.base, mul(self.rate, wrap::passed(at, stamp, self.turns)))
-            }
+            Some(stamp) if self.rate != 0 => add(
+                self.base,
+                mul(self.rate, wrap::passed(at, stamp, self.turns)),
+            ),
             _ => self.value(),
         };
         let value = if f32::from_bits(value) > f32::from_bits(self.max) {
@@ -2677,7 +2684,9 @@ impl AiEngine {
 
     /// The times of its sleeping threads moved back by `by` (`wrap`).
     fn clocks_back(&mut self, by: u32) {
-        self.contexts.iter_mut().for_each(|c| c.sleeps.clocks_back(by));
+        self.contexts
+            .iter_mut()
+            .for_each(|c| c.sleeps.clocks_back(by));
     }
 
     /// Resumes the threads whose expiry satisfies `due_at`, in the order of
@@ -3674,7 +3683,8 @@ impl<'a> Game<'a> {
         // 41459 at q 287.751770, the payment at q 287.753052).
         let paid_late = {
             let s = self.state.borrow();
-            harvest::payment_due(&s) && attack::first_hit_in_tick(&s).is_some()
+            harvest::payment_due(&s)
+                && attack::first_hit_in_tick(&s).is_some()
                 && !attack::missile_lands(&s)
         };
         if !paid_late {
@@ -3752,10 +3762,12 @@ impl<'a> Game<'a> {
             // A critter's wander held back bounds them as well.
             let wander = wander_late
                 .and_then(|_| widgets::first_critter_due(&self.state.borrow()))
-                .filter(|&c| walk.or(hit).is_none_or(|b| f32::from_bits(c) < f32::from_bits(b)));
+                .filter(|&c| {
+                    walk.or(hit)
+                        .is_none_or(|b| f32::from_bits(c) < f32::from_bits(b))
+                });
             let bound = wander.or(walk).or(hit);
-            let acquired =
-                movement::acquisitions(&mut self.state.borrow_mut(), bound, first_batch);
+            let acquired = movement::acquisitions(&mut self.state.borrow_mut(), bound, first_batch);
             if first_batch {
                 // Reaction delays that end after the first check, after the
                 // acquisitions of the checks before them (c-RZH-1: a reaction
@@ -5175,11 +5187,7 @@ fn ai_tree_list(state: &State, worker: u32) -> Vec<u32> {
 /// last one (SPEC-0029, "More than one building"; c-SEA-4: the Orc list at
 /// 200.097931 filled around the War Mill, tree 3966 in the last place).
 /// PROVISIONAL: the order of the buildings is a guess.
-fn ai_tree_list_filled(
-    state: &State,
-    worker: u32,
-    held: &[(u32, Option<u32>)],
-) -> Vec<(u32, u32)> {
+fn ai_tree_list_filled(state: &State, worker: u32, held: &[(u32, Option<u32>)]) -> Vec<(u32, u32)> {
     let Some(owner) = state.unit(Some(worker)).map(|u| u.owner) else {
         return Vec::new();
     };
@@ -5359,7 +5367,8 @@ fn ai_wood_tree_picked(state: &mut State, worker: u32, checked: bool) -> Option<
     for _ in 0..list.len() {
         place = place.wrapping_add(1) % list.len();
         let tree = list[place];
-        if !checked || matches!(state.objects.get(&tree), Some(Object::Destructable(t)) if t.alive) {
+        if !checked || matches!(state.objects.get(&tree), Some(Object::Destructable(t)) if t.alive)
+        {
             state.ai_tree_lists.insert(owner, (list, place));
             state.ai_tree_holders.insert(worker, tree);
             return Some(tree);
@@ -5565,7 +5574,12 @@ fn add_assault(state: &mut State, player: i32, qty: usize, id: i32) -> bool {
 /// PROVISIONAL: a captain that knows a fountain of health is not built.
 fn remove_injuries(state: &mut State, player: i32) {
     let key = player + table::ATTACK_CAPTAIN;
-    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    let members = state
+        .table
+        .captain_members
+        .get(&key)
+        .cloned()
+        .unwrap_or_default();
     let mut lowest: Option<(u32, f32)> = None;
     for h in members {
         let Some(u) = state.unit(Some(h)) else {
@@ -5582,21 +5596,32 @@ fn remove_injuries(state: &mut State, player: i32) {
     let Some((h, _)) = lowest else {
         return;
     };
-    for groups in [&mut state.table.captain_members, &mut state.table.attack_members] {
+    for groups in [
+        &mut state.table.captain_members,
+        &mut state.table.attack_members,
+    ] {
         if let Some(group) = groups.get_mut(&key) {
             group.retain(|&m| m != h);
         }
     }
     state.table.captain_in_range.remove(&h);
     state.table.captain_counted.remove(&h);
-    state.table.captain_members.entry(player).or_default().insert(0, h);
+    state
+        .table
+        .captain_members
+        .entry(player)
+        .or_default()
+        .insert(0, h);
     table::member_record_renewed(state, h);
 }
 
 /// Unit `h` leaves the captain's group `from` for `key`, ordered to that
 /// captain at once.
 fn captain_changed(state: &mut State, h: u32, from: i32, key: i32) {
-    for groups in [&mut state.table.captain_members, &mut state.table.attack_members] {
+    for groups in [
+        &mut state.table.captain_members,
+        &mut state.table.attack_members,
+    ] {
         if let Some(group) = groups.get_mut(&from) {
             group.retain(|&m| m != h);
         }
@@ -5613,8 +5638,8 @@ fn captain_changed(state: &mut State, h: u32, from: i32, key: i32) {
     state.table.ai_captain_moves.push((u32::MAX, h));
     // Where the captain is now (c-SEA-4: the Human defense captain on its way
     // at 262.761841).
-    let Some(place) = base::agent_place(state, key)
-        .or_else(|| state.ai_captain_places.get(&key).copied())
+    let Some(place) =
+        base::agent_place(state, key).or_else(|| state.ai_captain_places.get(&key).copied())
     else {
         return;
     };
@@ -5685,8 +5710,14 @@ fn register_ai_natives(
     // moving away when hit"), and "groups flee" ("The weak group").
     for (name, option) in [
         ("native SetUnitsFlee takes boolean state returns nothing", 0),
-        ("native SetHeroesFlee takes boolean state returns nothing", 1),
-        ("native SetGroupsFlee takes boolean state returns nothing", 2),
+        (
+            "native SetHeroesFlee takes boolean state returns nothing",
+            1,
+        ),
+        (
+            "native SetGroupsFlee takes boolean state returns nothing",
+            2,
+        ),
     ] {
         let flees = state.clone();
         add(
@@ -5782,7 +5813,8 @@ fn register_ai_natives(
             let s = hidden.borrow();
             let invisible = handle(&args[0]).is_some_and(|h| {
                 widgets::hides_at_night(&s, h)
-                    || s.unit(Some(h)).is_some_and(|u| u.alive && u.wind_walk.is_some())
+                    || s.unit(Some(h))
+                        .is_some_and(|u| u.alive && u.wind_walk.is_some())
             });
             Ok(Some(Value::Boolean(invisible)))
         }),
@@ -6365,7 +6397,10 @@ fn register_ai_natives(
             } else if accepted || temporary {
                 let tick = state.table.now;
                 if accepted
-                    && matches!(&type_id.to_be_bytes(), b"obar" | b"hhou" | b"hbar" | b"hbla")
+                    && matches!(
+                        &type_id.to_be_bytes(),
+                        b"obar" | b"hhou" | b"hbar" | b"hbla"
+                    )
                 {
                     // Its records are taken with those of the units moved off
                     // its site (`movement::ai_build_order`).
@@ -6407,7 +6442,11 @@ fn register_ai_natives(
                     // read; the tree's nine parts by day were not seen.
                     let old = state.unit(Some(hall)).map_or(type_id, |u| u.type_id);
                     let armed = |id: i32| {
-                        state.data.units.get(&id).is_some_and(|t| t.weapon.is_some())
+                        state
+                            .data
+                            .units
+                            .get(&id)
+                            .is_some_and(|t| t.weapon.is_some())
                     };
                     let new_attack = armed(type_id) && !armed(old);
                     let by_night = state.night
@@ -6766,7 +6805,10 @@ fn register_ai_natives(
     let clear_left = left_new.clone();
     let clear_cycle = harvest_cycle.clone();
     let cleared = state.clone();
-    state.borrow_mut().ai_job_marks.insert(player, values.clone());
+    state
+        .borrow_mut()
+        .ai_job_marks
+        .insert(player, values.clone());
     let (clear_values, clear_memory) = (values.clone(), memory.clone());
     add(
         "native ClearHarvestAI takes nothing returns nothing",
@@ -7297,7 +7339,7 @@ fn register_ai_natives(
             workers.sort_by_key(|&(h, _)| {
                 !idle_ghouls.contains(&h)
                     && (harvest::is_wisp(&state, h)
-                    || wood_memory.borrow().get(&h) != Some(&harvest::Resource::Lumber))
+                        || wood_memory.borrow().get(&h) != Some(&harvest::Resource::Lumber))
             });
             workers.sort_by_key(|(h, _)| !idle_ghouls.contains(h));
             workers.truncate(idle_ghouls.len() + wanted);
@@ -7336,9 +7378,10 @@ fn register_ai_natives(
                             continue;
                         }
                         let now = state.timers.time();
-                        if state.unit(Some(worker)).is_some_and(|u| {
-                            u.entries.in_net(f32::from_bits(now))
-                        }) {
+                        if state
+                            .unit(Some(worker))
+                            .is_some_and(|u| u.entries.in_net(f32::from_bits(now)))
+                        {
                             table::ensnared_wood_ordered(&mut state, worker, tree);
                             wood_workers.borrow_mut().insert(worker);
                             wood_values
@@ -7454,9 +7497,10 @@ fn register_ai_natives(
                 // Not one on a move of its own, off a building's site (SPEC-0029;
                 // c-SEA-4: peon 43345 at 222.097183).
                 .filter(|&h| {
-                    !state.unit(Some(h)).and_then(|u| u.movement).is_some_and(|m| {
-                        m.order == movement::Order::Point && !m.ai_worker_produced
-                    })
+                    !state
+                        .unit(Some(h))
+                        .and_then(|u| u.movement)
+                        .is_some_and(|m| m.order == movement::Order::Point && !m.ai_worker_produced)
                 })
                 .filter(|&h| {
                     state
@@ -7614,7 +7658,11 @@ fn register_natives(
                         if tag == "TriggerRegisterUnitEvent"
                             && let Some(Value::Handle(Some(t))) = args.first()
                         {
-                            s.table.trigger_regs.entry(*t).or_default().extend(made.iter().copied());
+                            s.table
+                                .trigger_regs
+                                .entry(*t)
+                                .or_default()
+                                .extend(made.iter().copied());
                         }
                         // A started timer's object goes with it (`DestroyTimer`).
                         if tag == "TimerStart"
@@ -7648,7 +7696,11 @@ fn register_natives(
                 if tag == "CreateTrigger"
                     && let Ok(Some(Value::Handle(Some(t)))) = &result
                 {
-                    state.borrow_mut().table.trigger_objects.insert(*t, made_now.clone());
+                    state
+                        .borrow_mut()
+                        .table
+                        .trigger_objects
+                        .insert(*t, made_now.clone());
                 }
                 // A group's or a location's object goes with it (`DestroyGroup`,
                 // `RemoveLocation`).
@@ -7892,10 +7944,18 @@ fn register_natives(
                 // unit event registrations 0.0001 s later (c-SEA-4: creep
                 // 35748's drop trigger, 35781 .. 35779, then 35782, 35783 at
                 // 177.569962).
-                for e in s.table.trigger_objects.remove(&h).unwrap_or_default().into_iter().rev() {
+                for e in s
+                    .table
+                    .trigger_objects
+                    .remove(&h)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .rev()
+                {
                     s.table.defer(e, "DestroyTrigger");
                 }
-                let later = ow3_math::add(s.event_time.unwrap_or_else(|| s.timers.time()), 0x38D1_B717);
+                let later =
+                    ow3_math::add(s.event_time.unwrap_or_else(|| s.timers.time()), 0x38D1_B717);
                 for e in s.table.trigger_regs.remove(&h).unwrap_or_default() {
                     s.table.free_at_q(later, e, "DestroyTrigger");
                 }
@@ -9149,7 +9209,9 @@ fn ai_creep_camp(state: &mut State, player: i32, min: i32, max: i32, air: bool) 
     let at = state
         .captain_agents
         .get(&(player + table::ATTACK_CAPTAIN))
-        .map_or(at, |a| movement::absolute(a.place_at(state.move_clock), world));
+        .map_or(at, |a| {
+            movement::absolute(a.place_at(state.move_clock), world)
+        });
     let from = cells(at);
     let clock = state.move_clock;
     let flies = |state: &State, h: u32| {
@@ -9191,7 +9253,11 @@ fn ai_creep_camp(state: &mut State, player: i32, min: i32, max: i32, air: bool) 
             .iter()
             .filter_map(|&h| {
                 let t = state.data.units.get(&state.unit(Some(h))?.type_id)?;
-                Some(if flies(state, h) { 2 * t.level } else { t.level })
+                Some(if flies(state, h) {
+                    2 * t.level
+                } else {
+                    t.level
+                })
             })
             .sum();
         let flying = living.iter().any(|&h| flies(state, h));
@@ -9363,10 +9429,11 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
         .iter()
         .copied()
         .filter(|h| {
-            gathered || state
-                .captain_walkers
-                .get(h)
-                .is_none_or(|&r| r == movement::GROUP_CAPTAIN_REACH)
+            gathered
+                || state
+                    .captain_walkers
+                    .get(h)
+                    .is_none_or(|&r| r == movement::GROUP_CAPTAIN_REACH)
         })
         // Nor, of a defense group, one that attacks: it keeps what it does and takes a
         // record (SPEC-0027, "An attacking member keeps what it does"; c-SEA-4:
@@ -9376,10 +9443,11 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
         // "When a member gets the order in full"; c-SEA-4: the Orc group from
         // 235.998276 on).
         .filter(|h| {
-            gathered || state
-                .unit(Some(*h))
-                .and_then(|u| u.movement)
-                .is_none_or(|m| !state.captain_group_walks.contains(&m.given))
+            gathered
+                || state
+                    .unit(Some(*h))
+                    .and_then(|u| u.movement)
+                    .is_none_or(|m| !state.captain_group_walks.contains(&m.given))
         })
         .collect();
     // A group not ready goes to its captain in full, out of its formation
@@ -9402,7 +9470,9 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
     // Human one of 157.765961, its group gathered, stays). The members'
     // group goal is then that place (c-SEA-4: the Crypt Lord, 33702 and
     // 42460 laid out round (9008, 4752) at 162.441238).
-    let spot = (!gathered && placed).then(|| agent_spot(state, &members)).flatten();
+    let spot = (!gathered && placed)
+        .then(|| agent_spot(state, &members))
+        .flatten();
     // Only then does the agent lead the group's walk (c-SEA-4: no cap on
     // the Human Blood Mage at 300 in 160.8 .. 161.3, its group gathered at
     // 157.765961).
@@ -9443,7 +9513,9 @@ fn attack_group_ordered(state: &mut State, key: i32, point: [u32; 2], on_target:
         .filter(|&h| state.unit(Some(h)).is_some_and(|u| u.casting.is_none()))
         .collect();
     if let (true, &[h]) = (spot.is_some(), free.as_slice()) {
-        state.captain_walkers.insert(h, movement::GROUP_CAPTAIN_REACH);
+        state
+            .captain_walkers
+            .insert(h, movement::GROUP_CAPTAIN_REACH);
     } else if spot.is_some() {
         let given: Vec<u64> = free
             .iter()

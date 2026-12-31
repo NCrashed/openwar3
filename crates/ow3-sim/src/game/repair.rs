@@ -40,7 +40,9 @@ pub(super) struct Repairs {
 impl Repairs {
     /// Its times moved back by `by` (`wrap`).
     pub(super) fn clocks_back(&mut self, by: u32) {
-        self.checks.iter_mut().for_each(|c| super::wrap::back(&mut c.0, by));
+        self.checks
+            .iter_mut()
+            .for_each(|c| super::wrap::back(&mut c.0, by));
         for w in self.works.values_mut() {
             for t in [&mut w.gold, &mut w.lumber].into_iter().flatten() {
                 super::wrap::back(&mut t.0, by);
@@ -91,7 +93,13 @@ fn ability_of(state: &State, h: u32) -> Option<i32> {
         .abilities
         .iter()
         .copied()
-        .find(|a| state.data.abilities.get(a).is_some_and(|d| codes.contains(&d.code)))
+        .find(|a| {
+            state
+                .data
+                .abilities
+                .get(a)
+                .is_some_and(|d| codes.contains(&d.code))
+        })
 }
 
 /// Whether worker `h` has no order.
@@ -139,8 +147,7 @@ pub(super) fn watch_all(state: &mut State) {
 /// their times.
 pub(super) fn checks_due(state: &mut State, before: Option<u32>) {
     let end = add(state.move_clock, crate::timers::TICK);
-    let is_due =
-        |q: u32| real(q) <= real(end) && before.is_none_or(|b| real(q) < real(b));
+    let is_due = |q: u32| real(q) <= real(end) && before.is_none_or(|b| real(q) < real(b));
     let (mut due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.repairs.checks)
         .into_iter()
         .partition(|&(q, _)| is_due(q));
@@ -204,11 +211,9 @@ fn pass(state: &mut State, player: i32, q: u32) {
         return;
     }
     let own = |h: u32| {
-        ability_of(state, h).is_some()
-            && state.unit(Some(h)).is_some_and(|u| u.owner == player)
+        ability_of(state, h).is_some() && state.unit(Some(h)).is_some_and(|u| u.owner == player)
     };
-    let gathers =
-        |h: u32| super::harvest::gathers(state, h) || super::harvest::returning(state, h);
+    let gathers = |h: u32| super::harvest::gathers(state, h) || super::harvest::returning(state, h);
     let hidden = |h: u32| state.unit(Some(h)).is_some_and(|u| u.hidden);
     if kept.is_some_and(|h| own(h) && super::burrow::holds(state, h)) {
         state.repairs.repairers.remove(&player);
@@ -230,9 +235,10 @@ fn pass(state: &mut State, player: i32, q: u32) {
     state.repairs.repairers.insert(player, h);
     let mut best: Option<(f32, u32)> = None;
     for &b in state.units.iter().rev() {
-        let Some(t) = state.unit(Some(b)).filter(|t| {
-            t.alive && !t.hidden && t.owner == player && t.construction.is_none()
-        }) else {
+        let Some(t) = state
+            .unit(Some(b))
+            .filter(|t| t.alive && !t.hidden && t.owner == player && t.construction.is_none())
+        else {
             continue;
         };
         let repairs = state
@@ -241,10 +247,7 @@ fn pass(state: &mut State, player: i32, q: u32) {
             .get(&t.type_id)
             .is_some_and(|k| k.building && real(k.repair_time) > 0.0);
         let life = real(t.life.value());
-        if repairs
-            && real(t.life.max) - life > PASS_MISSING
-            && best.is_none_or(|(l, _)| life < l)
-        {
+        if repairs && real(t.life.max) - life > PASS_MISSING && best.is_none_or(|(l, _)| life < l) {
             best = Some((life, b));
         }
     }
@@ -377,12 +380,15 @@ pub(super) fn work_started(state: &mut State, h: u32, building: u32) {
     let rate = div(b.life.max, time);
     let changed = add(b.life.rate(), rate);
     b.life.retarget(changed);
-    state.repairs.works.insert(h, Work {
-        building,
-        rate,
-        gold,
-        lumber,
-    });
+    state.repairs.works.insert(
+        h,
+        Work {
+            building,
+            rate,
+            gold,
+            lumber,
+        },
+    );
     paid(state);
 }
 
@@ -394,7 +400,11 @@ pub(super) fn paid(state: &mut State) {
         let at_work = state.unit(Some(h)).is_some_and(|u| {
             u.alive
                 && u.movement.is_some_and(|m| {
-                    m.ordered() && m.order == movement::Order::Repair { building: work.building }
+                    m.ordered()
+                        && m.order
+                            == movement::Order::Repair {
+                                building: work.building,
+                            }
                 })
         });
         let owner = state.unit(Some(h)).map_or(0, |u| u.owner);

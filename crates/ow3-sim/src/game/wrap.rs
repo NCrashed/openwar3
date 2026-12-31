@@ -57,7 +57,11 @@ pub(super) fn passed_step(now: u32, from: u32) -> u32 {
 /// `t` moved back, for the key of an ordered map: not below 0.
 pub(super) fn key(t: u32, by: u32) -> u32 {
     let moved = sub(t, by);
-    if f32::from_bits(moved) > 0.0 { moved } else { 0 }
+    if f32::from_bits(moved) > 0.0 {
+        moved
+    } else {
+        0
+    }
 }
 
 /// A time that `step` is added to for the next one of its chain, moved back so
@@ -200,28 +204,52 @@ impl State {
         self.shops.sold.iter_mut().for_each(|e| back(&mut e.0, by));
         self.shops.uses.iter_mut().for_each(|e| back(&mut e.0, by));
         self.shops.requested.values_mut().for_each(|t| back(t, by));
-        for list in [&mut self.check_times, &mut self.ensnare_runs, &mut self.released] {
+        for list in [
+            &mut self.check_times,
+            &mut self.ensnare_runs,
+            &mut self.released,
+        ] {
             list.iter_mut().for_each(|e| back(&mut e.1, by));
         }
         self.hold_fades.iter_mut().for_each(|e| back(&mut e.0, by));
-        self.swing_switches.iter_mut().for_each(|e| back(&mut e.2, by));
-        self.ai_produce_followups.iter_mut().for_each(|e| back(&mut e.0, by));
-        self.ai_supply_orders.iter_mut().for_each(|e| back(&mut e.0, by));
-        self.ai_human_returns.iter_mut().for_each(|e| back(&mut e.0, by));
-        self.mine_standby.iter_mut().for_each(|e| back(&mut e.3, by));
+        self.swing_switches
+            .iter_mut()
+            .for_each(|e| back(&mut e.2, by));
+        self.ai_produce_followups
+            .iter_mut()
+            .for_each(|e| back(&mut e.0, by));
+        self.ai_supply_orders
+            .iter_mut()
+            .for_each(|e| back(&mut e.0, by));
+        self.ai_human_returns
+            .iter_mut()
+            .for_each(|e| back(&mut e.0, by));
+        self.mine_standby
+            .iter_mut()
+            .for_each(|e| back(&mut e.3, by));
         self.creep_casts.iter_mut().for_each(|e| back(&mut e.3, by));
         self.critters.values_mut().for_each(|e| back(&mut e.0, by));
-        self.poison_ticks.values_mut().for_each(|e| back(&mut e.0, by));
-        self.wisp_trees.values_mut().for_each(|e| back(&mut e.1, by));
-        self.ghoul_checks.values_mut().for_each(|c| c.clocks_back(by));
+        self.poison_ticks
+            .values_mut()
+            .for_each(|e| back(&mut e.0, by));
+        self.wisp_trees
+            .values_mut()
+            .for_each(|e| back(&mut e.1, by));
+        self.ghoul_checks
+            .values_mut()
+            .for_each(|c| c.clocks_back(by));
         self.graveyards.values_mut().for_each(|g| g.clocks_back(by));
-        self.ai_expansions.values_mut().for_each(|c| c.clocks_back(by));
+        self.ai_expansions
+            .values_mut()
+            .for_each(|c| c.clocks_back(by));
         self.burrows.values_mut().for_each(|b| b.clocks_back(by));
         self.repairs.clocks_back(by);
         self.eating.values_mut().for_each(|e| e.clocks_back(by));
         self.mines.values_mut().for_each(|m| m.clocks_back(by));
         self.paying.values_mut().for_each(|m| m.clocks_back(by));
-        self.held_attack_moves.values_mut().for_each(|a| a.clocks_back(by));
+        self.held_attack_moves
+            .values_mut()
+            .for_each(|a| a.clocks_back(by));
         for h in self.boarding.values_mut().filter_map(|b| b.1.as_mut()) {
             h.clocks_back(by);
         }

@@ -362,7 +362,9 @@ fn own_way(
     let (j, w) = next_segment(list, 0);
     let (j, w) = (j?, w?);
     let own = path::high_level(grid, at, w, class)?;
-    next_segment(&own.points, 0).1.filter(|&g| own.reached && g != w)?;
+    next_segment(&own.points, 0)
+        .1
+        .filter(|&g| own.reached && g != w)?;
     Some((j, w, own))
 }
 
@@ -817,7 +819,12 @@ fn others(state: &State, h: u32) -> Others {
         // it updates before (footman 41519 at 158.120224).
         // PROVISIONAL: a turn or stop of the agent in that update is not seen.
         let given = own_captain_walk(state, h)
-            .then(|| state.unit(Some(h)).and_then(|u| u.movement).map(|m| m.given))
+            .then(|| {
+                state
+                    .unit(Some(h))
+                    .and_then(|u| u.movement)
+                    .map(|m| m.given)
+            })
             .flatten();
         for agent in state.captain_agents.values() {
             if agent.handle == h {
@@ -855,14 +862,7 @@ fn others(state: &State, h: u32) -> Others {
 }
 
 /// Unit `o` as the searches and look-aheads of `h` see it.
-fn see(
-    state: &State,
-    others: &mut Others,
-    h: u32,
-    o: u32,
-    u: &super::Unit,
-    min: [u32; 2],
-) {
+fn see(state: &State, others: &mut Others, h: u32, o: u32, u: &super::Unit, min: [u32; 2]) {
     let class = path::size_class(state.data.units.get(&u.type_id).map_or(0, |t| t.collision));
     // The look-ahead reads the velocity the other unit has at the
     // check. A unit alone that stopped at its update earlier in this
@@ -902,7 +902,12 @@ fn see(
         Some(m) if velocity(m) != [0, 0] => {
             let here = super::movement::held_before(state, o)
                 .unwrap_or_else(|| super::movement::relative([u.x, u.y], min));
-            (true, !super::movement::cluster_pending(state, o), here, velocity(m))
+            (
+                true,
+                !super::movement::cluster_pending(state, o),
+                here,
+                velocity(m),
+            )
         }
         _ => (
             false,
@@ -1455,7 +1460,9 @@ fn steer_in_grid(state: &mut State, walker: &Walker, tick: u64, search_only: boo
         .filter(|c| !c.corpse)
         .and_then(|_| state.unit(Some(walker.handle))?.movement)
         .and_then(|m| match m.order {
-            super::movement::Order::Attack { target } => state.unit(Some(target))?.footprint.as_ref(),
+            super::movement::Order::Attack { target } => {
+                state.unit(Some(target))?.footprint.as_ref()
+            }
             _ => None,
         })
         .map(|f| f.red().to_vec())
@@ -1604,7 +1611,11 @@ fn decide(
     // way"; c-SEA-4: the Blood Mage at 200.542007, from the captain's place to
     // (2768, -7728), searched at 200.781509).
     let order = to_cells(walker.order);
-    if walker.chase.is_none() && !shared.captain.is_empty() && !shared.captain_group && order != follow.order {
+    if walker.chase.is_none()
+        && !shared.captain.is_empty()
+        && !shared.captain_group
+        && order != follow.order
+    {
         // The mark of reach was for the old goal.
         follow.touching = false;
         let (waypoints, reached) = path::high_level(grid, at, order, class).map_or_else(
@@ -1678,9 +1689,7 @@ fn decide(
     // place has arrived: it stands and passes the test again at every update, with
     // no block and no search (SPEC-0027, "The walk to the captain unit"; c-SEA-4:
     // grunt 43590 from 236.896408, 11.98 from its place).
-    if shared.captain_group
-        && super::movement::within_reach(walker.here, walker.order, ARRIVAL)
-    {
+    if shared.captain_group && super::movement::within_reach(walker.here, walker.order, ARRIVAL) {
         if !turned_to(walker.here, walker.order, walker.heading) {
             return Steer::Stand(walker.order);
         }
@@ -1695,8 +1704,7 @@ fn decide(
             sub(walker.order[0], walker.here[0]),
             sub(walker.order[1], walker.here[1]),
         );
-        let off =
-            super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
+        let off = super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
         if real(off).abs() > 0.2 {
             return Steer::Stand(walker.order);
         }
@@ -1893,7 +1901,9 @@ fn decide(
     if follow.own_list
         && follow.next == Next::Search
         && tick >= follow.hold_until
-        && shared.budget.open_to(usize::from(shared.kind & 0xF), walker.handle, tick)
+        && shared
+            .budget
+            .open_to(usize::from(shared.kind & 0xF), walker.handle, tick)
     {
         follow.own_list = false;
         if let Some(found) = path::high_level(grid, at, follow.stop_at.unwrap_or(order), class) {
@@ -1924,7 +1934,10 @@ fn decide(
             }
             return Steer::Stand(held_toward);
         }
-        if !shared.budget.asked(usize::from(shared.kind & 0xF), walker.handle, tick) {
+        if !shared
+            .budget
+            .asked(usize::from(shared.kind & 0xF), walker.handle, tick)
+        {
             // Queued for a later window, without the hold.
             follow.hold_until = 0;
             return Steer::Stand(held_toward);
@@ -1946,14 +1959,18 @@ fn decide(
                 limit,
                 &shared.captain,
             ),
-            Some(_) if follow.final_goal && follow.stop_at.is_none() && !shared.attacked.is_empty() => path::local_to_building(
-                &searched,
-                search_at,
-                follow.goal,
-                class,
-                limit,
-                &shared.attacked,
-            ),
+            Some(_)
+                if follow.final_goal && follow.stop_at.is_none() && !shared.attacked.is_empty() =>
+            {
+                path::local_to_building(
+                    &searched,
+                    search_at,
+                    follow.goal,
+                    class,
+                    limit,
+                    &shared.attacked,
+                )
+            }
             // A chase searches to its goal and ends where it touches its
             // target (SPEC-0019).
             Some(chase) if follow.final_goal && follow.stop_at.is_none() => path::local_touching(
@@ -1989,9 +2006,14 @@ fn decide(
                 limit,
                 &shared.captain,
             ),
-            _ if follow.final_goal && !shared.item.is_empty() => {
-                path::local_touching(&searched, search_at, follow.goal, class, limit, &shared.item)
-            }
+            _ if follow.final_goal && !shared.item.is_empty() => path::local_touching(
+                &searched,
+                search_at,
+                follow.goal,
+                class,
+                limit,
+                &shared.item,
+            ),
             _ => path::local(&searched, search_at, follow.goal, class, limit),
         };
         // A search that hits the limit costs one more.
@@ -2596,7 +2618,8 @@ fn at_waypoint(
         Way::Tested if held && follow.new_group && !follow.final_goal => {
             let place = to_world(follow.goal);
             let (dx, dy) = (sub(place[0], walker.here[0]), sub(place[1], walker.here[1]));
-            let off = super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
+            let off =
+                super::facing::angle_difference(super::movement::angle(dx, dy), walker.heading);
             if real(off).abs() > 0.2 || !super::movement::in_range(walker.here, place, reach) {
                 return None;
             }
@@ -2906,8 +2929,7 @@ pub(super) fn found_nothing_nearer(state: &State, h: u32) -> bool {
 pub(super) fn partial_path(state: &State, h: u32) -> bool {
     state.paths.get(&h).is_some_and(|f| {
         f.partial
-            || on_captain_group(state, h)
-                && f.local.last().is_some_and(|&end| !close(end, f.goal))
+            || on_captain_group(state, h) && f.local.last().is_some_and(|&end| !close(end, f.goal))
     })
 }
 
@@ -3018,7 +3040,11 @@ impl CaptainAgent {
 
     /// The reach of its walk, squared cells.
     fn reach_squared(&self) -> f32 {
-        if self.reach > 0.0 { self.reach } else { AGENT_REACH }
+        if self.reach > 0.0 {
+            self.reach
+        } else {
+            AGENT_REACH
+        }
     }
 }
 
@@ -3300,7 +3326,12 @@ pub(super) fn agent_arrivals_due(state: &mut State, keys: &[i32]) -> Vec<(i32, u
         // Ordered with its goal in reach it has no walk yet and arrives at its
         // first update (c-SEA-4: the Human defense agent at 276.018524, its
         // 111667, 111666 of 276.0 gone at 276.048370).
-        let ordered = agent.walk.is_empty().then_some(agent.goal).flatten().map(to_cells);
+        let ordered = agent
+            .walk
+            .is_empty()
+            .then_some(agent.goal)
+            .flatten()
+            .map(to_cells);
         let Some(w) = ordered.or_else(|| agent.walk.get(agent.w).copied()) else {
             continue;
         };
@@ -3353,7 +3384,10 @@ pub(super) fn agent_walks_gone(state: &State) -> Vec<(i32, u32)> {
 pub(super) fn agent_walk_goes(state: &mut State, key: i32, creation: u32) {
     let tick = state.table.now;
     let at = state.table.agent_walks_gone.iter().position(|(k, walk)| {
-        *k == key && walk.first().is_some_and(|&e| state.table.creation_of(e) == creation)
+        *k == key
+            && walk
+                .first()
+                .is_some_and(|&e| state.table.creation_of(e) == creation)
     });
     if let Some(at) = at {
         let (_, walk) = state.table.agent_walks_gone.remove(at);
@@ -3371,7 +3405,8 @@ fn own_captain_walk(state: &State, h: u32) -> bool {
     state.captain_walkers.contains_key(&h)
         || state.unit(Some(h)).is_some_and(|u| {
             u.entries.captain_attack
-                && u.movement.is_some_and(|m| !state.group_orders.contains(&m.given))
+                && u.movement
+                    .is_some_and(|m| !state.group_orders.contains(&m.given))
         })
 }
 
@@ -3606,10 +3641,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             }
             agent.reordered = false;
         }
-        if !reblocked
-            && agent.walk.is_empty()
-            && refused
-        {
+        if !reblocked && agent.walk.is_empty() && refused {
             return;
         }
         let others = others(state, agent.handle);
@@ -3773,8 +3805,10 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
     // 159.35 .. 159.65 with no turn, its W straight ahead).
     let w_goal = agent.walk.get(agent.w).map_or(goal, |&w| to_world(w));
     let toward = if waiting { w_goal } else { aim };
-    let dir =
-        super::movement::angle(sub(toward[0], agent.origin[0]), sub(toward[1], agent.origin[1]));
+    let dir = super::movement::angle(
+        sub(toward[0], agent.origin[0]),
+        sub(toward[1], agent.origin[1]),
+    );
     let d = f32::from_bits(super::facing::angle_difference(dir, agent.heading));
     let turned = d.abs() <= AGENT_TURN;
     let velocity_before = agent.velocity;
@@ -3832,7 +3866,11 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
             // A cell the pathing map closes blocks it as it does a unit
             // (SPEC-0020, "Look-ahead check"; c-SEA-4: the Human agent at
             // 200.147827, the corner cell (461, 143) of its diagonal step).
-            if state.grid.as_ref().is_some_and(|g| !g.passable(cell.0, cell.1)) {
+            if state
+                .grid
+                .as_ref()
+                .is_some_and(|g| !g.passable(cell.0, cell.1))
+            {
                 blocked = true;
             }
             for &o in others.by_cell.get(&cell).map_or(&[][..], Vec::as_slice) {
@@ -3849,9 +3887,7 @@ fn agent_step(state: &mut State, key: i32, agent: &mut CaptainAgent, goal: [u32;
                 // The last bits decide (c-SEA-4: at 233.538391 the Human
                 // agent, 428e60e5, made footman 42456, at most 428e60e3, wait
                 // and went round it, both at 270).
-                if real(other.squared_speed) >= real(own_speed)
-                    || usize::from(other.kind) != kind
-                {
+                if real(other.squared_speed) >= real(own_speed) || usize::from(other.kind) != kind {
                     waits = true;
                     break 'cells;
                 }
@@ -4064,7 +4100,8 @@ pub(super) fn segment_goal(state: &State, h: u32) -> Option<[u32; 2]> {
     // Against the order goal while its search is held, and once the waypoint
     // was reached (c-SEA-4: murloc 36758 from 188.152771, walking to the same
     // waypoint again from 188.332397).
-    (!f.final_goal && f.next == Next::Walk && f.way_passed != Some(f.goal)).then(|| to_world(f.goal))
+    (!f.final_goal && f.next == Next::Walk && f.way_passed != Some(f.goal))
+        .then(|| to_world(f.goal))
 }
 
 /// Unit `h` came within its reach of its segment's waypoint: it asks for a

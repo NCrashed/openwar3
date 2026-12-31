@@ -425,8 +425,7 @@ pub(super) fn call_for_help(
             if movement::attack_target(state, h) == Some(target) {
                 continue;
             }
-            let switching =
-                movement::attacking(state, h) || movement::call_takes(state, h, target);
+            let switching = movement::attacking(state, h) || movement::call_takes(state, h, target);
             let joined = if switching {
                 movement::switch_target(state, h, target)
             } else {
@@ -936,13 +935,14 @@ pub(super) fn ensnare_checks(state: &mut State, whole: bool, clock: u32) {
             let u = state
                 .unit(Some(h))
                 .filter(|u| u.alive && !u.hidden && !u.creep.sleeping)?;
-            let ability = state.data.units.get(&u.type_id)?.abilities.iter().copied().find(|a| {
-                state
-                    .data
-                    .abilities
-                    .get(a)
-                    .is_some_and(|d| d.code == aens)
-            })?;
+            let ability = state
+                .data
+                .units
+                .get(&u.type_id)?
+                .abilities
+                .iter()
+                .copied()
+                .find(|a| state.data.abilities.get(a).is_some_and(|d| d.code == aens))?;
             Some((h, ability))
         })
         .collect();
@@ -954,8 +954,7 @@ pub(super) fn ensnare_checks(state: &mut State, whole: bool, clock: u32) {
         // Attacking: its attack has a target, also standing to shoot (c-SEA-4:
         // troll 40642 on ghoul 43329, no walk).
         let attacking = u.attack.is_some()
-            || u
-                .movement
+            || u.movement
                 .is_some_and(|m| matches!(m.order, movement::Order::Attack { .. }));
         let near: Vec<u32> = state
             .units
@@ -981,7 +980,11 @@ pub(super) fn ensnare_checks(state: &mut State, whole: bool, clock: u32) {
             .unwrap_or_default();
         // In the order of a call for help backwards: the highest row first, in it
         // the highest column (c-SEA-4: 42460 before 42894 at 171.5).
-        for o in movement::call_order(state, near).into_iter().rev().filter(|o| !seen.contains(o)) {
+        for o in movement::call_order(state, near)
+            .into_iter()
+            .rev()
+            .filter(|o| !seen.contains(o))
+        {
             if owner < CREEPS || !attacking || !super::cast::creep_ready(state, h, ability, 1) {
                 break;
             }

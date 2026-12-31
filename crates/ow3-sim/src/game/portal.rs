@@ -64,16 +64,23 @@ fn path(
 /// Whether the hero of attack captain `key` goes to the enemy at `at` by its scroll.
 pub(super) fn tried(state: &mut State, key: i32, at: [u32; 2]) -> Option<Use> {
     let owner = key % table::ATTACK_CAPTAIN;
-    let members = state.table.captain_members.get(&key).cloned().unwrap_or_default();
+    let members = state
+        .table
+        .captain_members
+        .get(&key)
+        .cloned()
+        .unwrap_or_default();
     // A target that is a worker, a hall or a haunted mine is not left.
     let kept = members.iter().any(|&h| {
         table::attack_target_of(state, h)
             .and_then(|t| state.unit(Some(t)))
             .is_some_and(|t| {
                 t.type_id == i32::from_be_bytes(*b"ugol")
-                    || state.data.units.get(&t.type_id).is_some_and(|d| {
-                        d.worker || d.classes.iter().any(|c| c == "townhall")
-                    })
+                    || state
+                        .data
+                        .units
+                        .get(&t.type_id)
+                        .is_some_and(|d| d.worker || d.classes.iter().any(|c| c == "townhall"))
             })
     });
     if kept {

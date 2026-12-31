@@ -672,7 +672,9 @@ pub(super) fn upgrade_dice(state: &State, owner: i32, type_id: i32) -> i32 {
         })
         .flat_map(|(level, u)| u.effects.iter().map(move |e| (level, e)))
         .filter(|(_, e)| e.kind == EFFECT_DICE)
-        .map(|(level, e)| f32::from_bits(e.base) as i32 + (level - 1) * f32::from_bits(e.step) as i32)
+        .map(|(level, e)| {
+            f32::from_bits(e.base) as i32 + (level - 1) * f32::from_bits(e.step) as i32
+        })
         .sum()
 }
 
@@ -682,9 +684,9 @@ const HELD_RANGE: u32 = 0x4300_0000;
 
 /// Whether an Ensnare holds unit `h`.
 pub(super) fn held(state: &State, h: u32) -> bool {
-    state.unit(Some(h)).is_some_and(|u| {
-        u.entries.in_net(f32::from_bits(state.move_clock))
-    })
+    state
+        .unit(Some(h))
+        .is_some_and(|u| u.entries.in_net(f32::from_bits(state.move_clock)))
 }
 
 /// The range of the weapon unit `h` uses on `target`: its type's, or for a
@@ -775,13 +777,7 @@ fn splash_at(
 
 /// The answers to a hit of `h` on `target`: the creep's spell, the
 /// victim's call and its friends' (SPEC-0019, SPEC-0047).
-fn answer_hit(
-    s: &mut State,
-    h: u32,
-    target: u32,
-    attack_type: i32,
-    impact: Option<[u32; 2]>,
-) {
+fn answer_hit(s: &mut State, h: u32, target: u32, attack_type: i32, impact: Option<[u32; 2]>) {
     super::creeps::consider_spell(s, target, target, h, None);
     if matches!(s.objects.get(&target), Some(Object::Unit(u)) if u.alive) {
         // A poisoned weapon's effect comes before the call (c-SEA-4: footman
@@ -865,9 +861,9 @@ fn strike(
         // their call.
         let member = !answered && {
             let s = state.borrow();
-            super::table::captain_key(&s, target)
-                .is_some_and(|k| k >= super::table::ATTACK_CAPTAIN)
-                && s.unit(Some(target)).is_some_and(|u| super::heroes::carapace(&s, u).is_some())
+            super::table::captain_key(&s, target).is_some_and(|k| k >= super::table::ATTACK_CAPTAIN)
+                && s.unit(Some(target))
+                    .is_some_and(|u| super::heroes::carapace(&s, u).is_some())
         };
         if member {
             super::movement::victim_takes(&mut state.borrow_mut(), target, h);
@@ -1167,7 +1163,7 @@ fn launch(
             area,
             spell: None,
             objects: Vec::new(),
-        stepped_at: None,
+            stepped_at: None,
         });
     }
     let homing = (data.missile_homing && !artillery).then(|| {
@@ -1626,11 +1622,13 @@ pub struct MissileView {
 /// launch point to the target by the share of its flight time gone.
 pub(super) fn views(state: &State) -> Vec<MissileView> {
     let clock = f32::from_bits(state.move_clock);
-    let walking = super::walking::views(state).into_iter().map(|(h, at, to)| MissileView {
-        type_id: state.unit(Some(h)).map_or(0, |u| u.type_id),
-        at: at.map(f32::from_bits),
-        towards: to.map(f32::from_bits),
-    });
+    let walking = super::walking::views(state)
+        .into_iter()
+        .map(|(h, at, to)| MissileView {
+            type_id: state.unit(Some(h)).map_or(0, |u| u.type_id),
+            at: at.map(f32::from_bits),
+            towards: to.map(f32::from_bits),
+        });
     state
         .missiles
         .iter()
@@ -2049,9 +2047,9 @@ pub(super) fn spell_hit(
                 .unwrap_or_else(|| s.timers.time());
             // One held already keeps its order: only its call and the buff's new
             // end (SPEC-0050; c-SEA-4: footman 41519 at 191.904968, no record).
-            if s.unit(Some(target)).is_some_and(|u| {
-                u.entries.in_net(f32::from_bits(at))
-            }) {
+            if s.unit(Some(target))
+                .is_some_and(|u| u.entries.in_net(f32::from_bits(at)))
+            {
                 super::movement::retaliate(&mut s, target, h, None);
                 super::table::ensnared_again(&mut s, target, &objects, at);
                 return;
@@ -2101,9 +2099,8 @@ pub(super) fn spell_hit(
             // c-SEA-4: ghoul 42830 at 228.329224, on (10274, 7644) with no target
             // to 230.000000).
             if !eats
-                && s.unit(Some(target)).is_some_and(|u| {
-                    u.entries.captain_attack && u.attack_move.is_none()
-                })
+                && s.unit(Some(target))
+                    .is_some_and(|u| u.entries.captain_attack && u.attack_move.is_none())
                 && super::table::attack_target_of(&s, target).is_some()
                 && let Some(point) = super::table::captain_attack_place(&s, target)
             {
@@ -2578,14 +2575,11 @@ pub(super) fn after_swing_walks(state: &mut State, before: Option<u32>) {
         let ahead = state.update_now
             && state.updates_started != tick
             && f32::from_bits(end) < f32::from_bits(state.update_time);
-        let resumed = state
-            .unit(Some(h))
-            .and_then(|u| u.attack)
-            .filter(|a| {
-                !halted
-                    && (missing && !in_reach && a.resume == Some(tick + 1)
-                        || ahead && a.resume == Some(tick))
-            });
+        let resumed = state.unit(Some(h)).and_then(|u| u.attack).filter(|a| {
+            !halted
+                && (missing && !in_reach && a.resume == Some(tick + 1)
+                    || ahead && a.resume == Some(tick))
+        });
         if let Some(mut a) = resumed {
             super::movement::chase(state, h, a.target, a.order_id, a.renew_at, in_reach);
             if in_reach && let Some(Object::Unit(u)) = state.objects.get_mut(&h) {

@@ -53,10 +53,7 @@ fn numbers(state: &State, type_id: i32) -> Option<Numbers> {
 /// `q`: the first one `Cool` later after a construction, at once when it is
 /// created complete.
 pub(super) fn started(state: &mut State, h: u32, q: u32, built: bool) {
-    let Some(n) = state
-        .unit(Some(h))
-        .and_then(|u| numbers(state, u.type_id))
-    else {
+    let Some(n) = state.unit(Some(h)).and_then(|u| numbers(state, u.type_id)) else {
         return;
     };
     let next = if built { add(q, n.cooldown) } else { q };
@@ -177,7 +174,11 @@ fn corpse_made(state: &mut State, type_id: i32, at: [u32; 2]) -> Option<(u32, u3
 /// c-SEA-4: 35721 at 303.464875, 121263 .. 121267 and 98206).
 /// PROVISIONAL: a corpse raised or taken by beetles has the event too, its records not read.
 pub(super) fn corpse_eaten(state: &mut State, corpse: u32, q: u32) {
-    if !state.graveyards.values().any(|g| g.places.iter().flatten().any(|p| p.0 == corpse)) {
+    if !state
+        .graveyards
+        .values()
+        .any(|g| g.places.iter().flatten().any(|p| p.0 == corpse))
+    {
         return;
     }
     let tick = state.table.now;

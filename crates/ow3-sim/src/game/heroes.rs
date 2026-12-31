@@ -259,7 +259,10 @@ pub(super) fn ai_learns(state: &mut State, h: u32) {
             return;
         };
         select_skill(state, h, skill);
-        if state.unit(Some(h)).is_none_or(|u| skill_points(state, u) >= points) {
+        if state
+            .unit(Some(h))
+            .is_none_or(|u| skill_points(state, u) >= points)
+        {
             return;
         }
     }

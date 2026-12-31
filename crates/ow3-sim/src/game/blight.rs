@@ -136,7 +136,11 @@ pub(super) fn step(state: &mut State) {
             continue;
         };
         if u.construction.is_none() {
-            finished.push((h, u.alive.then(|| circle_of(state, u.type_id)).flatten(), [u.x, u.y]));
+            finished.push((
+                h,
+                u.alive.then(|| circle_of(state, u.type_id)).flatten(),
+                [u.x, u.y],
+            ));
         }
     }
     for (h, circle, [x, y]) in finished {

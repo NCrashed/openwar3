@@ -253,7 +253,11 @@ fn set_attribute_by_part(
     match attribute {
         Attribute::Strength if u.life.max != old[0].1 => {
             let life = part(old[0], u.life.max);
-            u.life.set(if f32::from_bits(life) < 1.0 { 1.0f32.to_bits() } else { life });
+            u.life.set(if f32::from_bits(life) < 1.0 {
+                1.0f32.to_bits()
+            } else {
+                life
+            });
         }
         Attribute::Intelligence if u.mana.max != old[1].1 && f32::from_bits(old[1].1) > 0.0 => {
             u.mana.set(part(old[1], u.mana.max));
@@ -376,14 +380,26 @@ pub(super) fn idle_fades_seen(state: &mut State) {
     for (h, idle, given) in now {
         let before = state.idle_hiders.get(&h).copied();
         let (last, at) = before.map_or((given, 0), |(_, last, at)| (last, at));
-        let (last, at) = if given != 0 && given != last { (given, tick) } else { (last, at) };
+        let (last, at) = if given != 0 && given != last {
+            (given, tick)
+        } else {
+            (last, at)
+        };
         seen.insert(h, (idle, last, at));
         if before.is_none_or(|(was, _, _)| was == idle) {
             continue;
         }
         if idle && state.night {
             let start = (tick + IDLE_CHECK).max(at + ORDER_CHECK);
-            state.idle_fades.insert(h, IdleFade { start, end: start + IDLE_FADE, parts: Vec::new(), cut: false });
+            state.idle_fades.insert(
+                h,
+                IdleFade {
+                    start,
+                    end: start + IDLE_FADE,
+                    parts: Vec::new(),
+                    cut: false,
+                },
+            );
         } else if !idle && let Some(f) = state.idle_fades.get_mut(&h) {
             if tick + IDLE_CHECK < f.end {
                 f.end = tick + IDLE_CHECK;
@@ -555,7 +571,11 @@ pub(super) fn agent_place(state: &State, at: [u32; 2]) -> [u32; 2] {
 /// cells before them).
 /// PROVISIONAL: the first ring is read for the Blademaster's size only.
 pub(super) fn mirror_place(state: &State, type_id: i32, at: [u32; 2]) -> [u32; 2] {
-    let class = state.data.units.get(&type_id).map_or(0, |t| crate::path::size_class(t.collision));
+    let class = state
+        .data
+        .units
+        .get(&type_id)
+        .map_or(0, |t| crate::path::size_class(t.collision));
     let (x, y) = ring_place_from(state, class, at, None, state.grid.as_ref(), true, 2);
     [x, y]
 }
@@ -1469,7 +1489,9 @@ pub(super) fn unit_killed(state: &mut State, h: Option<u32>, killer: Option<u32>
             let (plus, dice, sides) = s
                 .unit(Some(h))
                 .and_then(|u| s.data.units.get(&u.type_id))
-                .map_or((0, 0, 0), |t| (t.bounty_plus, t.bounty_dice, t.bounty_sides));
+                .map_or((0, 0, 0), |t| {
+                    (t.bounty_plus, t.bounty_dice, t.bounty_sides)
+                });
             let mut gold = plus;
             if sides > 0 {
                 for _ in 0..dice.max(0) {
@@ -1768,9 +1790,13 @@ pub(super) fn items_dropped(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 /// take items"; c-SEA-4: the Crypt Lord at 178.038803). Its pick-up event
 /// is left to `items_picked`.
 pub(super) fn captain_items_picked(s: &mut State) {
-    let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut s.picked_up)
-        .into_iter()
-        .partition(|&(h, _)| s.unit(Some(h)).is_some_and(|u| u.entries.captain_item.is_some()));
+    let (now, later): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut s.picked_up)
+            .into_iter()
+            .partition(|&(h, _)| {
+                s.unit(Some(h))
+                    .is_some_and(|u| u.entries.captain_item.is_some())
+            });
     s.picked_up = later;
     for (h, item) in now {
         taken_up(s, h, item);
@@ -1883,7 +1909,11 @@ fn carried_attributes(s: &mut State, h: u32, item: u32, sign: i32) {
         return;
     };
     let gains = item_attributes(s, i.type_id, &[*b"AIab"]).map(|g| g * sign);
-    if gains == [0; 3] || !s.unit(Some(h)).is_some_and(|u| u.alive && is_hero(u.type_id)) {
+    if gains == [0; 3]
+        || !s
+            .unit(Some(h))
+            .is_some_and(|u| u.alive && is_hero(u.type_id))
+    {
         return;
     }
     if let Some(u) = unit_mut(s, Some(h)) {
@@ -1899,7 +1929,11 @@ fn carried_attributes(s: &mut State, h: u32, item: u32, sign: i32) {
 /// item it `carried` or of a tome.
 /// PROVISIONAL: a tome's strength adds its difference to the life.
 fn attributes_gained(s: &mut State, h: u32, gains: [i32; 3], carried: bool) {
-    let kinds = [Attribute::Agility, Attribute::Intelligence, Attribute::Strength];
+    let kinds = [
+        Attribute::Agility,
+        Attribute::Intelligence,
+        Attribute::Strength,
+    ];
     for (attribute, gain) in kinds.into_iter().zip(gains).filter(|g| g.1 != 0) {
         let Some(old) = s.unit(Some(h)).map(|u| u.attribute(attribute)) else {
             break;
@@ -2479,13 +2513,10 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         ),
     ] {
         native!(add, state, declaration, |vm, state, args| {
-            let value = state
-                .borrow()
-                .unit(handle(&args[0]))
-                .map_or(0, |u| {
-                    let own = !matches!(args[1], Value::Boolean(true));
-                    u.attribute(attribute) - if own { u.attribute_bonus(attribute) } else { 0 }
-                });
+            let value = state.borrow().unit(handle(&args[0])).map_or(0, |u| {
+                let own = !matches!(args[1], Value::Boolean(true));
+                u.attribute(attribute) - if own { u.attribute_bonus(attribute) } else { 0 }
+            });
             Ok(Some(Value::Integer(value)))
         });
     }
@@ -3142,7 +3173,11 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         "native ChooseRandomItem takes integer level returns integer",
         |_vm, state, args| {
             let mut s = state.borrow_mut();
-            Ok(Some(Value::Integer(random_item(&mut s, None, integer(&args[0])))))
+            Ok(Some(Value::Integer(random_item(
+                &mut s,
+                None,
+                integer(&args[0]),
+            ))))
         }
     );
     native!(
@@ -3152,7 +3187,11 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         |_vm, state, args| {
             let mut s = state.borrow_mut();
             let kind = handle(&args[0]).map_or(8, |k| k as i32);
-            Ok(Some(Value::Integer(random_item(&mut s, Some(kind), integer(&args[1])))))
+            Ok(Some(Value::Integer(random_item(
+                &mut s,
+                Some(kind),
+                integer(&args[1]),
+            ))))
         }
     );
     // Items.
@@ -3279,7 +3318,11 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         |vm, state, args| {
             let s = state.borrow();
             let level = item(&s, handle(&args[0])).and_then(|i| {
-                s.data.item_pool.iter().find(|p| p.id == i.type_id).map(|p| p.level)
+                s.data
+                    .item_pool
+                    .iter()
+                    .find(|p| p.id == i.type_id)
+                    .map(|p| p.level)
             });
             Ok(Some(Value::Integer(level.unwrap_or(0))))
         }
@@ -3291,8 +3334,11 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
         |vm, state, args| {
             let s = state.borrow();
             let class = item(&s, handle(&args[0])).and_then(|i| {
-                s.data.item_pool.iter().find(|p| p.id == i.type_id).map(|p| {
-                    match p.class.as_str() {
+                s.data
+                    .item_pool
+                    .iter()
+                    .find(|p| p.id == i.type_id)
+                    .map(|p| match p.class.as_str() {
                         "Permanent" => 0,
                         "Charged" => 1,
                         "PowerUp" => 2,
@@ -3301,8 +3347,7 @@ pub(super) fn register(add: &mut impl FnMut(&str, NativeFn), state: &Rc<RefCell<
                         "Campaign" => 5,
                         "Miscellaneous" => 6,
                         _ => 7,
-                    }
-                })
+                    })
             });
             Ok(Some(super::converted(class.unwrap_or(7))))
         }

@@ -180,9 +180,7 @@ pub(super) fn battles_before(state: &mut State, before: Option<u32>) {
             .burrows
             .iter()
             .filter_map(|(&h, b)| b.battle.next().map(|(at, step)| (at, step, h)))
-            .filter(|&(at, ..)| {
-                real(at) <= real(end) && before.is_none_or(|b| real(at) < real(b))
-            })
+            .filter(|&(at, ..)| real(at) <= real(end) && before.is_none_or(|b| real(at) < real(b)))
             .min_by(|a, b| real(a.0).total_cmp(&real(b.0)));
         let Some((at, step, h)) = first else {
             return;
@@ -372,7 +370,9 @@ fn in_range(state: &State, h: u32, enemy: u32) -> bool {
 /// The first alarm check of building `h` ran in this tick: the later ones come
 /// every 3.0 s on the clock of the world, from the tick's own time.
 pub(super) fn alarm_started(state: &mut State, h: u32) {
-    state.alarms.push((add(state.move_clock, ALARM_PERIOD.to_bits()), h));
+    state
+        .alarms
+        .push((add(state.move_clock, ALARM_PERIOD.to_bits()), h));
 }
 
 /// Building `h` was made: its fire checks come every 1.8 s from then on.
@@ -411,7 +411,10 @@ pub(super) fn fires_due(state: &mut State) {
         let stage = if u.construction.is_some() {
             0
         } else {
-            FIRE_STAGES.iter().filter(|&&part| life < part * max).count()
+            FIRE_STAGES
+                .iter()
+                .filter(|&&part| life < part * max)
+                .count()
         };
         let before = u.entries.fire.map_or(0, |(stage, _)| stage);
         if stage == before {
@@ -681,7 +684,9 @@ fn sent_to_gold(state: &mut State, peon: u32, dying: bool) {
     for &e in second[12..].iter().rev() {
         state.table.defer(e, "burrow: return order");
     }
-    let kept = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 0].map(|k| second[k]).to_vec();
+    let kept = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 0]
+        .map(|k| second[k])
+        .to_vec();
     for e in table::order_replaced(state, peon, kept) {
         state.table.defer(e, "burrow: old order");
     }
@@ -736,7 +741,10 @@ pub(super) fn told(state: &mut State, attacked: u32, enemy: u32, at: u32, world:
         })
         .collect();
     for h in burrows {
-        if state.burrows.get(&h).is_some_and(|b| b.inside.len() >= PLACES)
+        if state
+            .burrows
+            .get(&h)
+            .is_some_and(|b| b.inside.len() >= PLACES)
             || !in_range(state, h, enemy)
         {
             continue;
@@ -850,14 +858,20 @@ fn boards(state: &mut State, peon: u32, h: u32, called: u32) {
     // The last worker to leave the building takes its ability target along (c-SEA-4:
     // 106260 with peon 42626 at 260.873566).
     if let Some(b) = repaired
-        && !state.units.iter().any(|&w| movement::repaired_by(state, w) == Some(b))
+        && !state
+            .units
+            .iter()
+            .any(|&w| movement::repaired_by(state, w) == Some(b))
         && let Some(e) = table::repair_target_gone(state, b)
     {
         state.table.defer(e, "burrow: old repair");
     }
     state.table.defer(stop[1], "burrow: peon's stop");
     let kept = [7, 6, 5, 4, 3, 2, 0].map(|k| parts[k]).to_vec();
-    for e in table::order_replaced(state, peon, kept).into_iter().chain(repair) {
+    for e in table::order_replaced(state, peon, kept)
+        .into_iter()
+        .chain(repair)
+    {
         state.table.defer(e, "burrow: old order");
     }
     for k in [6, 5, 4, 3, 2, 0] {

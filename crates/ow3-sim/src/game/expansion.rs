@@ -71,12 +71,9 @@ fn path(
         movement::relative(p, world).map(|c| ow3_math::mul(c, (1.0f32 / 32.0).to_bits()))
     };
     let (a, b, mine) = (cells(a), cells(b), cells(mine));
-    state
-        .grid
-        .as_mut()?
-        .with_free_blocks(mine, FREED, |grid| {
-            crate::path::high_level_path_cost(grid, a, b, 1, limit)
-        })
+    state.grid.as_mut()?.with_free_blocks(mine, FREED, |grid| {
+        crate::path::high_level_path_cost(grid, a, b, 1, limit)
+    })
 }
 
 /// The gold mine places of the map, each its one or two mines: those with one mine
@@ -106,7 +103,10 @@ fn places(state: &State) -> Vec<Vec<u32>> {
 fn chosen(state: &mut State, player: i32) -> Option<(i32, u32)> {
     let now = state.event_time.unwrap_or_else(|| state.timers.time());
     let gold = |state: &State, h: u32| {
-        state.unit(Some(h)).filter(|u| u.alive).map_or(0, |u| u.resources)
+        state
+            .unit(Some(h))
+            .filter(|u| u.alive)
+            .map_or(0, |u| u.resources)
     };
     if let Some(c) = state.ai_expansions.get(&player).copied()
         && f32::from_bits(now) - f32::from_bits(c.made) < KEPT_FOR
@@ -132,7 +132,9 @@ fn chosen(state: &mut State, player: i32) -> Option<(i32, u32)> {
     for (n, mines) in places(state).into_iter().enumerate() {
         let (n, mine) = (n as i32, mines[0]);
         if mines.iter().map(|&m| gold(state, m)).sum::<i32>() <= LEAST_GOLD
-            || towns.iter().any(|&t| at(state, t).is_some_and(|p| near(state, mines[0], p, PAIR_NEAR)))
+            || towns
+                .iter()
+                .any(|&t| at(state, t).is_some_and(|p| near(state, mines[0], p, PAIR_NEAR)))
         {
             continue;
         }
@@ -158,7 +160,10 @@ fn chosen(state: &mut State, player: i32) -> Option<(i32, u32)> {
                 near(state, h, point, UNITS_NEAR).then_some((u.owner, hall))
             })
             .collect();
-        if around.iter().any(|(owner, hall)| *hall && friends.contains(owner)) {
+        if around
+            .iter()
+            .any(|(owner, hall)| *hall && friends.contains(owner))
+        {
             continue;
         }
         let found = path(state, start, point, point, limit);
@@ -188,7 +193,9 @@ fn chosen(state: &mut State, player: i32) -> Option<(i32, u32)> {
     match choice {
         Some((place, mine)) => {
             let made = state.move_clock;
-            state.ai_expansions.insert(player, Choice { place, mine, made });
+            state
+                .ai_expansions
+                .insert(player, Choice { place, mine, made });
         }
         None => {
             state.ai_expansions.remove(&player);

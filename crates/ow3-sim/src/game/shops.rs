@@ -66,8 +66,11 @@ fn computer(state: &State, player: i32) -> bool {
 /// PROVISIONAL: units with an inventory that are no heroes are not told apart.
 pub(super) fn looks(state: &mut State) {
     let now = real(state.move_clock);
-    let (due, later): (Vec<_>, Vec<_>) =
-        state.shops.looks.iter().partition(|&&(t, _)| real(t) <= now);
+    let (due, later): (Vec<_>, Vec<_>) = state
+        .shops
+        .looks
+        .iter()
+        .partition(|&&(t, _)| real(t) <= now);
     if due.is_empty() {
         return;
     }
@@ -92,8 +95,11 @@ pub(super) fn looks(state: &mut State) {
             .filter_map(|&h| state.unit(Some(h)).map(|u| (h, u)))
             .filter(|(_, u)| {
                 let (dx, dy) = (real(u.x) - x, real(u.y) - y);
-                let size =
-                    state.data.units.get(&u.type_id).map_or(0.0, |t| real(t.collision));
+                let size = state
+                    .data
+                    .units
+                    .get(&u.type_id)
+                    .map_or(0.0, |t| real(t.collision));
                 u.alive
                     && !u.hidden
                     && u.illusion.is_none()
@@ -119,7 +125,9 @@ pub(super) fn looks(state: &mut State) {
             }
             state.shops.buyers.insert((shop, player), h);
             if state.shops.shared.insert(shop) {
-                state.table.take(state.table.now, "shop sharing: shared vision");
+                state
+                    .table
+                    .take(state.table.now, "shop sharing: shared vision");
             }
             if computer(state, player) && state.shops.buy_items.contains(&player) {
                 buys(state, shop, h, player, at);
@@ -191,10 +199,19 @@ fn has_required(state: &State, player: i32, code: i32) -> bool {
         .collect();
     let units = &state.data.units;
     if let [b'T', b'W', b'N', tier] = code.to_be_bytes() {
-        let before = |t: i32| units.iter().find(|(_, d)| d.upgrade_to.contains(&t)).map(|(&b, _)| b);
+        let before = |t: i32| {
+            units
+                .iter()
+                .find(|(_, d)| d.upgrade_to.contains(&t))
+                .map(|(&b, _)| b)
+        };
         return types
             .iter()
-            .filter(|t| units.get(t).is_some_and(|d| d.classes.iter().any(|c| c == "townhall")))
+            .filter(|t| {
+                units
+                    .get(t)
+                    .is_some_and(|d| d.classes.iter().any(|c| c == "townhall"))
+            })
             .any(|&t| {
                 let mut tiers = 1;
                 let mut at = t;
@@ -245,7 +262,9 @@ fn buys(state: &mut State, shop: u32, h: u32, player: i32, at: u32) {
     let full = state
         .items
         .iter()
-        .filter(|i| matches!(state.objects.get(i), Some(Object::Item(i)) if i.carried_by == Some(h)))
+        .filter(
+            |i| matches!(state.objects.get(i), Some(Object::Item(i)) if i.carried_by == Some(h)),
+        )
         .count()
         >= SLOTS;
     if full {
@@ -257,11 +276,21 @@ fn buys(state: &mut State, shop: u32, h: u32, player: i32, at: u32) {
     let idle = table::attack_target_of(state, h).is_none();
     let orbs = [b"ofir", b"oli2", b"oven", b"ocor"].map(|o| i32::from_be_bytes(*o));
     let orb = carried(state, h, |i| orbs.contains(&i.type_id)).is_some();
-    let money = |which| state.setup.player_states.get(&(player, which)).copied().unwrap_or(0);
+    let money = |which| {
+        state
+            .setup
+            .player_states
+            .get(&(player, which))
+            .copied()
+            .unwrap_or(0)
+    };
     let item = LIST.into_iter().find(|&code| {
         let item = i32::from_be_bytes(*code);
-        let sold_here =
-            state.data.units.get(&shop_type).is_some_and(|d| d.makes_items.contains(&item));
+        let sold_here = state
+            .data
+            .units
+            .get(&shop_type)
+            .is_some_and(|d| d.makes_items.contains(&item));
         let Some(offer) = state.data.item_offers.get(&item).filter(|_| sold_here) else {
             return false;
         };
@@ -272,7 +301,10 @@ fn buys(state: &mut State, shop: u32, h: u32, player: i32, at: u32) {
             .filter(|&&(until, s, i)| s == shop && i == item && real(until) > real(at))
             .count();
         carried(state, h, |i| i.type_id == item).is_none()
-            && offer.requires.iter().all(|&r| has_required(state, player, r))
+            && offer
+                .requires
+                .iter()
+                .all(|&r| has_required(state, player, r))
             && (gone as i32) < offer.stock
             && played >= real(offer.start)
             && money(GOLD) >= offer.gold
@@ -296,7 +328,11 @@ fn buys(state: &mut State, shop: u32, h: u32, player: i32, at: u32) {
     let order = state.table.take(state.table.now, "shop: order");
     state.table.defer(order, "shop: order");
     for (which, cost) in [(GOLD, offer.gold), (LUMBER, offer.lumber)] {
-        *state.setup.player_states.entry((player, which)).or_default() -= cost;
+        *state
+            .setup
+            .player_states
+            .entry((player, which))
+            .or_default() -= cost;
     }
     // One new item at a time.
     let last = state
@@ -322,7 +358,10 @@ pub(super) fn group_ordered(state: &mut State, members: &[u32]) {
             continue;
         };
         let player = u.owner;
-        let healed = u.entries.item_effect.is_some_and(|(_, end)| real(end) > real(now));
+        let healed = u
+            .entries
+            .item_effect
+            .is_some_and(|(_, end)| real(end) > real(now));
         if !u.alive
             || u.hidden
             || u.casting.is_some()
@@ -348,7 +387,10 @@ pub(super) fn group_ordered(state: &mut State, members: &[u32]) {
             continue;
         }
         state.shops.requested.insert(player, now);
-        state.shops.uses.push((add(now, REQUEST.to_bits()), h, item));
+        state
+            .shops
+            .uses
+            .push((add(now, REQUEST.to_bits()), h, item));
     }
 }
 
@@ -356,9 +398,13 @@ pub(super) fn group_ordered(state: &mut State, members: &[u32]) {
 fn salve_of(state: &State, h: u32) -> Option<u32> {
     carried(state, h, |i| {
         i.charges > 0
-            && state.data.item_abilities.get(&i.type_id).into_iter().flatten().any(|a| {
-                state.data.abilities.get(a).is_some_and(|d| d.code == SALVE)
-            })
+            && state
+                .data
+                .item_abilities
+                .get(&i.type_id)
+                .into_iter()
+                .flatten()
+                .any(|a| state.data.abilities.get(a).is_some_and(|d| d.code == SALVE))
     })
 }
 
@@ -370,8 +416,11 @@ pub(super) fn uses_due(state: &mut State) {
         return;
     }
     let end = real(movement::order_tick_end(state));
-    let (due, later): (Vec<_>, Vec<_>) =
-        state.shops.uses.iter().partition(|&&(q, _, _)| real(q) <= end);
+    let (due, later): (Vec<_>, Vec<_>) = state
+        .shops
+        .uses
+        .iter()
+        .partition(|&&(q, _, _)| real(q) <= end);
     state.shops.uses = later;
     for (q, h, item) in due {
         let ready = state

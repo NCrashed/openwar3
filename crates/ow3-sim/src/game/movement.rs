@@ -12047,11 +12047,17 @@ pub(super) fn captain_attack_moved(state: &mut State, h: u32, at: u32, target: u
     ordered_before_update(state, h);
 }
 
-/// The target checks of unit `h` start again 0.01 s after this tick's end.
+/// The target checks of unit `h` start again 0.01 s after this tick's end, or after the
+/// hit the order comes from (c-SEA-4: the Orc members at q 308.998265 after the hit of q
+/// 308.988265, ahead of hero 43647's of 308.999264).
 /// Started in group order, members check in that order (c-SEA-4: the Human
 /// members at 180.513657, 42667 before the Blood Mage).
 pub(super) fn checks_restarted(state: &mut State, h: u32) {
-    let at = add(add(state.move_clock, crate::timers::TICK), AFTER_DEATH);
+    let from = state
+        .event_time
+        .filter(|_| !state.impact_now)
+        .unwrap_or_else(|| add(state.move_clock, crate::timers::TICK));
+    let at = add(from, AFTER_DEATH);
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && u.acquire_phase != super::NO_PHASE
     {

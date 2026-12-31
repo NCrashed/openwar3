@@ -4433,8 +4433,13 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
                     // From the end of the tick the order is given in (c-SEA-4: that
                     // of 268.5 at q 268.502258, headhunter 38423 checking at q
                     // x.512258 after it, at 282.510071).
-                    let tick_end = super::movement::order_tick_end(state);
-                    super::movement::captain_order_checks(state, h, tick_end, enemy);
+                    // One a hit brings about counts from the hit (that of 292.200134, the
+                    // hit's q 292.204651: ghoul 43329 at q x.214630, at 307.214629).
+                    let from = state
+                        .event_time
+                        .filter(|_| state.captain_second.is_none())
+                        .unwrap_or_else(|| super::movement::order_tick_end(state));
+                    super::movement::captain_order_checks(state, h, from, enemy);
                 }
             }
             // A member before the last walks on the group's walk: its searches

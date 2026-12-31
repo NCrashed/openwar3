@@ -356,6 +356,8 @@ pub struct ObjectTable {
     /// A move away being ordered: unit, order target, order, kept and
     /// transient records (`flee_ordered`).
     pub flee_pending: Option<(u32, u32, u32, Vec<u32>, Vec<u32>)>,
+    /// The unit last ordered to move away from its attacker, with the tick.
+    fled_at: Option<(u32, u64)>,
     /// The hit buffs of Shockwaves: caster, unit, object.
     pub shock_buffs: Vec<(u32, u32, u32)>,
     /// Objects freed by a timer of the world clock (`free_at_clock`).
@@ -588,6 +590,7 @@ impl ObjectTable {
             call_left: None,
             victim_first: false,
             flee_pending: None,
+            fled_at: None,
             shock_buffs: Vec::new(),
             timed_w: Vec::new(),
             ends_late: Vec::new(),
@@ -14953,12 +14956,17 @@ pub(super) fn captain_flees(state: &mut super::State, key: i32, at: u32) -> bool
         // A summon keeps its order and its target (c-SEA-4: beetle 39552), an image as well
         // (40483 at 306.284697).
         // PROVISIONAL: a member casting keeps its order too.
-        let goes = state.unit(Some(h)).is_some_and(|u| {
-            u.alive
-                && u.casting.is_none()
-                && u.illusion.is_none()
-                && !super::cast::is_summon_type(state, u.type_id)
-        });
+        // Nor does the one that moves away from the hit of this very call take the order:
+        // it goes on to its own place (43647 to (8993.57, 8493.04) at 308.684458 and to
+        // (9614.49, 7767.02) at 309.689289).
+        let away = state.table.fled_at == Some((h, state.ticks));
+        let goes = !away
+            && state.unit(Some(h)).is_some_and(|u| {
+                u.alive
+                    && u.casting.is_none()
+                    && u.illusion.is_none()
+                    && !super::cast::is_summon_type(state, u.type_id)
+            });
         if goes {
             super::movement::attack_given_up(state, h);
             captain_member_sent(state, key, h, at, true, home, true);
@@ -19598,6 +19606,7 @@ pub(super) fn ai_flee_walk(state: &mut super::State, h: u32) {
     if who != h {
         return;
     }
+    state.table.fled_at = Some((h, state.ticks));
     walk_made_at_order(state, h);
     let tick = state.table.now;
     let record = state.table.take(tick, "flee: order record");

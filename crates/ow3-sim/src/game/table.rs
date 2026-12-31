@@ -4389,6 +4389,12 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             // of its move home at 223.763809, archer 40021's 122490 .. 122485 of its order
             // to the captain at 308.000099).
             old.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+            // The record of a move away goes ahead of the task (c-SEA-4: hero 43647's
+            // 123279, the task 123466, then 123269 .. 123262 at 308.984507).
+            let away = entries(state, h).is_some_and(|e| std::mem::take(&mut e.flee_order));
+            if away && old.len() == 8 && old_cleanup.is_empty() {
+                frees.push(old.remove(0));
+            }
             // The records of its captain order before go round its task: the
             // first, the task, the rest (c-SEA-4: the Crypt Lord's 74978,
             // 75708, 74971 .. 74967, 74965 at 162.431351).

@@ -8861,6 +8861,8 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
     let mut acquired = Vec::new();
     // Where each check's acquisitions start in `acquired`.
     let mut marks: Vec<(usize, u32)> = Vec::new();
+    // The changes of target in these checks whose records are not made yet.
+    let mut switched: Vec<(u32, u32)> = Vec::new();
     // A captain told by a check of this batch gave its members a target.
     let mut told = false;
     for (expiry, _, h, check) in due {
@@ -8918,6 +8920,7 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
                     if let Some(Object::Unit(u)) = state.objects.get_mut(&h) {
                         u.entries.called = false;
                     }
+                    switched.push((h, expiry));
                     acquired.push(h);
                 }
             }
@@ -9093,6 +9096,15 @@ fn checks(state: &mut State, bound: Option<u32>, early: bool) -> Vec<u32> {
                     && state.table.attack_targets.get(k) != Some(&target)
             });
             if let Some(key) = key {
+                // The members that changed their target earlier in these checks have
+                // their records before it (c-SEA-4: the grunts and headhunters at
+                // 308.994406, then the Blademaster and the captain's walk).
+                for (unit, at) in std::mem::take(&mut switched) {
+                    state.check_times = vec![(unit, at)];
+                    state.table_at(at);
+                    super::table::acquired(state, unit);
+                    state.record_only.push(unit);
+                }
                 state.check_times = vec![(h, expiry.unwrap_or(from))];
                 state.table_at(from);
                 super::table::acquired(state, h);

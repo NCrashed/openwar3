@@ -412,10 +412,15 @@ fn salve_of(state: &State, h: u32) -> Option<u32> {
 /// once, a stop behind it, and the captain's attack again (SPEC-0027; c-SEA-4: 43647 at
 /// 307.744591, and in the event of the request at 308.984407).
 pub(super) fn uses_due(state: &mut State) {
+    // Behind the tick's step its queue runs on to the next tick's clock.
+    let end = if state.stepped == state.ticks {
+        real(add(state.move_clock, crate::timers::TICK))
+    } else {
+        real(movement::order_tick_end(state))
+    };
     if state.shops.uses.is_empty() {
         return;
     }
-    let end = real(movement::order_tick_end(state));
     let (due, later): (Vec<_>, Vec<_>) = state
         .shops
         .uses

@@ -4382,6 +4382,12 @@ pub(super) fn ai_captain_reorders(state: &mut super::State, next: u32) -> Vec<u3
             if repeated.is_some() && old.first() == repeated.as_ref() {
                 frees.push(old.remove(0));
             }
+            // Those of a move home its captain sent it on go from the last (c-SEA-4:
+            // footman 43219's 88385 .. 88378 at 223.763809, headhunter 38423's 122305 ..
+            // 122298 at 307.739691).
+            if key >= ATTACK_CAPTAIN && on_home_move(state, h) {
+                old.sort_by_key(|&e| std::cmp::Reverse(state.table.creation_of(e)));
+            }
             // The records of its captain order before go round its task: the
             // first, the task, the rest (c-SEA-4: the Crypt Lord's 74978,
             // 75708, 74971 .. 74967, 74965 at 162.431351).
@@ -4622,6 +4628,13 @@ fn captain_agent_ordered(state: &mut super::State, key: i32, arrival: &[u32], at
     for &e in old.iter().rev() {
         state.table.late_frees.push((next, e));
         state.table.cluster_walks.push(e);
+    }
+    // So does its walk home, at its place among the others' (c-SEA-4: the Orc 122297,
+    // 122296 of 306.284697 at 307.754590).
+    if key >= ATTACK_CAPTAIN
+        && let Some(home) = state.table.agent_walks.remove(&key)
+    {
+        state.table.agent_walks_gone.push((key, home));
     }
     if let Some(&point) = state.ai_attack_points.get(&key) {
         let speed = super::attack_agent_speed(state, key, point);

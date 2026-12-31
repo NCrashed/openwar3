@@ -861,6 +861,17 @@ fn strike(
         .map(|area| splash(&state.borrow(), h, target, area, amount))
         .unwrap_or_default();
     if melee {
+        // PROVISIONAL: that every victim takes the attacker first; the others take it in
+        // their call.
+        let member = !answered && {
+            let s = state.borrow();
+            super::table::captain_key(&s, target)
+                .is_some_and(|k| k >= super::table::ATTACK_CAPTAIN)
+                && s.unit(Some(target)).is_some_and(|u| super::heroes::carapace(&s, u).is_some())
+        };
+        if member {
+            super::movement::victim_takes(&mut state.borrow_mut(), target, h);
+        }
         carapace_returns(vm, state, h, target, amount);
     }
     // The victim and its friends answer the hit before its damage, also a
@@ -1575,6 +1586,7 @@ pub(super) fn held_impacts(vm: &mut Vm, state: &Rc<RefCell<State>>) {
 /// that walks"), at the queue time of the updates.
 pub(super) fn walked_hits(vm: &mut Vm, state: &Rc<RefCell<State>>) {
     let hits = std::mem::take(&mut state.borrow_mut().webs.hits);
+    state.borrow_mut().among_updates = true;
     for (m, objects) in hits {
         let at = state.borrow().timers.time();
         state.borrow_mut().event_time = Some(at);
@@ -1598,6 +1610,7 @@ pub(super) fn walked_hits(vm: &mut Vm, state: &Rc<RefCell<State>>) {
         s.event_time = None;
         super::walking::hit_done(&mut s, m.attacker, m.target, objects);
     }
+    state.borrow_mut().among_updates = false;
 }
 
 /// A missile in flight as a viewer sees it: the type of the unit that

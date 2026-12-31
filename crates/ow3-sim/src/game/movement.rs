@@ -165,6 +165,10 @@ pub(super) fn next_update_after(tick: u64) -> u64 {
 /// has not run yet in this tick. Scheduled critter wanders can become due
 /// immediately before that boundary (c-SEA-1: nsea 9596 at 9.509405).
 pub(super) fn ordered_before_update(state: &mut State, h: u32) {
+    // Not one given among the updates themselves (`order`).
+    if state.among_updates {
+        return;
+    }
     if let Some(Object::Unit(u)) = state.objects.get_mut(&h)
         && let Some(movement) = u.movement.as_mut()
     {
@@ -804,6 +808,10 @@ fn order_given(state: &mut State, h: u32, order: Order, order_id: i32, target: [
     let busy = u.movement.filter(|m| m.ordered());
     state.quiet_paths.remove(&h);
     let given = u.entries.reserved_given.unwrap_or(state.orders_given + 1);
+    // Among the updates themselves a new walk comes ahead of the turns left, so it waits
+    // for the next ones (c-SEA-4: the Orc group sent home by the missile's hit of
+    // 308.684458 searches at 308.714453).
+    let from = if state.among_updates { state.ticks + 1 } else { 0 };
     let moving = match busy {
         // Taken at the next update, which the unit keeps.
         Some(m) => Moving {
@@ -837,6 +845,7 @@ fn order_given(state: &mut State, h: u32, order: Order, order_id: i32, target: [
             walk_steps: None,
             drop_ready: false,
             ai_held: false,
+            next_update: m.next_update.max(from),
             ..m
         },
         None => Moving {
@@ -10012,6 +10021,19 @@ pub(super) fn call_step_left(state: &mut State) {
     }
 }
 
+/// Member `victim` of an attack captain's group, hit by `attacker`, takes it ahead of
+/// what its Spiked Carapace returns; its call comes after that (c-SEA-4: the Crypt Lord
+/// hit by image 40483 at 307.739591, its records 122797 .. 122801 before the step of the
+/// Orc captain, ghoul 43414 keeping its target).
+pub(super) fn victim_takes(state: &mut State, victim: u32, attacker: u32) {
+    if flees(state, victim) {
+        return;
+    }
+    state.table.victim_first = true;
+    retaliate_hit(state, victim, attacker, None);
+    state.table.victim_first = false;
+}
+
 fn retaliate_hit(
     state: &mut State,
     victim: u32,
@@ -10413,6 +10435,17 @@ fn retaliate_hit(
     let mut called = call_order(state, called);
     called.sort_by_key(|&h| h != victim);
     let told_at = state.event_time.unwrap_or_else(|| state.timers.time());
+    // The victim alone, ahead of its call (`victim_takes`).
+    if state.table.victim_first {
+        if called.first() == Some(&victim)
+            && !responders.contains(&victim)
+            && super::table::captain_member_call_takes(state, victim, attacker)
+        {
+            alert(state, victim, told_at);
+            super::table::captain_member_call_answered(state, victim, attacker);
+        }
+        return;
+    }
     for &h in &called {
         alert(state, h, told_at);
     }

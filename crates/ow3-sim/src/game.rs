@@ -1556,6 +1556,8 @@ pub struct State {
     pub(super) waves: Vec<cast::Wave>,
     /// The calls of missile impacts are being handled (SPEC-0019).
     pub(super) impact_now: bool,
+    /// A missile that walks hits between the updates of the units (SPEC-0016).
+    pub(super) among_updates: bool,
     /// Heroes that gained a level, once a level, whose level events have
     /// not run yet.
     pub(super) leveled: Vec<u32>,
@@ -2021,6 +2023,7 @@ impl State {
             timed_life_q: Vec::new(),
             waves: Vec::new(),
             impact_now: false,
+            among_updates: false,
             leveled: Vec::new(),
             timers_started: Default::default(),
             type_records: Default::default(),
